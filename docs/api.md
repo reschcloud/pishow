@@ -58,7 +58,8 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | GET | `/sources` | admin | sources with picture counts and the last sync |
 | POST | `/sources/{id}/sync` | admin | synchronize (remote) or re-read (local) now |
 | POST | `/index/rescan` | admin | re-read all sources |
-| GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state |
+| GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state, `auto_updates` (`available`, `enabled`, `last_run`) |
+| POST | `/system/auto-updates/on` · `/system/auto-updates/off` | admin | switch the automatic security updates of the OS (unattended-upgrades); answers the new state, `503` if not installed with install.sh |
 | POST | `/system/reboot` · `/system/poweroff` | admin | restart / shut down the Pi |
 
 ## Examples

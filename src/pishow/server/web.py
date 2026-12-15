@@ -407,14 +407,21 @@ async def system_page(request: Request) -> Response:
         elif what in ("poweroff", "reboot"):
             ok = await run_in_threadpool(system.power, what)
             message = f"{what}_started" if ok else "power_failed"
+        elif what == "auto_updates":
+            on = form.get("state") == "on"
+            ok = await run_in_threadpool(system.set_auto_updates, on)
+            message = ("auto_updates_on" if on else "auto_updates_off") if ok else \
+                "auto_updates_failed"
     fields_ = forms.section_fields(cfg.companion, ["public", "recent_count"]) + \
         forms.section_fields(cfg.system, ["update_check", "max_library_gb"])
     for f in fields_:
         f.error = errors.get(f.name, "")
     info = await run_in_threadpool(system.info, c.paths.data_dir)
     display = await run_in_threadpool(c.display, "status")
+    auto_updates = await run_in_threadpool(system.auto_updates)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
                   info=info, display=display, token=c.credentials.load().api_token,
+                  auto_updates=auto_updates,
                   update_available=updatecheck.available(VERSION),
                   update_command=updatecheck.UPDATE_COMMAND,
                   status_code=422 if errors else 200)

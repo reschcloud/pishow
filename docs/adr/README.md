@@ -14,3 +14,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0006](0006-native-kms-display-no-docker.md) | Draw directly on DRM/KMS with pygame; native install with apt + pure-Python pip | accepted |
 | [0007](0007-remote-sources-with-rclone.md) | Synchronize remote sources with rclone into a local copy | accepted |
 | [0008](0008-two-processes-unix-socket.md) | Separate display and server processes, linked by a Unix socket | accepted |
+| [0009](0009-os-security-updates-unattended-upgrades.md) | Automatic OS security updates with unattended-upgrades, switched in the web interface | accepted |

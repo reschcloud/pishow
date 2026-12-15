@@ -153,6 +153,28 @@ EOF
   chmod 0755 /usr/local/sbin/pishow-reset-password
 }
 
+auto_updates_script() {
+  install -d -m 0755 /usr/local/sbin
+  cat >/usr/local/sbin/pishow-auto-updates <<'SCRIPT'
+#!/bin/sh
+# pishow: switch automatic security updates (unattended-upgrades) on or off.
+# Called by the web interface through sudo; accepts nothing but "on" and "off".
+set -eu
+case "${1:-}" in
+  on) v=1 ;;
+  off) v=0 ;;
+  *) echo "usage: pishow-auto-updates on|off" >&2; exit 2 ;;
+esac
+command -v unattended-upgrade >/dev/null || { echo "unattended-upgrades is not installed" >&2; exit 1; }
+f=/etc/apt/apt.conf.d/20auto-upgrades
+printf 'APT::Periodic::Update-Package-Lists "%s";\nAPT::Periodic::Unattended-Upgrade "%s";\n' "$v" "$v" >"$f.pishow"
+chmod 0644 "$f.pishow"
+mv "$f.pishow" "$f"
+echo "automatic security updates: $1"
+SCRIPT
+  chmod 0755 /usr/local/sbin/pishow-auto-updates
+}
+
 stop_services() {
   systemctl stop pishow-display.service pishow-server.service 2>/dev/null || true
 }
@@ -186,7 +208,8 @@ if [ "$ACTION" = uninstall ]; then
   stop_services
   systemctl disable --quiet pishow-display.service pishow-server.service pishow-reset-password.service 2>/dev/null || true
   rm -f /etc/systemd/system/pishow-display.service /etc/systemd/system/pishow-server.service \
-    /etc/systemd/system/pishow-reset-password.service /usr/local/sbin/pishow-reset-password
+    /etc/systemd/system/pishow-reset-password.service /usr/local/sbin/pishow-reset-password \
+    /usr/local/sbin/pishow-auto-updates
   systemctl daemon-reload
   rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
   rm -rf "$PREFIX"
@@ -268,9 +291,14 @@ done
 step "Installing packages (apt)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
+if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
+  # automatic security updates stay off until switched on in the web interface (ADR 0009)
+  echo "unattended-upgrades unattended-upgrades/enable_auto_updates boolean false" |
+    debconf-set-selections
+fi
 apt-get install -y -q --no-install-recommends \
   python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
-  fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl
+  fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades
 
 step "User and folders"
 if ! id "$USER_NAME" >/dev/null 2>&1; then
@@ -345,8 +373,9 @@ exec $PREFIX/current/bin/pishow "\$@"
 EOF
 chmod 0755 /usr/local/bin/pishow
 cat >/etc/sudoers.d/pishow <<EOF
-# pishow may shut down and restart the Pi (web interface and API)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+# pishow may shut down and restart the Pi and switch automatic security updates
+# (web interface and API)
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off
 EOF
 chmod 0440 /etc/sudoers.d/pishow
 visudo -cf /etc/sudoers.d/pishow >/dev/null || { rm -f /etc/sudoers.d/pishow; warn "sudoers rule invalid; shutdown from the web interface will not work"; }
@@ -357,6 +386,7 @@ EOF
 udevadm control --reload 2>/dev/null || true
 udevadm trigger --subsystem-match=graphics 2>/dev/null || true
 reset_script
+auto_updates_script
 systemd_units
 
 stop_services

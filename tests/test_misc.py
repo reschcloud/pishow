@@ -86,3 +86,36 @@ def test_passwd_stdin_and_clear(paths, monkeypatch):
     assert cli.main(["passwd", "--stdin"]) == 1
     assert cli.main(["passwd", "--clear"]) == 0
     assert store.load().admin_password == ""
+
+
+def test_auto_updates_state(monkeypatch, tmp_path):
+    import subprocess
+
+    from pishow import system
+
+    values = {"APT::Periodic::Update-Package-Lists": "1", "APT::Periodic::Unattended-Upgrade": "1"}
+
+    def fake_run(args, timeout=10):
+        return subprocess.CompletedProcess(args, 0, f"V='{values[args[3]]}'\n", "")
+
+    helper = tmp_path / "helper"
+    helper.write_text("")
+    monkeypatch.setattr(system, "_run", fake_run)
+    monkeypatch.setattr(system.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(system, "AUTO_UPDATES_HELPER", str(helper))
+    monkeypatch.setattr(system, "UNATTENDED_STAMP", tmp_path / "missing")
+    assert system.auto_updates() == {"available": True, "enabled": True, "last_run": None}
+    values["APT::Periodic::Unattended-Upgrade"] = "0"
+    assert system.auto_updates()["enabled"] is False
+
+
+def test_set_auto_updates_uses_sudo_rule(monkeypatch):
+    import subprocess
+
+    from pishow import system
+
+    calls = []
+    monkeypatch.setattr(system, "_run", lambda args, timeout=10: calls.append(args)
+                        or subprocess.CompletedProcess(args, 0, "", ""))
+    assert system.set_auto_updates(True)
+    assert calls == [["sudo", "-n", system.AUTO_UPDATES_HELPER, "on"]]

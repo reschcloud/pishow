@@ -135,3 +135,30 @@ def test_security_headers(client):
 def test_language(client):
     assert "Zuletzt gezeigt" in client.get("/", headers={"accept-language": "de"}).text
     assert "Recently shown" in client.get("/", headers={"accept-language": "en"}).text
+
+
+def test_auto_updates(client, paths, monkeypatch):
+    from pishow import system
+
+    state = {"available": True, "enabled": False, "last_run": "2026-12-01T03:00:00+00:00"}
+    switched = []
+
+    def fake_set(on):
+        switched.append(on)
+        state["enabled"] = on
+        return True
+
+    monkeypatch.setattr(system, "auto_updates", lambda: dict(state))
+    monkeypatch.setattr(system, "set_auto_updates", fake_set)
+    login(client)
+    page = client.get("/settings/system").text
+    assert "Switch on" in page or "Einschalten" in page
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "auto_updates",
+                                                               "state": "on"})
+    assert r.status_code == 200 and switched == [True]
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    r = client.post("/api/v1/system/auto-updates/off", headers=headers)
+    assert r.status_code == 200 and r.json()["enabled"] is False
+    assert client.get("/api/v1/system", headers=headers).json()["auto_updates"]["enabled"] is False
+    client.post("/logout", headers=ORIGIN)
+    assert client.post("/api/v1/system/auto-updates/on", headers=ORIGIN).status_code == 401

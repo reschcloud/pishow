@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block content %}
 <h1>{{ t('s_system') }}</h1>
-{% if message %}<p class="banner {{ 'err' if message == 'power_failed' else 'ok' }}">{{ icon('alert' if message == 'power_failed' else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}
+{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}
 {{ m.error_summary(errors) }}
 <section class="card">
   <h2>{{ t('s_status') }}</h2>
@@ -39,6 +39,26 @@
   <div class="field{% if errors.password2 %} has-error{% endif %}"><label for="password2">{{ t('repeat_password') }}</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8">{% if errors.password2 %}<p class="error">{{ t('err_' ~ errors.password2) }}</p>{% endif %}</div>
   <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('change_password') }}</span></button></div>
 </form>
+<section class="card">
+  <h2>{{ t('auto_updates') }}</h2>
+  <p class="help">{{ t('auto_updates_help') }}</p>
+  {% if auto_updates.available %}
+  <p>
+    {% if auto_updates.enabled %}{{ m.badge('ok', t('auto_updates_state_on')) }}{% else %}{{ m.badge('idle', t('auto_updates_state_off')) }}{% endif %}
+    {% if auto_updates.last_run %}<span class="muted">{{ t('auto_updates_last_run') }} <time data-local="{{ auto_updates.last_run }}">{{ auto_updates.last_run }}</time></span>{% endif %}
+  </p>
+  <form method="post" class="actions">
+    <input type="hidden" name="form" value="auto_updates">
+    {% if auto_updates.enabled %}
+    <input type="hidden" name="state" value="off"><button type="submit">{{ icon('close') }}<span>{{ t('auto_updates_switch_off') }}</span></button>
+    {% else %}
+    <input type="hidden" name="state" value="on"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('auto_updates_switch_on') }}</span></button>
+    {% endif %}
+  </form>
+  {% else %}
+  <p>{{ m.badge('warn', t('auto_updates_unavailable')) }}</p>
+  {% endif %}
+</section>
 <section class="card">
   <h2>{{ t('power') }}</h2>
   <div class="actions">

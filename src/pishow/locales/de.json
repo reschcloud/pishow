@@ -263,5 +263,16 @@
   "msg_reboot_started": "Der Pi startet neu.",
   "msg_power_failed": "Nicht erlaubt – wurde pishow mit install.sh installiert?",
   "folder_missing": "Ordner nicht gefunden (oder ein übergeordneter Ordner ist für den Benutzer pishow nicht zugänglich)",
-  "folder_unreadable": "der Benutzer pishow darf ihn nicht lesen – Home-Ordner sind privat; z. B. /srv/bilder verwenden oder: sudo setfacl -R -m u:pishow:rX <ordner>"
+  "folder_unreadable": "der Benutzer pishow darf ihn nicht lesen – Home-Ordner sind privat; z. B. /srv/bilder verwenden oder: sudo setfacl -R -m u:pishow:rX <ordner>",
+  "auto_updates": "Automatische Sicherheitsupdates",
+  "auto_updates_help": "Das Betriebssystem installiert Debian-Sicherheitsupdates einmal täglich selbst (unattended-upgrades). Der Pi wird dabei nicht automatisch neu gestartet; pishow selbst wird nie automatisch aktualisiert.",
+  "auto_updates_state_on": "Ein",
+  "auto_updates_state_off": "Aus",
+  "auto_updates_last_run": "zuletzt:",
+  "auto_updates_switch_on": "Einschalten",
+  "auto_updates_switch_off": "Ausschalten",
+  "auto_updates_unavailable": "Nicht verfügbar – pishow mit install.sh (erneut) installieren",
+  "msg_auto_updates_on": "Automatische Sicherheitsupdates sind eingeschaltet.",
+  "msg_auto_updates_off": "Automatische Sicherheitsupdates sind ausgeschaltet.",
+  "msg_auto_updates_failed": "Umschalten fehlgeschlagen – wurde pishow mit install.sh installiert?"
 }

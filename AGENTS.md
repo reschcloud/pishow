@@ -80,8 +80,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   shows every image once per round.
 - **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
-  rule for poweroff/reboot, udev rule for fb blanking, and the boot-time password reset
-  from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
+  rule for poweroff/reboot and for `/usr/local/sbin/pishow-auto-updates on|off`
+  (unattended-upgrades, ADR 0009), udev rule for fb blanking, and the boot-time password
+  reset from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
 
 ## Invariants and pitfalls
 
@@ -100,6 +101,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - Mirror syncs pass `--max-delete` (half the local files, at least 20) so that a wrong path
   or an emptied remote folder cannot wipe the frame.
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
+- Root actions go only through fixed commands in the sudoers rule (`systemctl
+  poweroff|reboot`, `pishow-auto-updates on|off`); never let the pishow user write files
+  that root reads as configuration (apt, systemd, sudoers).
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Companion access without sign-in follows
   `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.

@@ -55,6 +55,8 @@ the previous one.
   daily schedule.
 - REST API for scripts and home automation, including shutdown and restart
   ([docs/api.md](docs/api.md)).
+- Automatic security updates of the operating system (unattended-upgrades), switched on
+  or off under Settings › System; off until you switch them on.
 - German and English, light and dark theme. Nothing is loaded from the internet except
   the optional daily update check.
 

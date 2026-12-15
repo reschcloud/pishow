@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Everything that touches the Pi itself: power, HDMI-CEC, systemd, system information.
+"""Everything that touches the Pi itself: power, HDMI-CEC, OS updates, systemd, system
+information.
 
 All functions degrade quietly on machines without the hardware (a laptop during
 development, a Pi without CEC), because none of this may stop the slideshow.
@@ -8,11 +9,13 @@ development, a Pi without CEC), because none of this may stop the slideshow.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import shutil
 import socket
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +54,46 @@ def power(action: str) -> bool:
     result = _run(["sudo", "-n", "/usr/bin/systemctl", action])
     if result is None or result.returncode != 0:
         log.error("%s failed: %s", action, result.stderr.strip() if result else "")
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------- OS updates
+AUTO_UPDATES_HELPER = "/usr/local/sbin/pishow-auto-updates"
+UNATTENDED_STAMP = Path("/var/lib/apt/periodic/unattended-upgrades-stamp")
+
+
+def _apt_value(key: str) -> str | None:
+    """The effective value of an APT setting (all files in apt.conf.d), as apt sees it."""
+    result = _run(["apt-config", "shell", "V", key], timeout=10)
+    if result is None or result.returncode != 0:
+        return None
+    # output: V='1'
+    value = result.stdout.strip().partition("=")[2].strip("'\"")
+    return value or None
+
+
+def auto_updates() -> dict[str, Any]:
+    """State of the automatic security updates (unattended-upgrades, ADR 0009)."""
+    available = shutil.which("unattended-upgrade") is not None and Path(
+        AUTO_UPDATES_HELPER).exists()
+    enabled = False
+    if shutil.which("apt-config"):
+        lists = _apt_value("APT::Periodic::Update-Package-Lists")
+        upgrade = _apt_value("APT::Periodic::Unattended-Upgrade")
+        enabled = (lists or "0") not in ("0", "") and (upgrade or "0") not in ("0", "")
+    last_run = None
+    with contextlib.suppress(OSError):
+        last_run = datetime.fromtimestamp(UNATTENDED_STAMP.stat().st_mtime, UTC).isoformat(
+            timespec="seconds")
+    return {"available": available, "enabled": enabled, "last_run": last_run}
+
+
+def set_auto_updates(on: bool) -> bool:
+    """Switch them through the sudoers rule that install.sh creates."""
+    result = _run(["sudo", "-n", AUTO_UPDATES_HELPER, "on" if on else "off"], timeout=30)
+    if result is None or result.returncode != 0:
+        log.error("auto updates: %s", result.stderr.strip() if result else "")
         return False
     return True
 

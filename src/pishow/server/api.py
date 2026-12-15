@@ -244,7 +244,22 @@ async def put_config(request: Request) -> Response:
 async def system_info(request: Request) -> Response:
     require(request, "admin")
     c = core(request)
-    return JSONResponse({"version": VERSION, **system.info(c.paths.data_dir)})
+    info = await run_in_threadpool(system.info, c.paths.data_dir)
+    auto_updates = await run_in_threadpool(system.auto_updates)
+    return JSONResponse({"version": VERSION, **info, "auto_updates": auto_updates})
+
+
+async def auto_updates(request: Request) -> Response:
+    """Switch the automatic security updates of the OS (unattended-upgrades)."""
+    require(request, "admin")
+    state = request.path_params["state"]
+    if state not in ("on", "off"):
+        raise HTTPException(404)
+    ok = await run_in_threadpool(system.set_auto_updates, state == "on")
+    if not ok:
+        return JSONResponse({"ok": False, "error": "not allowed or not installed"},
+                            status_code=503)
+    return JSONResponse({"ok": True, **await run_in_threadpool(system.auto_updates)})
 
 
 async def system_power(request: Request) -> Response:
@@ -283,5 +298,6 @@ routes = [
     Route("/api/v1/config", get_config),
     Route("/api/v1/config", put_config, methods=["PUT"]),
     Route("/api/v1/system", system_info),
+    Route("/api/v1/system/auto-updates/{state}", auto_updates, methods=["POST"]),
     Route("/api/v1/system/{action}", system_power, methods=["POST"]),
 ]
