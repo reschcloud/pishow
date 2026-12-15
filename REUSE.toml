@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Licensing for files that cannot carry an SPDX header. Checked by `reuse lint` in CI.
+# Third-party files keep their own license: add a separate [[annotations]] block for them.
+version = 1
+
+[[annotations]]
+path = [
+  "**/*.md",
+  "docs/release-notes/*.template",
+  "docs/screenshots/**",
+  "**/*.json",
+  "**/*.png",
+  "**/*.svg",
+  "**/*.webp",
+  "src/pishow/server/templates/**",
+  ".github/**",
+  ".gitignore",
+  ".editorconfig",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Michael Resch"
+SPDX-License-Identifier = "EUPL-1.2"
+
+[[annotations]]
+path = "src/pishow/server/static/mdi/LICENSE"
+precedence = "override"
+SPDX-FileCopyrightText = "Pictogrammers (Material Design Icons)"
+SPDX-License-Identifier = "Apache-2.0"

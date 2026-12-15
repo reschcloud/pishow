@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+import pytest
+from starlette.testclient import TestClient
+
+from pishow import config
+from pishow.credentials import CredentialStore, hash_password
+from pishow.server.app import create_app
+
+from .conftest import make_jpeg
+
+ORIGIN = {"origin": "http://testserver"}
+
+
+@pytest.fixture
+def client(paths, tmp_path, monkeypatch):
+    monkeypatch.setenv("PISHOW_UPDATE_CHECK", "false")
+    photos = tmp_path / "photos"
+    make_jpeg(photos / "a.jpg", exif={0x9003: "2022:08:01 12:00:00"})
+    cfg = config.Config(sources=[config.Source(id="local", name="Fotos", path=str(photos))])
+    config.save(cfg, paths.config_file)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.update(admin_password=hash_password("secret123"))
+    app = create_app(paths)
+    app.state.core.indexer.scan(app.state.core.config())
+    with TestClient(app) as c:
+        yield c
+
+
+def login(client):
+    r = client.post("/login", data={"password": "secret123"}, headers=ORIGIN,
+                    follow_redirects=False)
+    assert r.status_code == 303
+
+
+def token(paths):
+    return CredentialStore(paths.credentials_file).load().api_token
+
+
+def test_public_control_by_default(client):
+    assert client.get("/").status_code == 200
+    assert client.get("/api/v1/status").json()["display"] == {"ok": False}
+    # display not running: control answers 503 but is allowed
+    assert client.post("/api/v1/slideshow/next", headers=ORIGIN).status_code == 503
+    assert client.get("/api/v1/config").status_code == 401
+    assert client.get("/settings", follow_redirects=False).status_code == 303
+
+
+def test_token_gives_admin(client, paths):
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    assert client.get("/api/v1/config", headers=headers).status_code == 200
+    assert client.get("/api/v1/config", headers={"Authorization": "Bearer x"}).status_code == 401
+    r = client.put("/api/v1/config", headers=headers, json={"slideshow": {"interval_s": 2}})
+    assert r.status_code == 422 and r.json()["field"] == "slideshow.interval_s"
+    r = client.put("/api/v1/config", headers=headers, json={"slideshow": {"interval_s": 60}})
+    assert r.status_code == 200 and r.json()["slideshow"]["interval_s"] == 60
+    assert config.load(paths.config_file).slideshow.interval_s == 60
+
+
+def test_cross_site_post_refused(client):
+    r = client.post("/api/v1/slideshow/next", headers={"origin": "http://evil.example"})
+    assert r.status_code == 403
+
+
+def test_public_off(client, paths):
+    login(client)
+    r = client.post("/settings/system", data={"form": "access", "public": "off",
+                                               "recent_count": "10", "max_library_gb": "0"},
+                    headers=ORIGIN)
+    assert r.status_code == 200
+    client.post("/logout", headers=ORIGIN)
+    assert client.get("/api/v1/status").status_code == 401
+    assert client.get("/", follow_redirects=False).status_code == 303
+
+
+def test_login_wrong_password(client):
+    r = client.post("/login", data={"password": "nope"}, headers=ORIGIN)
+    assert r.status_code == 401
+
+
+def test_settings_pages_render_and_save(client, paths):
+    login(client)
+    for url in ("/settings", "/settings/slideshow", "/settings/overlay", "/settings/display",
+                "/settings/sources", "/settings/sources/local", "/settings/system",
+                "/settings/sources/new?type=webdav", "/settings/sources/new?type=smb"):
+        assert client.get(url).status_code == 200, url
+    r = client.post("/settings/slideshow", headers=ORIGIN, data={
+        "interval_s": "45", "order": "newest", "transition": "none", "transition_s": "1",
+        "fit": "contain", "sources": ["local", "ghost"]})
+    assert r.status_code == 200
+    cfg = config.load(paths.config_file)
+    assert (cfg.slideshow.interval_s, cfg.slideshow.order, cfg.slideshow.sources) == (
+        45, "newest", ["local"])
+    r = client.post("/settings/display", headers=ORIGIN, data={"on_time": "99:00"})
+    assert r.status_code == 422
+
+
+def test_add_and_delete_source(client, paths, tmp_path):
+    login(client)
+    r = client.post("/settings/sources/new?type=local", headers=ORIGIN, follow_redirects=False,
+                    data={"name": "USB Stick", "path": str(tmp_path), "enabled": "on"})
+    assert r.status_code == 303 and r.headers["location"].startswith("/settings/sources/usb-stick")
+    assert config.load(paths.config_file).source("usb-stick") is not None
+    r = client.post("/settings/sources/new?type=webdav", headers=ORIGIN,
+                    data={"name": "Cloud", "url": "ftp://x"})
+    assert r.status_code == 422
+    r = client.post("/settings/sources/usb-stick/delete", headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303
+    assert config.load(paths.config_file).source("usb-stick") is None
+
+
+def test_images(client, paths):
+    core = client.app.state.core
+    image_id = core.conn.execute("SELECT id FROM images").fetchone()[0]
+    core.conn.execute("INSERT INTO history (image_id, shown_at) VALUES (?, '2026-01-01T00:00:00')",
+                      (image_id,))
+    recent = client.get("/api/v1/images/recent").json()["images"]
+    assert recent[0]["id"] == image_id and recent[0]["taken_at"] == "2022-08-01T12:00:00"
+    for kind in ("thumb", "preview", "original"):
+        r = client.get(f"/api/v1/images/{image_id}/{kind}")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    assert client.get(f"/image/{image_id}").status_code == 200
+    assert client.get("/api/v1/images/999").status_code == 404
+    page = client.get("/").text
+    assert f"/api/v1/images/{image_id}/thumb" in page
+
+
+def test_security_headers(client):
+    r = client.get("/")
+    assert "default-src 'self'" in r.headers["content-security-policy"]
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_language(client):
+    assert "Zuletzt gezeigt" in client.get("/", headers={"accept-language": "de"}).text
+    assert "Recently shown" in client.get("/", headers={"accept-language": "en"}).text

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>{{ t('s_system') }}</h1>
+{% if message %}<p class="banner {{ 'err' if message == 'power_failed' else 'ok' }}">{{ icon('alert' if message == 'power_failed' else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}
+{{ m.error_summary(errors) }}
+<section class="card">
+  <h2>{{ t('s_status') }}</h2>
+  <dl class="meta">
+    <dt>{{ t('version') }}</dt><dd>pishow {{ version }}</dd>
+    {% if info.model %}<dt>{{ t('model') }}</dt><dd>{{ info.model }}</dd>{% endif %}
+    <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code> · {% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>
+    <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
+    {% if info.cpu_temp_c is not none %}<dt>{{ t('cpu_temp') }}</dt><dd>{{ m.badge('warn' if info.cpu_temp_c >= 75 else 'ok', info.cpu_temp_c ~ ' °C') }}</dd>{% endif %}
+    {% if info.disk %}<dt>{{ t('disk') }}</dt><dd>{{ t('disk_free', free=(info.disk.free / 1024**3) | round(1), total=(info.disk.total / 1024**3) | round(1)) }}</dd>{% endif %}
+    {% if info.memory %}<dt>{{ t('memory') }}</dt><dd>{{ t('disk_free', free=(info.memory.MemAvailable / 1024**3) | round(2), total=(info.memory.MemTotal / 1024**3) | round(2)) }}</dd>{% endif %}
+    {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
+  </dl>
+  <form method="post" class="actions"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
+  {% if update_available %}<p>{{ t('update_available', version=update_available.version) }}: <code>{{ update_command }}</code></p>{% endif %}
+</section>
+<form method="post" class="card form">
+  <h2>{{ t('s_access') }}</h2>
+  <input type="hidden" name="form" value="access">
+  {% for f in fields %}{{ m.field(f, 'system') }}{% endfor %}
+  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+<section class="card">
+  <h2>{{ t('api_token') }}</h2>
+  <p class="help">{{ t('api_token_help') }}</p>
+  <p><code class="token" data-secret>{{ token }}</code></p>
+  <form method="post" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
+</section>
+<form method="post" class="card form">
+  <h2>{{ t('change_password') }}</h2>
+  <input type="hidden" name="form" value="password">
+  <div class="field{% if errors.current %} has-error{% endif %}"><label for="current">{{ t('current_password') }}</label><input id="current" name="current" type="password" autocomplete="current-password">{% if errors.current %}<p class="error">{{ t('err_' ~ errors.current) }}</p>{% endif %}</div>
+  <div class="field{% if errors.password %} has-error{% endif %}"><label for="password">{{ t('new_password') }}</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8">{% if errors.password %}<p class="error">{{ t('err_' ~ errors.password) }}</p>{% endif %}</div>
+  <div class="field{% if errors.password2 %} has-error{% endif %}"><label for="password2">{{ t('repeat_password') }}</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8">{% if errors.password2 %}<p class="error">{{ t('err_' ~ errors.password2) }}</p>{% endif %}</div>
+  <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('change_password') }}</span></button></div>
+</form>
+<section class="card">
+  <h2>{{ t('power') }}</h2>
+  <div class="actions">
+    <form method="post" data-confirm="{{ t('reboot_confirm') }}"><input type="hidden" name="form" value="reboot"><button type="submit">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
+    <form method="post" data-confirm="{{ t('poweroff_confirm') }}"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
+  </div>
+</section>
+{% endblock %}

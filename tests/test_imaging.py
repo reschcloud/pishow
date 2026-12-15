@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+import pytest
+from PIL import Image
+
+from pishow import imaging
+
+from .conftest import make_jpeg
+
+
+@pytest.mark.parametrize("fit", ["blur", "contain", "cover"])
+def test_compose_has_screen_size(tmp_path, fit):
+    img = imaging.open_image(make_jpeg(tmp_path / "a.jpg", (400, 1000)), (320, 180))
+    out = imaging.compose(img, (320, 180), fit)
+    assert out.size == (320, 180) and out.mode == "RGB"
+
+
+def test_open_applies_orientation(tmp_path):
+    img = imaging.open_image(make_jpeg(tmp_path / "a.jpg", (60, 40), {0x0112: 6}))
+    assert img.size == (40, 60)
+
+
+def test_transparent_png_on_black(tmp_path):
+    path = tmp_path / "t.png"
+    Image.new("RGBA", (10, 10), (255, 0, 0, 0)).save(path)
+    assert imaging.open_image(path).getpixel((5, 5)) == (0, 0, 0)
+
+
+def test_is_image():
+    assert imaging.is_image("A.JPG")
+    assert not imaging.is_image(".hidden.jpg")
+    assert not imaging.is_image("notes.txt")
+
+
+def test_overlay_box_and_info_image():
+    from pishow.display.render import info_image, overlay_box
+
+    assert overlay_box([], (640, 360), "bottom-left", 3, 0.5) is None
+    box, (x, y) = overlay_box(["Ein sehr langer Titel " * 10, "4. Juli 2021"], (640, 360),
+                              "bottom-right", 4, 0)
+    assert box.mode == "RGBA"
+    assert x >= 0 and x + box.width <= 640 and y + box.height <= 360
+    assert info_image((320, 180), "pishow", ["a", "b"]).size == (320, 180)

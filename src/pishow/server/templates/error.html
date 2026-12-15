@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card narrow">
+  <h1>{{ t('error_title', code=code) }}</h1>
+  <p>{{ t('error_' ~ code) if t('error_' ~ code) != 'error_' ~ code else t('error_other') }}</p>
+  <p><a href="/">{{ t('to_start') }}</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>{{ t('s_sources') }}</h1>
+{% if rows %}
+<ul class="menu card">
+  {% for r in rows %}
+  <li><a href="/settings/sources/{{ r.src.id }}">{{ icon('folder' if r.src.type == 'local' else 'cloud') }}
+    <span><strong>{{ r.src.name }}</strong>
+      <span class="muted">{{ t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
+    <span class="end">
+      {% if not r.src.enabled %}{{ m.badge('idle', t('disabled')) }}
+      {% elif r.syncing %}{{ m.badge('accent', t('state_syncing')) }}
+      {% elif r.last and r.last.status == 'error' %}{{ m.badge('err', t('sync_failed')) }}
+      {% elif r.last and r.last.status == 'ok' %}{{ m.badge('ok', t('sync_ok')) }}
+      {% endif %}
+    </span></a></li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="muted">{{ t('no_sources') }}</p>
+{% endif %}
+<section class="card">
+  <h2>{{ t('add_source') }}</h2>
+  <div class="actions">
+    {% for ty in types %}<a class="button" href="/settings/sources/new?type={{ ty }}">{{ icon('add') }}<span>{{ t('o_type_' ~ ty) }}</span></a>{% endfor %}
+  </div>
+</section>
+{% endblock %}

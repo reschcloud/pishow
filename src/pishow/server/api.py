@@ -1,0 +1,287 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""REST API /api/v1 (documented in docs/api.md)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import sqlite3
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.routing import Route
+
+from pishow import config as config_mod
+from pishow import system
+from pishow.indexer import preview_path
+from pishow.server.common import core, require
+from pishow.version import VERSION
+
+IMAGE_FIELDS = (
+    "id", "source_id", "relpath", "taken_at", "width", "height", "camera", "lens",
+    "exposure_time", "f_number", "iso", "focal_length", "gps_lat", "gps_lon", "title",
+    "description", "keywords", "rating",
+)
+
+
+def image_json(row: sqlite3.Row) -> dict[str, Any]:
+    data = {k: row[k] for k in IMAGE_FIELDS}
+    data["keywords"] = [k.strip() for k in (row["keywords"] or "").split(",") if k.strip()]
+    if "shown_at" in row.keys():  # noqa: SIM118 – sqlite3.Row has no __contains__ for keys
+        data["shown_at"] = row["shown_at"]
+    base = f"/api/v1/images/{row['id']}"
+    data["urls"] = {"thumb": f"{base}/thumb", "preview": f"{base}/preview",
+                    "original": f"{base}/original"}
+    return data
+
+
+async def status_data(request: Request) -> dict[str, Any]:
+    c = core(request)
+    display = await run_in_threadpool(c.display, "status")
+    current = None
+    if display and display.get("image_id"):
+        row = c.image(display["image_id"])
+        current = image_json(row) if row else None
+    return {
+        "version": VERSION,
+        "display": display or {"ok": False},
+        "image": current,
+        "sync": {"running": c.sync.current},
+        "index": {"running": c.indexer.running, "finished": c.indexer.last_finished},
+    }
+
+
+async def status(request: Request) -> Response:
+    require(request, "view")
+    return JSONResponse(await status_data(request))
+
+
+async def control(request: Request) -> Response:
+    require(request, "control")
+    action = request.path_params["action"]
+    commands = {"next": "next", "previous": "previous", "pause": "pause", "resume": "resume",
+                "toggle": "toggle_pause"}
+    if action not in commands:
+        raise HTTPException(404)
+    answer = await run_in_threadpool(core(request).display, commands[action])
+    if answer is None:
+        return JSONResponse({"ok": False, "error": "display not running"}, status_code=503)
+    return JSONResponse({"ok": True})
+
+
+async def show(request: Request) -> Response:
+    require(request, "control")
+    try:
+        body = await request.json()
+        image_id = int(body["id"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(400, "expected {\"id\": <image id>}") from exc
+    if core(request).image(image_id) is None:
+        raise HTTPException(404)
+    answer = await run_in_threadpool(core(request).display, "show", id=image_id)
+    return JSONResponse({"ok": bool(answer)}, status_code=200 if answer else 503)
+
+
+async def display_power(request: Request) -> Response:
+    require(request, "control")
+    state = request.path_params["state"]
+    if state not in ("on", "off", "auto"):
+        raise HTTPException(404)
+    answer = await run_in_threadpool(core(request).display, "display", state=state)
+    return JSONResponse({"ok": bool(answer)}, status_code=200 if answer else 503)
+
+
+async def recent(request: Request) -> Response:
+    require(request, "view")
+    c = core(request)
+    try:
+        limit = int(request.query_params.get("limit", c.config().companion.recent_count))
+    except ValueError as exc:
+        raise HTTPException(400, "limit must be a number") from exc
+    rows = c.recent(max(1, min(limit, 500)))
+    return JSONResponse({"images": [image_json(r) for r in rows]})
+
+
+def _row_or_404(request: Request) -> sqlite3.Row:
+    try:
+        image_id = int(request.path_params["image_id"])
+    except ValueError as exc:
+        raise HTTPException(404) from exc
+    row = core(request).image(image_id)
+    if row is None:
+        raise HTTPException(404)
+    return row
+
+
+async def image(request: Request) -> Response:
+    require(request, "view")
+    return JSONResponse(image_json(_row_or_404(request)))
+
+
+async def image_file(request: Request) -> Response:
+    require(request, "view")
+    row = _row_or_404(request)
+    kind = request.path_params["kind"]
+    c = core(request)
+    headers = {"Cache-Control": "private, max-age=3600"}
+    if kind == "original":
+        path = Path(row["path"])
+        if not path.is_file():
+            raise HTTPException(404)
+        return FileResponse(path, headers=headers, filename=path.name,
+                            content_disposition_type="inline")
+    if kind not in ("thumb", "preview"):
+        raise HTTPException(404)
+    code = "t" if kind == "thumb" else "l"
+    dest = preview_path(c.paths, row["id"], code)
+    if not dest.exists():
+        dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], Path(row["path"]),
+                                       code)
+        if dest is None:
+            raise HTTPException(404)
+    return FileResponse(dest, headers=headers, media_type="image/jpeg")
+
+
+async def events(request: Request) -> Response:
+    """Server-sent events: ``status`` whenever the picture, pause or power state changes."""
+    require(request, "view")
+
+    async def stream() -> AsyncIterator[str]:
+        last = None
+        idle = 0
+        while not await request.is_disconnected():
+            data = await status_data(request)
+            disp = data["display"]
+            key = (disp.get("image_id"), disp.get("paused"), disp.get("display_on"),
+                   disp.get("ok", True), data["sync"]["running"])
+            if key != last:
+                last, idle = key, 0
+                yield f"event: status\ndata: {json.dumps(data)}\n\n"
+            else:
+                idle += 1
+                if idle >= 15:
+                    idle = 0
+                    yield ": keepalive\n\n"
+            await asyncio.sleep(1)
+
+    return StreamingResponse(stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+async def sources(request: Request) -> Response:
+    require(request, "admin")
+    c = core(request)
+    counts = c.counts()
+    out = []
+    for src in c.config().sources:
+        last = c.sync.last_run(src.id)
+        out.append({
+            "id": src.id, "name": src.name, "type": src.type, "enabled": src.enabled,
+            "images": counts.get(src.id, 0), "broken": counts.get(f"{src.id}:broken", 0),
+            "syncing": c.sync.current == src.id,
+            "last_sync": dict(last) if last else None,
+        })
+    return JSONResponse({"sources": out})
+
+
+async def source_sync(request: Request) -> Response:
+    require(request, "admin")
+    c = core(request)
+    src = c.config().source(request.path_params["source_id"])
+    if src is None:
+        raise HTTPException(404)
+    if src.remote:
+        c.sync.request(src.id)
+    else:
+        c.sync.request_rescan()
+    return JSONResponse({"ok": True}, status_code=202)
+
+
+async def rescan(request: Request) -> Response:
+    require(request, "admin")
+    core(request).sync.request_rescan()
+    return JSONResponse({"ok": True}, status_code=202)
+
+
+async def get_config(request: Request) -> Response:
+    require(request, "admin")
+    return JSONResponse(core(request).config().to_dict())
+
+
+async def put_config(request: Request) -> Response:
+    """Replace sections; sections missing in the body stay as they are."""
+    require(request, "admin")
+    c = core(request)
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(400, "invalid JSON") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(400, "expected an object")
+    merged = c.config().to_dict()
+    for key, value in body.items():
+        if key not in merged:
+            raise HTTPException(400, f"unknown section {key}")
+        if isinstance(merged[key], dict) and isinstance(value, dict):
+            merged[key] = {**merged[key], **value}
+        else:
+            merged[key] = value
+    try:
+        cfg = config_mod.from_dict(merged, strict=True)
+    except config_mod.ConfigError as exc:
+        return JSONResponse({"ok": False, "field": exc.field, "error": exc.message},
+                            status_code=422)
+    c.save_config(cfg, sources_changed="sources" in body)
+    return JSONResponse(cfg.to_dict())
+
+
+async def system_info(request: Request) -> Response:
+    require(request, "admin")
+    c = core(request)
+    return JSONResponse({"version": VERSION, **system.info(c.paths.data_dir)})
+
+
+async def system_power(request: Request) -> Response:
+    require(request, "admin")
+    action = request.path_params["action"]
+    if action not in ("poweroff", "reboot"):
+        raise HTTPException(404)
+
+    def later() -> None:
+        import time
+
+        time.sleep(1)  # answer first
+        system.power(action)
+
+    asyncio.get_running_loop().run_in_executor(None, later)
+    return JSONResponse({"ok": True}, status_code=202)
+
+
+async def healthz(request: Request) -> Response:
+    return JSONResponse({"ok": True})
+
+
+routes = [
+    Route("/healthz", healthz),
+    Route("/api/v1/status", status),
+    Route("/api/v1/events", events),
+    Route("/api/v1/slideshow/show", show, methods=["POST"]),
+    Route("/api/v1/slideshow/{action}", control, methods=["POST"]),
+    Route("/api/v1/display/{state}", display_power, methods=["POST"]),
+    Route("/api/v1/images/recent", recent),
+    Route("/api/v1/images/{image_id}", image),
+    Route("/api/v1/images/{image_id}/{kind}", image_file),
+    Route("/api/v1/sources", sources),
+    Route("/api/v1/sources/{source_id}/sync", source_sync, methods=["POST"]),
+    Route("/api/v1/index/rescan", rescan, methods=["POST"]),
+    Route("/api/v1/config", get_config),
+    Route("/api/v1/config", put_config, methods=["PUT"]),
+    Route("/api/v1/system", system_info),
+    Route("/api/v1/system/{action}", system_power, methods=["POST"]),
+]

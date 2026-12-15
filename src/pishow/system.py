@@ -1,0 +1,155 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Everything that touches the Pi itself: power, HDMI-CEC, systemd, system information.
+
+All functions degrade quietly on machines without the hardware (a laptop during
+development, a Pi without CEC), because none of this may stop the slideshow.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+
+# ---------------------------------------------------------------------------- systemd
+def sd_notify(message: str) -> None:
+    """READY=1, WATCHDOG=1, STATUS=… to systemd; no-op outside a systemd service."""
+    address = os.environ.get("NOTIFY_SOCKET")
+    if not address:
+        return
+    if address.startswith("@"):
+        address = "\0" + address[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.connect(address)
+            sock.sendall(message.encode())
+    except OSError as exc:
+        log.debug("sd_notify failed: %s", exc)
+
+
+# ---------------------------------------------------------------------------- power
+def _run(args: list[str], timeout: float = 10) -> subprocess.CompletedProcess[str] | None:
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("%s: %s", args[0], exc)
+        return None
+
+
+def power(action: str) -> bool:
+    """``poweroff`` or ``reboot`` through the sudoers rule that install.sh creates."""
+    if action not in ("poweroff", "reboot"):
+        raise ValueError(action)
+    result = _run(["sudo", "-n", "/usr/bin/systemctl", action])
+    if result is None or result.returncode != 0:
+        log.error("%s failed: %s", action, result.stderr.strip() if result else "")
+        return False
+    return True
+
+
+# ---------------------------------------------------------------------------- HDMI-CEC
+def cec_available() -> bool:
+    return Path("/dev/cec0").exists() and shutil.which("cec-ctl") is not None
+
+
+def cec(on: bool) -> bool:
+    """Switch the TV on (and make the Pi the active source) or to standby via HDMI-CEC."""
+    if not cec_available():
+        return False
+    base = ["cec-ctl", "-d", "/dev/cec0"]
+    # register as a playback device first; harmless if already registered
+    _run([*base, "--playback", "--osd-name", "pishow"], timeout=5)
+    if on:
+        ok = _run([*base, "--to", "0", "--image-view-on"], timeout=5)
+        _run([*base, "--to", "0", "--active-source", "phys-addr=" + _phys_addr(base)], timeout=5)
+    else:
+        ok = _run([*base, "--to", "0", "--standby"], timeout=5)
+    return ok is not None and ok.returncode == 0
+
+
+def _phys_addr(base: list[str]) -> str:
+    result = _run([*base], timeout=5)
+    if result:
+        for line in result.stdout.splitlines():
+            if "Physical Address" in line:
+                return line.split(":")[-1].strip()
+    return "1.0.0.0"
+
+
+# ---------------------------------------------------------------------------- framebuffer
+def fb_blank(blank: bool) -> bool:
+    """Put the monitor into power saving (DPMS) through the fbdev emulation of the KMS
+    driver. Needs the udev rule from install.sh that lets the video group write it."""
+    target = Path("/sys/class/graphics/fb0/blank")
+    try:
+        target.write_text("4" if blank else "0")
+        return True
+    except OSError as exc:
+        log.debug("fb blank: %s", exc)
+        return False
+
+
+# ---------------------------------------------------------------------------- information
+def _read(path: str) -> str | None:
+    try:
+        return Path(path).read_text().strip("\x00\n ")
+    except OSError:
+        return None
+
+
+def time_synchronized() -> bool:
+    """True once systemd-timesyncd has set the clock (a Pi has no battery-backed clock)."""
+    if Path("/run/systemd/timesync/synchronized").exists():
+        return True
+    # no timesyncd (development machine, chrony, …): trust the clock
+    return not Path("/run/systemd/timesync").exists()
+
+
+def ip_addresses() -> list[str]:
+    addresses: list[str] = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("192.0.2.1", 9))  # TEST-NET; nothing is sent
+            addresses.append(sock.getsockname()[0])
+    except OSError:
+        pass
+    result = _run(["hostname", "-I"], timeout=3)
+    if result and result.returncode == 0:
+        for addr in result.stdout.split():
+            if addr not in addresses and ":" not in addr:
+                addresses.append(addr)
+    return addresses
+
+
+def info(data_dir: Path) -> dict[str, Any]:
+    temp = _read("/sys/class/thermal/thermal_zone0/temp")
+    uptime = _read("/proc/uptime")
+    try:
+        disk = shutil.disk_usage(data_dir)
+        disk_info = {"total": disk.total, "used": disk.used, "free": disk.free}
+    except OSError:
+        disk_info = None
+    mem = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        key, _, rest = line.partition(":")
+        if key in ("MemTotal", "MemAvailable"):
+            mem[key] = int(rest.split()[0]) * 1024
+    return {
+        "hostname": socket.gethostname(),
+        "model": _read("/proc/device-tree/model") or "",
+        "addresses": ip_addresses(),
+        "cpu_temp_c": round(int(temp) / 1000, 1) if temp and temp.isdigit() else None,
+        "uptime_s": int(float(uptime.split()[0])) if uptime else None,
+        "disk": disk_info,
+        "memory": mem or None,
+        "load": os.getloadavg()[0] if hasattr(os, "getloadavg") else None,
+        "time_synchronized": time_synchronized(),
+    }

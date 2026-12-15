@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Settings forms generated from the configuration dataclasses.
+
+A field's label is the text ``f_<section>_<name>``, its help ``h_<section>_<name>`` (if
+present) and its options ``o_<name>_<value>``. The widget follows from the type: choices
+become a select, bool a checkbox, numbers a number input with the allowed range.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, fields
+from typing import Any
+
+from starlette.datastructures import FormData
+
+from pishow import config as config_mod
+
+TEXTAREAS = {"template"}
+SOURCE_FIELDS = {
+    "local": ["name", "path", "enabled"],
+    "webdav": ["name", "url", "vendor", "user", "password", "path", "mode", "interval_min",
+               "max_file_mb", "enabled"],
+    "sftp": ["name", "host", "port", "user", "password", "key_file", "path", "mode",
+             "interval_min", "max_file_mb", "enabled"],
+    "smb": ["name", "host", "share", "path", "user", "password", "domain", "port", "mode",
+            "interval_min", "max_file_mb", "enabled"],
+}
+
+
+@dataclass
+class Field:
+    name: str
+    widget: str  # select, checkbox, number, text, textarea, time, password, multi
+    value: Any
+    choices: tuple[Any, ...] = ()
+    minimum: float | None = None
+    maximum: float | None = None
+    step: str = "1"
+    error: str = ""
+
+
+def _widget(f: Any) -> Field:
+    kind = f.type if isinstance(f.type, str) else f.type.__name__
+    meta = f.metadata
+    if "choices" in meta:
+        return Field(f.name, "select", None, choices=meta["choices"])
+    if kind == "bool":
+        return Field(f.name, "checkbox", None)
+    if kind in ("int", "float"):
+        lo, hi = meta.get("range", (None, None))
+        return Field(f.name, "number", None, minimum=lo, maximum=hi,
+                     step="1" if kind == "int" else "0.1")
+    if kind == "list[str]":
+        return Field(f.name, "multi", None)
+    if "pattern" in meta and meta["pattern"] is config_mod._TIME:
+        return Field(f.name, "time", None)
+    return Field(f.name, "textarea" if f.name in TEXTAREAS else "text", None)
+
+
+def section_fields(obj: Any, only: list[str] | None = None) -> list[Field]:
+    by_name = {f.name: f for f in fields(obj)}
+    names = only or [f.name for f in fields(obj)]
+    out = []
+    for name in names:
+        if name == "password":
+            out.append(Field("password", "password", ""))
+            continue
+        field = _widget(by_name[name])
+        field.value = getattr(obj, name)
+        out.append(field)
+    return out
+
+
+def parse(form: FormData, cls: type, names: list[str], base: Any) -> tuple[Any, dict[str, str]]:
+    """Read ``names`` from the form into a copy of ``base``. Returns (object, errors)."""
+    by_name = {f.name: f for f in fields(cls)}
+    data: dict[str, Any] = {}
+    for name in names:
+        if name == "password":
+            continue
+        f = by_name[name]
+        kind = f.type if isinstance(f.type, str) else f.type.__name__
+        if kind == "bool":
+            data[name] = form.get(name) == "on"
+        elif kind == "list[str]":
+            data[name] = form.getlist(name)
+        else:
+            data[name] = str(form.get(name, "")).strip() if f.name not in TEXTAREAS else str(
+                form.get(name, ""))
+    obj = cls(**{f.name: getattr(base, f.name) for f in fields(cls)})
+    errors: dict[str, str] = {}
+    for name, value in data.items():
+        try:
+            setattr(obj, name, config_mod._coerce(by_name[name], value, name))
+        except config_mod.ConfigError as exc:
+            errors[name] = exc.message
+    return obj, errors

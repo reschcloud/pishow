@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ image.title or image.relpath }} – pishow{% endblock %}
+{% block content %}
+<section class="card detail">
+  <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ image.title or image.relpath }}"></a>
+  <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+  <div class="actions">
+    {% if can_control and image.status == 'ok' %}
+    <form method="post" action="/control/show"><input type="hidden" name="id" value="{{ image.id }}"><button type="submit" class="primary">{{ icon('slideshow') }}<span>{{ t('show_on_frame') }}</span></button></form>
+    {% endif %}
+    <a class="button" href="/api/v1/images/{{ image.id }}/original" download>{{ icon('download') }}<span>{{ t('original') }}</span></a>
+    {% if osm %}<a class="button" href="{{ osm }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}<span>{{ t('show_on_map') }}</span></a>{% endif %}
+  </div>
+</section>
+{% endblock %}

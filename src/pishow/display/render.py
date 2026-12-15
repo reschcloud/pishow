@@ -1,0 +1,117 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Drawing. Text is rendered with Pillow, not pygame.font: it runs in the worker thread,
+and it does not depend on pygame's optional SDL_ttf module, which some builds lack."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
+
+FONT_CANDIDATES = (
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+)
+WHITE = (255, 255, 255, 255)
+MUTED = (200, 200, 200, 255)
+
+
+@lru_cache(maxsize=16)
+def font(px: int) -> Any:
+    for candidate in FONT_CANDIDATES:
+        if Path(candidate).exists():
+            return ImageFont.truetype(candidate, px)
+    try:
+        return ImageFont.load_default(size=px)  # Pillow >= 10.1
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _width(f: Any, text: str) -> int:
+    left, _top, right, _bottom = f.getbbox(text)
+    return right - left
+
+
+def _line_height(f: Any) -> int:
+    ascent, descent = f.getmetrics()
+    return round((ascent + descent) * 1.15)
+
+
+def logical_size(screen_size: tuple[int, int], rotation: int) -> tuple[int, int]:
+    w, h = screen_size
+    return (h, w) if rotation in (90, 270) else (w, h)
+
+
+def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
+                background: float) -> tuple[Image.Image, tuple[int, int]] | None:
+    """The overlay as a small RGBA image and where it goes on the picture."""
+    if not lines:
+        return None
+    w, h = size
+    px = max(12, round(h * size_pct / 100))
+    margin = round(h * 0.03)
+    pad_x, pad_y = round(px * 0.8), round(px * 0.5)
+    fonts = [font(px)] + [font(max(10, round(px * 0.8)))] * (len(lines) - 1)
+    max_text_w = w - 2 * margin - 2 * pad_x
+    texts = []
+    for line, f in zip(lines, fonts, strict=True):
+        text = line
+        while _width(f, text) > max_text_w and len(text) > 2:  # shorten with an ellipsis
+            text = text[:-2].rstrip() + "…"
+        texts.append(text)
+    heights = [_line_height(f) for f in fonts]
+    box_w = max(_width(f, t) for t, f in zip(texts, fonts, strict=True)) + 2 * pad_x
+    box_h = sum(heights) + 2 * pad_y
+    box = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(box)
+    if background > 0:
+        draw.rounded_rectangle((0, 0, box_w - 1, box_h - 1), radius=round(px * 0.6),
+                               fill=(0, 0, 0, round(255 * background)))
+    right = position.endswith("right")
+    y = pad_y
+    for i, (text, f, lh) in enumerate(zip(texts, fonts, heights, strict=True)):
+        x = box_w - pad_x - _width(f, text) if right else pad_x
+        if background < 0.3:  # no or faint box: a shadow keeps the text readable
+            draw.text((x + 2, y + 2), text, font=f, fill=(0, 0, 0, 200))
+        draw.text((x, y), text, font=f, fill=WHITE if i == 0 else MUTED)
+        y += lh
+    x = w - margin - box_w if right else margin
+    y = margin if position.startswith("top") else h - margin - box_h
+    return box, (x, y)
+
+
+def info_image(size: tuple[int, int], title: str, lines: list[str]) -> Image.Image:
+    w, h = size
+    img = Image.new("RGB", size, (16, 18, 24))
+    draw = ImageDraw.Draw(img)
+    big, small = font(max(24, h // 10)), font(max(14, h // 30))
+    gap = h // 20
+    total = _line_height(big) + gap + len(lines) * _line_height(small)
+    y = (h - total) // 2
+    draw.text(((w - _width(big, title)) // 2, y), title, font=big, fill=WHITE)
+    y += _line_height(big) + gap
+    for line in lines:
+        draw.text(((w - _width(small, line)) // 2, y), line, font=small, fill=MUTED)
+        y += _line_height(small)
+    return img
+
+
+# ---------------------------------------------------------------------------- pygame
+def to_surface(img: Image.Image) -> Any:
+    import pygame
+
+    if img.mode == "RGBA":
+        return pygame.image.frombuffer(img.tobytes(), img.size, "RGBA").convert_alpha()
+    return pygame.image.frombuffer(img.tobytes(), img.size, "RGB").convert()
+
+
+def oriented(surface: Any, rotation: int) -> Any:
+    """Rotate the logical picture onto the physical screen (rotation is clockwise)."""
+    import pygame
+
+    return pygame.transform.rotate(surface, -rotation) if rotation else surface

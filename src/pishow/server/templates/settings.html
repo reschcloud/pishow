@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ t('nav_settings') }}</h1>
+<ul class="menu card">
+  <li><a href="/settings/slideshow">{{ icon('slideshow') }}<span><strong>{{ t('s_slideshow') }}</strong><span class="muted">{{ t('s_slideshow_text') }}</span></span></a></li>
+  <li><a href="/settings/overlay">{{ icon('text') }}<span><strong>{{ t('s_overlay') }}</strong><span class="muted">{{ t('s_overlay_text') }}</span></span></a></li>
+  <li><a href="/settings/display">{{ icon('display_on') }}<span><strong>{{ t('s_display') }}</strong><span class="muted">{{ t('s_display_text') }}</span></span></a></li>
+  <li><a href="/settings/sources">{{ icon('folder') }}<span><strong>{{ t('s_sources') }}</strong><span class="muted">{{ t('s_sources_text') }}</span></span></a></li>
+  <li><a href="/settings/system">{{ icon('server') }}<span><strong>{{ t('s_system') }}</strong><span class="muted">{{ t('s_system_text') }}</span></span></a></li>
+</ul>
+<section class="card">
+  <h2>{{ t('s_appearance') }}</h2>
+  <form method="post" action="/language" class="inline">
+    <input type="hidden" name="back" value="/settings">
+    <div class="field">
+      <label for="lang">{{ t('language') }}</label>
+      <select id="lang" name="lang" data-autosubmit>
+        <option value="auto">{{ t('o_language_') }}</option>
+        <option value="de" {% if request.cookies.get('pishow_lang') == 'de' %}selected{% endif %}>Deutsch</option>
+        <option value="en" {% if request.cookies.get('pishow_lang') == 'en' %}selected{% endif %}>English</option>
+      </select>
+    </div>
+    <noscript><button type="submit">{{ t('save') }}</button></noscript>
+  </form>
+  <div class="field">
+    <label for="theme">{{ t('theme') }}</label>
+    <select id="theme" data-theme-select>
+      <option value="auto">{{ t('theme_auto') }}</option>
+      <option value="light">{{ t('theme_light') }}</option>
+      <option value="dark">{{ t('theme_dark') }}</option>
+    </select>
+  </div>
+</section>
+{% endblock %}

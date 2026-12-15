@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Access levels, language and template rendering shared by pages and API."""
+
+from __future__ import annotations
+
+import hmac
+from importlib import resources
+from typing import Any
+from urllib.parse import urlsplit
+
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import Response
+from starlette.templating import Jinja2Templates
+
+from pishow import i18n, updatecheck
+from pishow.server.core import Core
+from pishow.server.icons import icon
+from pishow.version import VERSION
+
+LEVELS = {"none": 0, "off": 0, "view": 1, "control": 2, "admin": 3}
+LANG_COOKIE = "pishow_lang"
+
+templates = Jinja2Templates(
+    directory=str(resources.files("pishow").joinpath("server/templates"))
+)
+templates.env.globals["icon"] = icon
+templates.env.globals["version"] = VERSION
+
+
+def core(request: Request) -> Core:
+    return request.app.state.core
+
+
+def bearer(request: Request) -> str | None:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return header[7:].strip()
+    return None
+
+
+def access(request: Request) -> str:
+    """admin (signed in or API token), else what the companion setting allows."""
+    token = bearer(request)
+    if token is not None:
+        expected = core(request).credentials.load().api_token
+        if expected and hmac.compare_digest(token, expected):
+            return "admin"
+        raise HTTPException(401, "invalid token")
+    if request.session.get("admin"):
+        return "admin"
+    return core(request).config().companion.public
+
+
+def allowed(request: Request, level: str) -> bool:
+    return LEVELS[access(request)] >= LEVELS[level]
+
+
+def require(request: Request, level: str) -> None:
+    if not allowed(request, level):
+        # admin rights come from signing in: 401 tells the client to authenticate
+        raise HTTPException(401 if level == "admin" or LEVELS[access(request)] == 0 else 403)
+
+
+def same_origin(request: Request) -> bool:
+    """Browsers send Origin with every cross-site POST; requests from scripts (curl, Home
+    Assistant) send none and authenticate with the token."""
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    if not origin or origin == "null":
+        return bearer(request) is not None or not request.cookies
+    return urlsplit(origin).netloc == request.headers.get("host", "")
+
+
+def language(request: Request) -> str:
+    chosen = request.cookies.get(LANG_COOKIE, "")
+    if chosen in i18n.LANGS:
+        return chosen
+    return i18n.pick_language(request.headers.get("accept-language"))
+
+
+def render(request: Request, name: str, status_code: int = 200, **context: Any) -> Response:
+    lang = language(request)
+    cfg = core(request).config()
+    update = None
+    if cfg.system.update_check and allowed(request, "admin"):
+        update = updatecheck.available(VERSION)
+
+    def t(key: str, **kwargs: Any) -> str:
+        return i18n.t(lang, key, **kwargs)
+
+    ctx = {
+        "lang": lang,
+        "t": t,
+        "access": access(request),
+        "is_admin": access(request) == "admin",
+        "can_control": allowed(request, "control"),
+        "update": update,
+        "path": request.url.path,
+        "password_set": bool(core(request).credentials.load().admin_password),
+        **context,
+    }
+    return templates.TemplateResponse(request, name, ctx, status_code=status_code)

@@ -1,0 +1,261 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Settings in /etc/pishow/config.toml.
+
+Loading never fails because of a bad value: unknown keys are ignored and invalid values
+fall back to the default with a warning, so a typo in the file cannot keep the frame dark.
+Passwords are not in this file but in credentials.toml (see credentials.py).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import tempfile
+import tomllib
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+import tomli_w
+
+log = logging.getLogger(__name__)
+
+ORDERS = ("shuffle", "newest", "oldest", "folder", "on_this_day")
+TRANSITIONS = ("fade", "none")
+FITS = ("blur", "contain", "cover")
+POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
+ROTATIONS = (0, 90, 180, 270)
+SOURCE_TYPES = ("local", "webdav", "sftp", "smb")
+SYNC_MODES = ("mirror", "copy")
+WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
+PUBLIC_ACCESS = ("off", "view", "control")
+LANGUAGES = ("", "de", "en")  # "" = follow the system locale (display) / browser (web)
+_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+
+
+def _choice(*values: Any) -> dict[str, Any]:
+    return {"choices": values}
+
+
+def _range(lo: float, hi: float) -> dict[str, Any]:
+    return {"range": (lo, hi)}
+
+
+@dataclass
+class Slideshow:
+    interval_s: int = field(default=30, metadata=_range(3, 86400))
+    order: str = field(default="shuffle", metadata=_choice(*ORDERS))
+    transition: str = field(default="fade", metadata=_choice(*TRANSITIONS))
+    transition_s: float = field(default=1.0, metadata=_range(0.2, 5))
+    fit: str = field(default="blur", metadata=_choice(*FITS))
+    sources: list[str] = field(default_factory=list)  # empty: all enabled sources
+
+
+@dataclass
+class Overlay:
+    enabled: bool = True
+    template: str = "{title}\n{date}"
+    position: str = field(default="bottom-left", metadata=_choice(*POSITIONS))
+    size_pct: float = field(default=3.0, metadata=_range(1, 10))
+    background: float = field(default=0.45, metadata=_range(0, 1))
+    duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
+
+
+@dataclass
+class Display:
+    rotation: int = field(default=0, metadata=_choice(*ROTATIONS))
+    language: str = field(default="", metadata=_choice(*LANGUAGES))
+    cec: bool = True
+    schedule_enabled: bool = False
+    on_time: str = field(default="07:00", metadata={"pattern": _TIME})
+    off_time: str = field(default="23:00", metadata={"pattern": _TIME})
+    startup_info_s: int = field(default=15, metadata=_range(0, 600))
+
+
+@dataclass
+class Companion:
+    recent_count: int = field(default=24, metadata=_range(1, 200))
+    public: str = field(default="control", metadata=_choice(*PUBLIC_ACCESS))
+
+
+@dataclass
+class System:
+    update_check: bool = True
+    max_library_gb: float = field(default=0, metadata=_range(0, 100000))  # 0: no limit
+
+
+@dataclass
+class Source:
+    id: str = field(default="", metadata={"pattern": _ID})
+    name: str = ""
+    type: str = field(default="local", metadata=_choice(*SOURCE_TYPES))
+    enabled: bool = True
+    path: str = ""  # local folder, or folder on the remote server
+    url: str = ""  # webdav
+    vendor: str = field(default="nextcloud", metadata=_choice(*WEBDAV_VENDORS))
+    host: str = ""  # sftp, smb
+    port: int = field(default=0, metadata=_range(0, 65535))  # 0: protocol default
+    user: str = ""
+    share: str = ""  # smb
+    domain: str = ""  # smb
+    key_file: str = ""  # sftp, instead of a password
+    mode: str = field(default="mirror", metadata=_choice(*SYNC_MODES))
+    interval_min: int = field(default=60, metadata=_range(5, 10080))
+    max_file_mb: int = field(default=100, metadata=_range(1, 10000))
+
+    @property
+    def remote(self) -> bool:
+        return self.type != "local"
+
+
+@dataclass
+class Config:
+    slideshow: Slideshow = field(default_factory=Slideshow)
+    overlay: Overlay = field(default_factory=Overlay)
+    display: Display = field(default_factory=Display)
+    companion: Companion = field(default_factory=Companion)
+    system: System = field(default_factory=System)
+    sources: list[Source] = field(default_factory=list)
+
+    def source(self, source_id: str) -> Source | None:
+        return next((s for s in self.sources if s.id == source_id), None)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class ConfigError(ValueError):
+    """A value that does not fit; ``field`` names it as ``section.key``."""
+
+    def __init__(self, field_name: str, message: str) -> None:
+        super().__init__(f"{field_name}: {message}")
+        self.field = field_name
+        self.message = message
+
+
+def _coerce(f: Any, value: Any, name: str) -> Any:
+    """Convert ``value`` to the type of dataclass field ``f``; raise ConfigError if it fails."""
+    kind = f.type if isinstance(f.type, str) else getattr(f.type, "__name__", str(f.type))
+    try:
+        if kind == "bool":
+            if isinstance(value, str):
+                if value.lower() in ("1", "true", "yes", "on"):
+                    value = True
+                elif value.lower() in ("0", "false", "no", "off", ""):
+                    value = False
+                else:
+                    raise ValueError(value)
+            value = bool(value)
+        elif kind == "int":
+            if isinstance(value, bool):
+                raise ValueError(value)
+            value = int(float(value)) if isinstance(value, str) else int(value)
+        elif kind == "float":
+            value = float(value)
+        elif kind == "str":
+            value = str(value).replace("\r\n", "\n")
+        elif kind == "list[str]":
+            if isinstance(value, str):
+                value = [v for v in (x.strip() for x in value.split(",")) if v]
+            value = [str(v) for v in value]
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(name, "invalid") from exc
+    meta = f.metadata
+    if "choices" in meta and value not in meta["choices"]:
+        raise ConfigError(name, "invalid_choice")
+    if "range" in meta:
+        lo, hi = meta["range"]
+        if not lo <= value <= hi:
+            raise ConfigError(name, "out_of_range")
+    if "pattern" in meta and not meta["pattern"].match(value):
+        raise ConfigError(name, "invalid")
+    return value
+
+
+def _build(cls: Any, data: dict[str, Any], prefix: str, strict: bool) -> Any:
+    obj = cls()
+    for f in fields(cls):
+        if f.name not in data:
+            continue
+        try:
+            setattr(obj, f.name, _coerce(f, data[f.name], f"{prefix}{f.name}"))
+        except ConfigError as exc:
+            if strict:
+                raise
+            log.warning("config: %s – using the default", exc)
+    return obj
+
+
+def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
+    """Build a Config. ``strict``: raise ConfigError instead of falling back to defaults."""
+    cfg = Config()
+    for section in ("slideshow", "overlay", "display", "companion", "system"):
+        raw = data.get(section)
+        if isinstance(raw, dict):
+            cls = type(getattr(cfg, section))
+            setattr(cfg, section, _build(cls, raw, f"{section}.", strict))
+    seen: set[str] = set()
+    for i, raw in enumerate(data.get("sources") or []):
+        if not isinstance(raw, dict):
+            continue
+        try:
+            src = _build(Source, raw, f"sources.{i}.", strict=True)
+            validate_source(src, seen)
+        except ConfigError as exc:
+            if strict:
+                raise
+            log.warning("config: source %s skipped – %s", raw.get("id", i), exc)
+            continue
+        seen.add(src.id)
+        cfg.sources.append(src)
+    return cfg
+
+
+def validate_source(src: Source, existing_ids: set[str]) -> None:
+    if not _ID.match(src.id):
+        raise ConfigError("id", "invalid_id")
+    if src.id in existing_ids:
+        raise ConfigError("id", "duplicate_id")
+    if src.type == "local" and not src.path.startswith("/"):
+        raise ConfigError("path", "absolute_path")
+    if src.type == "webdav" and not re.match(r"^https?://", src.url):
+        raise ConfigError("url", "invalid_url")
+    if src.type in ("sftp", "smb") and not src.host:
+        raise ConfigError("host", "required")
+    if src.type == "smb" and not src.share:
+        raise ConfigError("share", "required")
+
+
+def load(path: Path) -> Config:
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except FileNotFoundError:
+        return Config()
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        log.error("config: cannot read %s (%s) – using defaults", path, exc)
+        return Config()
+    return from_dict(data)
+
+
+def save(cfg: Config, path: Path) -> None:
+    """Write atomically, so that the display never reads a half-written file."""
+    write_toml_atomic(path, cfg.to_dict(), mode=0o640)
+
+
+def write_toml_atomic(path: Path, data: dict[str, Any], mode: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            tomli_w.dump(data, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise

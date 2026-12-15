@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""SQLite database shared by the display and the server process.
+
+WAL mode lets the display read the index while the server writes it. The schema is
+migrated forward with PRAGMA user_version; migrations never run backwards.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+MIGRATIONS: list[str] = [
+    # 1
+    """
+    CREATE TABLE images (
+        id INTEGER PRIMARY KEY,
+        source_id TEXT NOT NULL,
+        path TEXT NOT NULL UNIQUE,
+        relpath TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        mtime REAL NOT NULL,
+        taken_at TEXT,
+        width INTEGER,
+        height INTEGER,
+        camera TEXT,
+        lens TEXT,
+        exposure_time TEXT,
+        f_number REAL,
+        iso INTEGER,
+        focal_length REAL,
+        gps_lat REAL,
+        gps_lon REAL,
+        title TEXT,
+        description TEXT,
+        keywords TEXT,
+        rating INTEGER,
+        status TEXT NOT NULL DEFAULT 'ok',
+        indexed_at TEXT NOT NULL,
+        scan INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX images_source ON images(source_id);
+    CREATE INDEX images_taken ON images(taken_at);
+    CREATE TABLE history (
+        id INTEGER PRIMARY KEY,
+        image_id INTEGER NOT NULL,
+        shown_at TEXT NOT NULL
+    );
+    CREATE INDEX history_image ON history(image_id);
+    CREATE TABLE sync_runs (
+        id INTEGER PRIMARY KEY,
+        source_id TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        status TEXT NOT NULL,
+        message TEXT
+    );
+    CREATE INDEX sync_runs_source ON sync_runs(source_id, id);
+    """,
+]
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10, isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=10000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    # Display and server start at the same time: read the version inside the write lock.
+    while True:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            current = conn.execute("PRAGMA user_version").fetchone()[0]
+            if current >= len(MIGRATIONS):
+                conn.execute("COMMIT")
+                return
+            # executescript would commit on its own; run the statements one by one instead
+            for statement in (s.strip() for s in MIGRATIONS[current].split(";")):
+                if statement:
+                    conn.execute(statement)
+            conn.execute(f"PRAGMA user_version={current + 1}")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+
+def open_db(path: Path) -> sqlite3.Connection:
+    conn = connect(path)
+    migrate(conn)
+    return conn

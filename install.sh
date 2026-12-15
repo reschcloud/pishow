@@ -1,0 +1,396 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Install, update, roll back or remove pishow on a Raspberry Pi (Raspberry Pi OS Lite).
+#
+#   curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh
+#
+#   sudo sh install.sh                    install or update to the latest release
+#   sudo sh install.sh --version X.Y.Z    install a given release
+#   sudo sh install.sh --source DIR       install from a checkout (development, tests)
+#   sudo sh install.sh --rollback         back to the previously installed version
+#   sudo sh install.sh --uninstall        remove pishow; asks before deleting pictures/settings
+#   options: --yes (no questions), --no-start, --port N
+#
+# Layout: /opt/pishow/releases/<version>/ (one venv each), /opt/pishow/current → active,
+# /etc/pishow (settings, secrets), /var/lib/pishow (index, thumbnails, synced pictures).
+set -eu
+
+REPO=reschcloud/pishow
+FALLBACK_VERSION="0.0.0"
+PREFIX=/opt/pishow
+CONF=/etc/pishow
+DATA=/var/lib/pishow
+USER_NAME=pishow
+KEEP_RELEASES=3
+
+YES=""; NO_START=""; SOURCE=""; VERSION=""; ACTION=install; PORT=""
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+ask() {  # ask "question" → 0 for yes
+  [ -n "$YES" ] && return 0
+  if [ -r /dev/tty ]; then
+    printf '%s [y/N] ' "$1" >/dev/tty
+    read -r answer </dev/tty || answer=""
+  else
+    return 1
+  fi
+  case "$answer" in [yYjJ]*) return 0 ;; *) return 1 ;; esac
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --yes|-y) YES=1 ;;
+    --no-start) NO_START=1 ;;
+    --source) SOURCE="$2"; shift ;;
+    --version) VERSION="${2#v}"; shift ;;
+    --port) PORT="$2"; shift ;;
+    --rollback) ACTION=rollback ;;
+    --uninstall) ACTION=uninstall ;;
+    -h|--help) sed -n '5,18s/^# \{0,1\}//p' "$0" 2>/dev/null || true; exit 0 ;;
+    *) die "unknown option $1 (see --help)" ;;
+  esac
+  shift
+done
+
+[ "$(id -u)" -eq 0 ] || die "please run with sudo"
+[ "$(uname -s)" = Linux ] || die "pishow runs on Linux (Raspberry Pi OS)"
+
+systemd_units() {
+  groups=""
+  for g in video render input; do getent group "$g" >/dev/null && groups="$groups $g"; done
+  cat >/etc/systemd/system/pishow-display.service <<EOF
+[Unit]
+Description=pishow slideshow on the screen
+After=systemd-user-sessions.service plymouth-quit-wait.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=$USER_NAME
+Group=$USER_NAME
+SupplementaryGroups=$groups
+EnvironmentFile=-$CONF/pishow.env
+ExecStart=$PREFIX/current/bin/pishow display
+Restart=always
+RestartSec=3
+WatchdogSec=120
+TimeoutStopSec=10
+Nice=-2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/pishow-reset-password.service <<EOF
+[Unit]
+Description=pishow: new admin password from pishow-password.txt on the boot partition
+Before=pishow-server.service
+ConditionPathExists=|/boot/firmware/pishow-password.txt
+ConditionPathExists=|/boot/pishow-password.txt
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pishow-reset-password
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/pishow-server.service <<EOF
+[Unit]
+Description=pishow web interface, API and synchronization
+After=network-online.target pishow-reset-password.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=$USER_NAME
+Group=$USER_NAME
+EnvironmentFile=-$CONF/pishow.env
+ExecStart=$PREFIX/current/bin/pishow server
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ProtectSystem=full
+ReadWritePaths=$CONF $DATA
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+}
+
+reset_script() {
+  install -d -m 0755 /usr/local/sbin
+  cat >/usr/local/sbin/pishow-reset-password <<EOF
+#!/bin/sh
+# Reads pishow-password.txt from the boot partition (readable from any computer), sets it as
+# the admin password and deletes the file. Empty or shorter than 8 characters: the password
+# is removed and the web interface asks for a new one.
+for f in /boot/firmware/pishow-password.txt /boot/pishow-password.txt; do
+  [ -f "\$f" ] || continue
+  # Windows editors may add a byte order mark and CRLF line ends
+  pw=\$(head -n 1 "\$f" | sed 's/^\xef\xbb\xbf//' | tr -d '\r\n')
+  if [ \${#pw} -ge 8 ]; then
+    printf '%s\n' "\$pw" | runuser -u $USER_NAME -- $PREFIX/current/bin/pishow passwd --stdin
+    echo "pishow: admin password set from \$f"
+  else
+    runuser -u $USER_NAME -- $PREFIX/current/bin/pishow passwd --clear
+    echo "pishow: admin password removed (\$f); the web interface asks for a new one"
+  fi
+  rm -f "\$f"
+done
+EOF
+  chmod 0755 /usr/local/sbin/pishow-reset-password
+}
+
+stop_services() {
+  systemctl stop pishow-display.service pishow-server.service 2>/dev/null || true
+}
+
+start_services() {
+  systemctl enable --quiet pishow-reset-password.service pishow-display.service pishow-server.service
+  systemctl restart pishow-server.service pishow-display.service
+}
+
+port() {
+  sed -n 's/^PISHOW_PORT=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1
+}
+
+wait_healthy() {
+  p=$(port); p=${p:-80}
+  i=0
+  while [ $i -lt 60 ]; do
+    if curl -fsS -o /dev/null "http://127.0.0.1:$p/healthz" 2>/dev/null; then return 0; fi
+    i=$((i + 1)); sleep 1
+  done
+  return 1
+}
+
+current_version() {
+  if [ -x "$PREFIX/current/bin/pishow" ]; then "$PREFIX/current/bin/pishow" version 2>/dev/null || true; fi
+}
+
+# ---------------------------------------------------------------------------- uninstall
+if [ "$ACTION" = uninstall ]; then
+  step "Removing pishow"
+  stop_services
+  systemctl disable --quiet pishow-display.service pishow-server.service pishow-reset-password.service 2>/dev/null || true
+  rm -f /etc/systemd/system/pishow-display.service /etc/systemd/system/pishow-server.service \
+    /etc/systemd/system/pishow-reset-password.service /usr/local/sbin/pishow-reset-password
+  systemctl daemon-reload
+  rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
+  rm -rf "$PREFIX"
+  say "Program, services and system rules removed."
+  if [ -z "$YES" ] && ask "Also delete settings ($CONF) and data ($DATA: index, thumbnails, synchronized copies)? Your own picture folders are not touched."; then
+    rm -rf "$CONF" "$DATA"
+    userdel "$USER_NAME" 2>/dev/null || true
+    say "Settings and data deleted."
+  else
+    say "Kept: $CONF and $DATA (delete by hand: sudo rm -rf $CONF $DATA; sudo userdel $USER_NAME)."
+  fi
+  say "Packages installed with apt (rclone, python3-pygame, …) stay; remove them with apt if not needed."
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------- rollback
+if [ "$ACTION" = rollback ]; then
+  active=$(readlink "$PREFIX/current" 2>/dev/null || true)
+  previous=""
+  # newest first by modification time; release folder names contain no spaces
+  # shellcheck disable=SC2045
+  for d in $(ls -1dt "$PREFIX"/releases/* 2>/dev/null); do
+    [ "$d" = "$active" ] && continue
+    previous="$d"; break
+  done
+  [ -n "$previous" ] || die "no previous version in $PREFIX/releases"
+  step "Rolling back: $(basename "$active") → $(basename "$previous")"
+  ln -sfn "$previous" "$PREFIX/current"
+  touch "$previous"  # newest mtime = most recently active
+  start_services
+  wait_healthy && say "pishow $(current_version) is running." || warn "the server did not answer; see: journalctl -u pishow-server"
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------- install / update
+step "Checking the system"
+command -v apt-get >/dev/null 2>&1 || die "apt-get not found: pishow needs Raspberry Pi OS (or Debian)"
+MODEL=$(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo "")
+if [ -n "$MODEL" ]; then say "Model: $MODEL"; else warn "this does not look like a Raspberry Pi; continuing anyway"; fi
+# in a subshell: os-release defines VERSION, which is ours
+OS_NAME=$(. /etc/os-release && echo "$PRETTY_NAME")
+CODENAME=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
+say "System: $OS_NAME ($(uname -m))"
+case "$CODENAME" in
+  bookworm|trixie|forky) ;;
+  *) warn "tested on Raspberry Pi OS bookworm and trixie; ${CODENAME:-this release} may work" ;;
+esac
+OLD_VERSION=$(current_version)
+
+if systemctl is-active --quiet display-manager.service 2>/dev/null; then
+  warn "a desktop is running. pishow draws directly on the screen and needs the desktop off."
+  if ask "Switch the Pi to boot to the console (no desktop)? The desktop stays installed."; then
+    systemctl disable --quiet display-manager.service 2>/dev/null || true
+    systemctl set-default multi-user.target >/dev/null
+    NEED_REBOOT=1
+  else
+    warn "the slideshow will not show until the desktop is stopped (sudo systemctl stop display-manager)"
+  fi
+fi
+
+for cfg in /boot/firmware/config.txt /boot/config.txt; do
+  [ -f "$cfg" ] || continue
+  if grep -Eq '^[[:space:]]*dtoverlay=vc4-fkms-v3d' "$cfg"; then
+    warn "$cfg uses the old fake-KMS driver (vc4-fkms-v3d)."
+    if ask "Switch it to the KMS driver (vc4-kms-v3d)? Needs a reboot."; then
+      sed -i 's/^\([[:space:]]*\)dtoverlay=vc4-fkms-v3d/\1dtoverlay=vc4-kms-v3d/' "$cfg"
+      NEED_REBOOT=1
+    fi
+  elif ! grep -Eq '^[[:space:]]*dtoverlay=vc4-kms-v3d' "$cfg"; then
+    warn "$cfg does not enable the KMS driver."
+    if ask "Add dtoverlay=vc4-kms-v3d? Needs a reboot."; then
+      printf '\n[all]\ndtoverlay=vc4-kms-v3d\n' >>"$cfg"
+      NEED_REBOOT=1
+    fi
+  fi
+  break
+done
+
+step "Installing packages (apt)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q --no-install-recommends \
+  python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
+  fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl
+
+step "User and folders"
+if ! id "$USER_NAME" >/dev/null 2>&1; then
+  useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin "$USER_NAME"
+fi
+for g in video render input; do
+  getent group "$g" >/dev/null && usermod -aG "$g" "$USER_NAME"
+done
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 0750 "$CONF" "$DATA"
+install -d -m 0755 "$PREFIX/releases"
+if [ ! -f "$CONF/pishow.env" ]; then
+  p=${PORT:-80}
+  if [ -z "$PORT" ] && command -v ss >/dev/null && ss -ltnH "sport = :80" | grep -q .; then
+    p=8080
+    warn "port 80 is in use; pishow uses port 8080"
+  fi
+  lang=$(sed -n 's/^LANG=//p' /etc/default/locale 2>/dev/null | tr -d '"' | head -n 1)
+  cat >"$CONF/pishow.env" <<EOF
+# pishow settings for the services (restart after a change: sudo systemctl restart 'pishow-*')
+PISHOW_PORT=$p
+PISHOW_BIND=0.0.0.0
+# daily check for new releases on GitHub (true/false)
+PISHOW_UPDATE_CHECK=true
+LANG=${lang:-C.UTF-8}
+EOF
+  chown "$USER_NAME:$USER_NAME" "$CONF/pishow.env"
+  chmod 0640 "$CONF/pishow.env"
+elif [ -n "$PORT" ]; then
+  sed -i "s/^PISHOW_PORT=.*/PISHOW_PORT=$PORT/" "$CONF/pishow.env"
+fi
+
+step "Installing pishow"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+if [ -n "$SOURCE" ]; then
+  [ -f "$SOURCE/pyproject.toml" ] || die "$SOURCE is not a pishow checkout"
+  SOURCE=$(cd "$SOURCE" && pwd)
+  NEW_VERSION=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$SOURCE/src/pishow/version.py")
+  PACKAGE="$SOURCE"
+  CONSTRAINTS="$SOURCE/deploy/requirements.txt"
+else
+  if [ -z "$VERSION" ]; then
+    VERSION=$(curl -fsSL --max-time 15 "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
+      sed -n 's/.*"tag_name": *"v\{0,1\}\([0-9.]*\)".*/\1/p' | head -n 1)
+    VERSION=${VERSION:-$FALLBACK_VERSION}
+  fi
+  NEW_VERSION="$VERSION"
+  base="https://github.com/$REPO/releases/download/v$VERSION"
+  PACKAGE="$TMP/pishow-$VERSION-py3-none-any.whl"
+  CONSTRAINTS="$TMP/requirements.txt"
+  curl -fsSL -o "$PACKAGE" "$base/pishow-$VERSION-py3-none-any.whl" || die "cannot download pishow $VERSION"
+  curl -fsSL -o "$CONSTRAINTS" "$base/requirements.txt" || die "cannot download requirements.txt"
+fi
+stamp=$(date +%Y%m%d%H%M%S)
+TARGET="$PREFIX/releases/$NEW_VERSION-$stamp"
+say "Version: ${OLD_VERSION:-none} → $NEW_VERSION"
+python3 -m venv --system-site-packages "$TARGET"
+"$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check \
+  -c "$CONSTRAINTS" "$PACKAGE" || { rm -rf "$TARGET"; die "pip install failed"; }
+# HEIC (iPhone) support where a wheel exists for this Pi; optional
+"$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check --only-binary=:all: \
+  pillow-heif >/dev/null 2>&1 && say "HEIC support: yes" || say "HEIC support: not available on this system"
+"$TARGET/bin/pishow" version >/dev/null || { rm -rf "$TARGET"; die "the new version does not start"; }
+
+step "System integration"
+cat >/usr/local/bin/pishow <<EOF
+#!/bin/sh
+# pishow command line; runs as the pishow user so that files keep the right owner
+set -a; [ -r $CONF/pishow.env ] && . $CONF/pishow.env; set +a
+if [ "\$(id -u)" -eq 0 ]; then exec runuser -u $USER_NAME -- $PREFIX/current/bin/pishow "\$@"; fi
+exec $PREFIX/current/bin/pishow "\$@"
+EOF
+chmod 0755 /usr/local/bin/pishow
+cat >/etc/sudoers.d/pishow <<EOF
+# pishow may shut down and restart the Pi (web interface and API)
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+EOF
+chmod 0440 /etc/sudoers.d/pishow
+visudo -cf /etc/sudoers.d/pishow >/dev/null || { rm -f /etc/sudoers.d/pishow; warn "sudoers rule invalid; shutdown from the web interface will not work"; }
+cat >/etc/udev/rules.d/70-pishow.rules <<'EOF'
+# pishow: let the video group put the monitor into power saving (DPMS) through fbdev
+SUBSYSTEM=="graphics", KERNEL=="fb0", RUN+="/bin/chgrp video /sys%p/blank", RUN+="/bin/chmod g+w /sys%p/blank"
+EOF
+udevadm control --reload 2>/dev/null || true
+udevadm trigger --subsystem-match=graphics 2>/dev/null || true
+reset_script
+systemd_units
+
+stop_services
+ln -sfn "$TARGET" "$PREFIX/current"
+# keep the newest releases for --rollback
+ls -1dt "$PREFIX"/releases/* 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r old; do rm -rf "$old"; done
+
+PASSWORD=$(runuser -u "$USER_NAME" -- env PISHOW_CONFIG_DIR="$CONF" PISHOW_DATA_DIR="$DATA" \
+  "$PREFIX/current/bin/pishow" passwd --generate --if-unset)
+
+if [ -n "$NO_START" ]; then
+  systemctl enable --quiet pishow-reset-password.service pishow-display.service pishow-server.service
+  say "Installed; not started (--no-start). Start: sudo systemctl start pishow-server pishow-display"
+else
+  step "Starting"
+  start_services
+  if wait_healthy; then
+    say "pishow $(current_version) is running."
+  else
+    warn "the server did not answer within a minute: journalctl -u pishow-server -n 50"
+    [ -n "$OLD_VERSION" ] && say "Back to the previous version: sudo sh install.sh --rollback"
+  fi
+fi
+
+p=$(port); suffix=""; [ "${p:-80}" = 80 ] || suffix=":$p"
+addr=$(hostname -I 2>/dev/null | awk '{print $1}')
+printf '\n'
+say "Open:    http://$(hostname).local$suffix/   or   http://${addr:-<address>}$suffix/"
+if [ -n "$PASSWORD" ]; then
+  say "Admin password (shown once; change it under Settings › System): $PASSWORD"
+fi
+say "Forgot it? Put pishow-password.txt with a new password on the boot partition and restart."
+say "Update:  the same install command again.  Remove: sudo sh install.sh --uninstall"
+say "Check the display: pishow doctor"
+if [ -n "${NEED_REBOOT:-}" ]; then
+  warn "a reboot is needed for the display settings: sudo reboot"
+fi

@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Secrets in /etc/pishow/credentials.toml (mode 0600, owned by the pishow user).
+
+Holds the admin password hash, the API token, the key that signs session cookies and the
+passwords of remote sources. Kept apart from config.toml so that the configuration can be
+shown, copied and backed up without leaking anything.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import threading
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from pishow.config import write_toml_atomic
+
+_SCRYPT = {"n": 2**14, "r": 8, "p": 1}  # ~16 MiB, ~0.1 s on a Pi 3
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, dklen=32, **_SCRYPT)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, salt, digest = stored.split("$")
+    except ValueError:
+        return False
+    if scheme != "scrypt":
+        return False
+    candidate = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), dklen=32, **_SCRYPT)
+    return hmac.compare_digest(candidate.hex(), digest)
+
+
+def new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+@dataclass
+class Credentials:
+    admin_password: str = ""  # hash; empty: not set yet
+    api_token: str = ""
+    session_key: str = ""
+    source_passwords: dict[str, str] = field(default_factory=dict)
+
+
+class CredentialStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+
+    def load(self) -> Credentials:
+        try:
+            with self.path.open("rb") as fh:
+                data = tomllib.load(fh)
+        except FileNotFoundError:
+            data = {}
+        creds = Credentials(
+            admin_password=str(data.get("admin_password", "")),
+            api_token=str(data.get("api_token", "")),
+            session_key=str(data.get("session_key", "")),
+            source_passwords={
+                str(k): str(v) for k, v in (data.get("source_passwords") or {}).items()
+            },
+        )
+        return creds
+
+    def save(self, creds: Credentials) -> None:
+        data = {
+            "admin_password": creds.admin_password,
+            "api_token": creds.api_token,
+            "session_key": creds.session_key,
+            "source_passwords": creds.source_passwords,
+        }
+        write_toml_atomic(self.path, data, mode=0o600)
+
+    def ensure(self) -> Credentials:
+        """Create the API token and the session key if missing."""
+        with self._lock:
+            creds = self.load()
+            changed = False
+            if not creds.api_token:
+                creds.api_token, changed = new_token(), True
+            if not creds.session_key:
+                creds.session_key, changed = secrets.token_hex(32), True
+            if changed:
+                self.save(creds)
+            return creds
+
+    def update(self, **changes: object) -> Credentials:
+        with self._lock:
+            creds = self.load()
+            for key, value in changes.items():
+                setattr(creds, key, value)
+            self.save(creds)
+            return creds
+
+    def set_source_password(self, source_id: str, password: str | None) -> None:
+        with self._lock:
+            creds = self.load()
+            if password is None:
+                creds.source_passwords.pop(source_id, None)
+            else:
+                creds.source_passwords[source_id] = password
+            self.save(creds)

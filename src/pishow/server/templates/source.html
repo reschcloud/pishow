@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}</h1>
+{% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+{% if test is defined %}
+  {% if test[0] %}<p class="banner ok">{{ icon('check') }} {{ t('test_ok') }}{% if test[1] %} ({{ t('test_found', folders=test[1].split('/')[0], images=test[1].split('/')[1]) }}){% endif %}</p>
+  {% else %}<p class="banner err">{{ icon('alert') }} {{ t('test_failed') }}{% if test[1] %}: {{ test[1] }}{% endif %}</p>{% endif %}
+{% endif %}
+{{ m.error_summary(fields | selectattr('error') | list) }}
+<form method="post" action="{{ '/settings/sources/new?type=' ~ src.type if is_new else '/settings/sources/' ~ src.id }}" class="card form">
+  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password) }}{% endfor %}
+  {% if src.type == 'webdav' %}<p class="help">{{ t('h_webdav_nextcloud') }}</p>{% endif %}
+  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% if not is_new %}
+<section class="card">
+  <h2>{{ t('sync_title') if src.remote else t('scan_title') }}</h2>
+  <div class="actions">
+    <form method="post" action="/settings/sources/{{ src.id }}/test"><button type="submit">{{ icon('check') }}<span>{{ t('test_connection') if src.remote else t('test_folder') }}</span></button></form>
+    <form method="post" action="/settings/sources/{{ src.id }}/sync"><button type="submit" {% if syncing %}disabled{% endif %}>{{ icon('sync') }}<span>{{ t('sync_now') if src.remote else t('scan_now') }}</span></button></form>
+  </div>
+  {% if src.remote %}
+  {% if runs %}
+  <table class="runs">
+    <thead><tr><th>{{ t('started') }}</th><th>{{ t('result') }}</th></tr></thead>
+    <tbody>{% for r in runs %}<tr><td><time data-local="{{ r.started_at }}">{{ r.started_at }}</time></td><td>
+      {% if r.status == 'ok' %}{{ m.badge('ok', t('sync_ok')) }}{% elif r.status == 'running' %}{{ m.badge('accent', t('state_syncing')) }}{% else %}{{ m.badge('err', t('err_' ~ r.message) if r.message == 'library_full' else (r.message or t('sync_failed'))) }}{% endif %}
+    </td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">{{ t('never_synced') }}</p>{% endif %}
+  {% if log %}<details><summary>{{ t('sync_log') }}</summary><pre class="log">{{ log }}</pre></details>{% endif %}
+  {% endif %}
+</section>
+<section class="card">
+  <h2>{{ t('delete_source') }}</h2>
+  <form method="post" action="/settings/sources/{{ src.id }}/delete" data-confirm="{{ t('delete_confirm', name=src.name) }}">
+    {% if src.remote %}<label class="check"><input type="checkbox" name="delete_files"> {{ t('delete_files') }}</label>{% else %}<p class="help">{{ t('delete_local_help') }}</p>{% endif %}
+    <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

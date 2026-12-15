@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+<h1>{{ t('s_' ~ section) }}</h1>
+{% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+{{ m.error_summary(errors) }}
+<form method="post" class="card form">
+  {% for f in fields %}{{ m.field(f, section, sources=sources) }}{% endfor %}
+  {% if placeholders %}
+  <details class="help">
+    <summary>{{ t('placeholders') }}</summary>
+    <ul class="placeholders">{% for p in placeholders %}<li><code>{{ '{' ~ p ~ '}' }}</code> {{ t('p_' ~ p) }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% endblock %}

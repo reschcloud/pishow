@@ -1,0 +1,52 @@
+{% import "_macros.html" as m with context %}
+{% set d = status.display %}
+<section class="now card">
+  {% if status.image %}
+  <a class="now-img" href="/image/{{ status.image.id }}"><img src="/api/v1/images/{{ status.image.id }}/preview" alt="{{ status.image.title or status.image.relpath }}"></a>
+  {% else %}
+  <div class="now-img empty">{{ icon('image') }}</div>
+  {% endif %}
+  <div class="now-side">
+    <p>
+    {% if not d.ok %}{{ m.badge('err', t('state_display_down')) }}
+    {% elif not d.display_on %}{{ m.badge('idle', t('state_off')) }}
+    {% elif d.paused %}{{ m.badge('idle', t('state_paused')) }}
+    {% elif d.image_count == 0 %}{{ m.badge('warn', t('state_no_images')) }}
+    {% else %}{{ m.badge('ok', t('state_running')) }}{% endif %}
+    {% if status.sync.running %}{{ m.badge('accent', t('state_syncing')) }}{% endif %}
+    </p>
+    {% if meta %}
+    <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+    {% elif d.ok and d.image_count == 0 and is_admin %}
+    <p><a href="/settings/sources">{{ t('add_source_hint') }}</a></p>
+    {% endif %}
+    {% if can_control and d.ok %}
+    <div class="controls">
+      <form method="post" action="/control/previous" data-fetch><button type="submit" title="{{ t('previous') }}" aria-label="{{ t('previous') }}" {% if not d.can_go_back %}disabled{% endif %}>{{ icon('previous') }}</button></form>
+      {% if d.paused %}
+      <form method="post" action="/control/toggle" data-fetch><button type="submit" class="primary" title="{{ t('resume') }}" aria-label="{{ t('resume') }}">{{ icon('play') }}</button></form>
+      {% else %}
+      <form method="post" action="/control/toggle" data-fetch><button type="submit" class="primary" title="{{ t('pause') }}" aria-label="{{ t('pause') }}">{{ icon('pause') }}</button></form>
+      {% endif %}
+      <form method="post" action="/control/next" data-fetch><button type="submit" title="{{ t('next') }}" aria-label="{{ t('next') }}">{{ icon('next') }}</button></form>
+      {% if d.display_on %}
+      <form method="post" action="/control/off" data-fetch><button type="submit" title="{{ t('display_off') }}" aria-label="{{ t('display_off') }}">{{ icon('display_off') }}</button></form>
+      {% else %}
+      <form method="post" action="/control/on" data-fetch><button type="submit" title="{{ t('display_on') }}" aria-label="{{ t('display_on') }}">{{ icon('display_on') }}</button></form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+<section class="recent">
+  <h2>{{ t('recent') }}</h2>
+  {% if recent %}
+  <ul class="grid">
+    {% for img in recent %}
+    <li><a href="/image/{{ img.id }}" title="{{ img.title or img.relpath }}"><img loading="lazy" src="/api/v1/images/{{ img.id }}/thumb" alt="{{ img.title or img.relpath }}"></a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">{{ t('recent_empty') }}</p>
+  {% endif %}
+</section>

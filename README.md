@@ -1,0 +1,178 @@
+# pishow
+
+pishow turns a Raspberry Pi with any HDMI display into a digital photo frame: pictures from
+local folders, Nextcloud/WebDAV, SFTP or SMB, their date and title on screen, and a web
+interface and REST API to set it up and to control it from your phone.
+
+![pishow on a phone: the picture on the frame, controls and the recently shown pictures](docs/screenshots/main.png)
+
+## Quickstart
+
+You need a Raspberry Pi (Zero 2 W, 3, 4, 5, 400/500; Zero W and Pi 1 work, more slowly)
+with Raspberry Pi OS Lite (bookworm or newer), a network connection and an HDMI display.
+
+```sh
+curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh
+```
+
+The script installs the packages it needs, sets up two services and shows the address
+and a one-time admin password. Open `http://<hostname>.local/` (or the IP address shown
+on the frame) and add a picture source under **Settings › Picture sources**.
+
+**Update** – run the same command again (details: [Update](#update)).
+
+**Uninstall** – `curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh -s -- --uninstall`.
+It removes the program and asks before it deletes settings and synchronized pictures;
+your own picture folders are never touched.
+
+## Update
+
+```sh
+curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh
+```
+
+pishow checks once a day whether a new release exists and shows it next to the version
+number in the web interface (for signed-in admins). Settings and pictures stay. If the new
+version misbehaves, `sudo sh install.sh --rollback` (see [Rollback](#rollback)) returns to
+the previous one.
+
+## Features
+
+- Runs without a desktop or browser: draws directly on the display (DRM/KMS), starts in
+  seconds, works on a Pi Zero 2 W. Picks up the resolution of whatever is connected and
+  notices when a display is plugged in later.
+- Sources: folders on the Pi or a USB disk; Nextcloud/ownCloud/WebDAV, SFTP and Windows
+  shares (SMB), synchronized at an interval into a local copy – the frame keeps running
+  when the network is down.
+- Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
+  folder, "on this day"; cross-fade; whole picture with a blurred background, black bars
+  or cropped; rotation for portrait screens.
+- Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
+  camera, exposure, keywords, folder … with a template you can edit.
+- Companion page for the phone: the current picture with its details, previous / pause /
+  next / display off, and the recently shown pictures. Installable as an app.
+- Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
+  daily schedule.
+- REST API for scripts and home automation, including shutdown and restart
+  ([docs/api.md](docs/api.md)).
+- German and English, light and dark theme. Nothing is loaded from the internet except
+  the optional daily update check.
+
+## Configuration
+
+Everything is set in the web interface under **Settings**; it is stored in
+`/etc/pishow/config.toml` (passwords separately in `/etc/pishow/credentials.toml`).
+
+Service settings are in `/etc/pishow/pishow.env` (after a change:
+`sudo systemctl restart pishow-server pishow-display`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PISHOW_PORT` | `80` (`8080` if 80 was taken at install) | port of the web interface |
+| `PISHOW_BIND` | `0.0.0.0` | address the web interface listens on |
+| `PISHOW_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
+| `LANG` | system locale | language on the frame when not set in the web interface |
+
+Access without signing in (**Settings › System**): nothing, view pictures, or view and
+control the slideshow (default). Settings, sources, the API token and shutdown always need
+the admin password or the API token.
+
+**Nextcloud:** create an app password (Settings › Personal › Security) and use the WebDAV
+address `https://<server>/remote.php/dav/files/<user>/`, the folder as path.
+
+## Operation
+
+### Commands
+
+```sh
+pishow doctor                       # display outputs, KMS, CEC, rclone, HEIC
+sudo pishow passwd                  # set a new admin password
+sudo pishow token                   # show the API token (--renew for a new one)
+sudo pishow scan                    # read all sources now
+systemctl status pishow-display pishow-server
+journalctl -u pishow-display -u pishow-server -f
+```
+
+### Forgotten password
+
+There is one admin password and no user name. It is stored only as a hash in
+`/etc/pishow/credentials.toml`. To set a new one:
+
+- **With the SD card in any computer:** create the file `pishow-password.txt` on the boot
+  partition (the one that shows up on Windows/macOS, with `config.txt`), write the new
+  password into the first line (at least 8 characters), put the card back and start the Pi.
+  pishow sets the password at boot and deletes the file. An empty file removes the
+  password; the web interface then asks the first visitor to choose one.
+- **On the Pi:** `sudo pishow passwd`.
+
+The API token is in the same file; `sudo pishow token --renew` replaces it.
+
+### Data and backup
+
+| Path | Content |
+|---|---|
+| `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords, `pishow.env` service settings |
+| `/var/lib/pishow/pishow.db` | picture index and history |
+| `/var/lib/pishow/library/` | synchronized copies of remote sources |
+| `/var/lib/pishow/cache/` | thumbnails (can be deleted) |
+| `/opt/pishow/` | the program (one folder per installed version) |
+
+A backup of `/etc/pishow` is enough to set up a frame again; remote sources synchronize
+themselves.
+
+### Rollback
+
+```sh
+curl -fsSLO https://github.com/reschcloud/pishow/releases/latest/download/install.sh
+sudo sh install.sh --rollback
+```
+
+switches back to the previously installed version (the last three are kept).
+
+### Reverse proxy and TLS
+
+pishow is meant for the home network. To reach it from outside, put it behind a reverse
+proxy with a certificate. Example for **Caddy**:
+
+```
+pishow.example.org {
+    reverse_proxy <pi-address>:80
+}
+```
+
+### Troubleshooting
+
+- **Black screen, frame not shown:** `pishow doctor` must list a connected output. A TV that
+  is off at boot may not report itself; pishow retries every few seconds. To force a mode,
+  add e.g. `video=HDMI-A-1:1920x1080@60D` to `/boot/firmware/cmdline.txt` and reboot.
+- **A desktop is running:** the frame needs the console; `sudo raspi-config` › System ›
+  Boot › Console, or let the installer switch it.
+- **TV does not switch off:** not every TV supports HDMI-CEC; enable it in the TV's
+  menu (Anynet+, SimpLink, Bravia Sync, …). Monitors without CEC go into standby.
+- **Shutdown in the web interface does nothing:** the sudoers rule from `install.sh` is
+  missing; run the installer again.
+- **Local folder shows no pictures:** the services run as the user `pishow`, which cannot
+  read home folders (`/home/<user>` is private). Use a folder like `/srv/pictures`, or
+  grant read access: `sudo setfacl -R -m u:pishow:rX /home/<user>/Pictures` and
+  `sudo setfacl -m u:pishow:x /home/<user>`.
+- **Sync fails:** Settings › Picture sources › the source shows the error and the log of
+  the last run. "Test connection" checks address and password.
+
+## Development
+
+Instructions for development and for coding agents are in [AGENTS.md](AGENTS.md),
+decisions with their reasons in [docs/adr/](docs/adr/README.md).
+
+```sh
+git clone https://github.com/reschcloud/pishow.git
+cd pishow
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev,display]'
+.venv/bin/pytest -q
+sudo sh install.sh --source .     # on a Pi: install the checkout
+```
+
+## License
+
+pishow is licensed under the [European Union Public Licence 1.2](LICENSE)
+(EUPL-1.2). Third-party components and their licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

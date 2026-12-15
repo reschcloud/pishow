@@ -1,0 +1,76 @@
+# Release on tag vX.Y.Z: checks → artifacts → GitHub release.
+# The GitHub release comes last: the apps' update check trusts releases/latest.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  verify:
+    name: Version and release notes
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Release notes exist and have upgrade notes
+        run: |
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          test -f "$notes" || { echo "::error::$notes is missing"; exit 1; }
+          grep -Eq '^## (Upgrade notes|Beim Update beachten)' "$notes" \
+            || { echo "::error::$notes has no '## Upgrade notes'"; exit 1; }
+          if grep -q '{{' "$notes"; then echo "::error::$notes still contains placeholders"; exit 1; fi
+      - name: Tag matches the version in the code
+        run: |
+          code_version="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/pishow/version.py)"
+          test "$code_version" = "${{ steps.v.outputs.version }}" \
+            || { echo "::error::tag ${GITHUB_REF_NAME} but code says $code_version"; exit 1; }
+
+  artifacts:
+    name: Artifacts
+    needs: [checks, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      # wheel + install.sh + the pinned dependencies (asset names: AGENTS.md, "Release")
+      - name: Build
+        run: |
+          pip install build
+          python -m build --wheel --outdir dist
+          cp install.sh dist/install.sh
+          cp deploy/requirements.txt dist/requirements.txt
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/*
+
+  release:
+    name: GitHub release
+    needs: [verify, artifacts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist
+          path: dist
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: "pishow ${{ needs.verify.outputs.version }}"
+          body_path: docs/release-notes/${{ github.ref_name }}.md
+          files: dist/*

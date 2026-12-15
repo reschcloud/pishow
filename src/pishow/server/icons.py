@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Icons used by the web pages: our name → Material Design Icons name.
+
+New icon: add it here, then run tools/mdi_icons.py to regenerate icons_mdi.py.
+"""
+
+from __future__ import annotations
+
+from markupsafe import Markup, escape
+
+from pishow.server.icons_mdi import PATHS
+
+ICONS = {
+    "previous": "skip-previous",
+    "next": "skip-next",
+    "pause": "pause",
+    "play": "play",
+    "display_on": "monitor",
+    "display_off": "monitor-off",
+    "settings": "cog-outline",
+    "images": "image-multiple-outline",
+    "image": "image-outline",
+    "power": "power",
+    "reboot": "restart",
+    "sync": "sync",
+    "folder": "folder-outline",
+    "cloud": "cloud-outline",
+    "server": "server-network",
+    "delete": "delete-outline",
+    "edit": "pencil-outline",
+    "add": "plus",
+    "check": "check",
+    "alert": "alert-outline",
+    "info": "information-outline",
+    "theme": "theme-light-dark",
+    "logout": "logout",
+    "login": "login",
+    "open": "open-in-new",
+    "download": "download",
+    "back": "arrow-left",
+    "close": "close",
+    "slideshow": "play-box-outline",
+    "text": "text-box-outline",
+    "clock": "clock-outline",
+    "key": "key-outline",
+    "map": "map-marker-outline",
+}
+
+
+def icon(name: str, label: str = "") -> Markup:
+    path = PATHS[ICONS[name]]
+    aria = f' role="img" aria-label="{escape(label)}"' if label else ' aria-hidden="true"'
+    return Markup(
+        f'<svg class="icon" viewBox="0 0 24 24"{aria}><path d="{path}"/></svg>'
+    )

@@ -1,0 +1,165 @@
+# AGENTS.md
+
+Instructions for coding agents working on pishow. This file is the single source of
+truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
+convention changes, change it here in the same commit.
+
+Follows the reschcloud project standard 1.0
+(<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
+
+## Overview
+
+pishow turns any Raspberry Pi with an HDMI display into a digital photo frame: it shows
+pictures from local folders and from Nextcloud/WebDAV, SFTP and SMB (synchronized into a
+local copy), overlays their metadata, and offers a web interface and a REST API to
+configure it and to control the slideshow (previous/next, pause, display on/off, shutdown).
+It is for households and anyone who wants a frame that keeps running without attention.
+
+Stack: Python ≥ 3.11 · pygame/SDL2 on DRM/KMS (no desktop, no browser) · Pillow ·
+Starlette + uvicorn + Jinja2 · SQLite (WAL) · rclone · systemd · POSIX `install.sh`.
+
+## Commands
+
+```sh
+# setup (development machine; pygame comes from pip here, from apt on the Pi)
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev,display]'
+
+# verify: run all of these before finishing a change
+.venv/bin/pytest -q
+.venv/bin/ruff check src tests tools
+shellcheck -s sh -S warning install.sh scripts/*.sh
+reuse lint
+
+# run locally (two terminals; PISHOW_SOCKET keeps the socket path under 107 bytes)
+export PISHOW_CONFIG_DIR=$PWD/data/etc PISHOW_DATA_DIR=$PWD/data/var \
+       PISHOW_PORT=8080 PISHOW_SOCKET=/tmp/pishow-dev.sock
+.venv/bin/pishow passwd --generate         # admin password for http://localhost:8080
+.venv/bin/pishow server
+PISHOW_WINDOWED=1 .venv/bin/pishow display # window instead of KMS; ←/→/space control it
+
+# on a Pi, from a checkout (installs exactly like a release)
+sudo sh install.sh --source .
+
+# icons: after adding one to src/pishow/server/icons.py
+curl -sL https://registry.npmjs.org/@mdi/svg/-/svg-7.4.47.tgz | tar xz && python tools/mdi_icons.py package
+
+# release (see "Release")
+./scripts/release.sh X.Y.Z
+
+# GitHub settings: Dependabot alerts and security updates, secret scanning and push
+# protection must be on (--check to verify)
+./scripts/github-settings.sh
+```
+
+## Architecture
+
+Two systemd services run as the user `pishow` and share files, not memory (ADR 0008):
+
+- **pishow-display** (`src/pishow/display/`): owns pygame and the screen. `screen.py`
+  finds the DRM card with a connected output in `/sys/class/drm` and opens SDL's
+  `kmsdrm` driver on it. `app.py` is a single-threaded loop: commands from the IPC thread
+  arrive through a queue; a one-thread executor decodes and lays out the next picture
+  (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time.
+  It also does the on/off schedule, HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
+  screen when `/sys/class/drm/*/status` changes) and writes `history`.
+- **pishow-server** (`src/pishow/server/`): Starlette app. `core.py` holds config,
+  database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),
+  `web.py` the HTML pages (companion view `/`, settings `/settings/*`), `forms.py`
+  generates settings forms from the config dataclasses.
+- **Link between them**: `ipc.py`, one JSON line per request over the Unix socket
+  `/var/lib/pishow/display.sock`. The server never draws; the display never serves HTTP.
+- **Data**: `config.toml` (`config.py`, dataclasses, tolerant loading) and
+  `credentials.toml` (`credentials.py`, mode 0600) in `/etc/pishow`; SQLite
+  (`db.py`: `images`, `history`, `sync_runs`), thumbnails, synchronized copies and the
+  generated `rclone.conf` in `/var/lib/pishow`.
+- **Sources** (`sources/`): local folders are indexed in place; remote ones are copied
+  by rclone into `library/<source id>/` and indexed there (ADR 0007). `sync.py` runs one
+  job at a time in a thread, then re-indexes; the display notices index changes itself
+  (polls a count/max signature every 30 s).
+- **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
+  shows every image once per round.
+- **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
+  `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
+  rule for poweroff/reboot, udev rule for fb blanking, and the boot-time password reset
+  from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
+
+## Invariants and pitfalls
+
+- Nothing on the Pi may need a compiler: Pillow, pygame and Jinja2 come from apt; every
+  pip dependency must be pure Python (pinned in `deploy/requirements.txt`). Do not add
+  pydantic, FastAPI, numpy or anything with a Rust/C extension (ADR 0006).
+- Code must run on Python 3.11 (Debian bookworm) and with Pillow 9.4 / pygame 2.1 (apt
+  versions): no `ExifTags.IFD`, no `ImageFont.load_default(size=…)` without fallback.
+- Do not use `pygame.font`; some builds lack SDL_ttf. Text is drawn with Pillow.
+- Only the display process imports pygame, and only inside functions that run after
+  `Screen.open`, so that the server and the tests work without it.
+- A bad config value must never stop the frame: `config.load` falls back to defaults;
+  only the API/forms use `strict=True`.
+- A missing source folder (unmounted disk) keeps its rows; files that vanish *during*
+  display are skipped, not marked broken. Only decode errors mark an image `broken`.
+- Mirror syncs pass `--max-delete` (half the local files, at least 20) so that a wrong path
+  or an emptied remote folder cannot wipe the frame.
+- The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
+- POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
+  `Authorization: Bearer <token>` (= admin). Companion access without sign-in follows
+  `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
+- Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
+  `static/app.js`, which only enhances pages that also work without it.
+- Every UI text exists in `locales/de.json` and `locales/en.json`
+  (`tests/test_misc.py` checks the keys). Field labels follow `f_<section>_<field>`,
+  help `h_<section>_<field>`, options `o_<field>_<value>`.
+
+## Tests
+
+`pytest` covers config loading, metadata (EXIF/XMP), imaging, indexer, playlist, overlay
+formatting, schedule, rclone command building, the server (auth levels, CSRF guard,
+forms, API, images) with Starlette's TestClient, and the display loop with SDL's `dummy`
+video driver (skipped if pygame is missing). Not covered automatically: real KMS output,
+HDMI-CEC, DPMS, rclone against real servers, `install.sh` (test it on a Pi with
+`sudo sh install.sh --source .` – Pi Zero 2 W, 3, 4 and 5 before a release).
+
+## Release
+
+- Write `docs/release-notes/vX.Y.Z.md` first (user's point of view, section
+  `## Upgrade notes`, "None." if there are none), then run `./scripts/release.sh X.Y.Z`.
+  It sets `VERSION` in `src/pishow/version.py` and `FALLBACK_VERSION` in `install.sh`.
+- The tag starts `.github/workflows/release.yml`; it builds the wheel and attaches it with
+  `install.sh` and `deploy/requirements.txt`, and publishes the GitHub release after them,
+  because the update check and `install.sh` trust `releases/latest`.
+- Asset names: `install.sh` and `requirements.txt` fixed, the wheel
+  `pishow-X.Y.Z-py3-none-any.whl` (install.sh builds that name from the version).
+- Changes to the units, the env file or the sudoers/udev rules that need action from
+  operators go into the upgrade notes.
+
+## Architecture decisions
+
+ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
+
+- Write an ADR when there were real alternatives or the reason is not obvious from the
+  code. Add it to the index in the same commit.
+- Accepted ADRs are not rewritten. A changed decision gets a new ADR; the old one gets
+  `Status: superseded by NNNN`.
+- Read the ADRs that touch an area before changing it.
+
+## Conventions
+
+- Language: code, comments, commit messages, this file and ADRs in English; UI in German
+  and English (keep both dictionaries in sync); README and release notes in English.
+<!-- REUSE-IgnoreStart -->
+- Every new source file starts with
+  `SPDX-FileCopyrightText: 2026 Michael Resch` and
+  `SPDX-License-Identifier: EUPL-1.2`. Documentation (`*.md`), templates and files without
+  comment syntax are covered by `REUSE.toml`.
+<!-- REUSE-IgnoreEnd -->
+- The repository is public: no absolute or personal paths, user, host or server names in
+  tracked files. Local notes go into `CLAUDE.local.md` (ignored by Git).
+- New shipped third-party code (vendored library, font, data set, icon) goes into
+  `THIRD_PARTY_NOTICES.md` with version, license and location of the license text.
+- UI follows the shared design principles (ADR 0005); new colors need a token for both
+  themes.
+- The browser loads nothing from third parties; the server fetches only what it needs and
+  sends nothing that identifies the installation.
+- Never commit `.env` or other secrets (API keys, tokens, passwords, private keys,
+  certificates), files from `data/` or `backups/`, or real personal data or photos. Use
+  generated test images.
+- Do not change behavior described in an accepted ADR without writing a new ADR.

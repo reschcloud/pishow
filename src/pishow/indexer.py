@@ -1,0 +1,193 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Keep the image table in step with the folders of all enabled sources.
+
+A scan walks every folder, reads metadata only for new or changed files (size or mtime
+differ) and removes rows of files that are gone. Thumbnails are made in the same pass,
+because the file is open anyway when it is new.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sqlite3
+import threading
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from PIL import Image
+
+from pishow import imaging
+from pishow.config import Config, Source
+from pishow.metadata import read_metadata
+from pishow.paths import Paths
+
+log = logging.getLogger(__name__)
+
+THUMB_PX = 480
+LARGE_PX = 1600
+_SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
+
+
+def source_root(paths: Paths, src: Source) -> Path:
+    return Path(src.path) if src.type == "local" else paths.library / src.id
+
+
+def preview_path(paths: Paths, image_id: int, kind: str) -> Path:
+    return paths.thumbs / str(image_id // 1000) / f"{image_id}-{kind}.jpg"
+
+
+def _walk(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
+    for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: log.warning("%s", e)):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS)
+        for name in sorted(filenames):
+            if not imaging.is_image(name):
+                continue
+            full = Path(dirpath) / name
+            try:
+                st = full.stat()
+            except OSError:
+                continue
+            if st.st_size > 0:
+                yield full, st
+
+
+@dataclass
+class ScanResult:
+    seen: int = 0
+    added: int = 0
+    updated: int = 0
+    removed: int = 0
+    broken: int = 0
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
+                st: os.stat_result, scan: int, existing: sqlite3.Row | None) -> str:
+    status = "ok"
+    fields: dict[str, object] = {}
+    try:
+        with Image.open(full) as img:
+            md = read_metadata(img)
+        fields = {
+            "taken_at": md.taken_at, "width": md.width, "height": md.height,
+            "camera": md.camera, "lens": md.lens, "exposure_time": md.exposure_time,
+            "f_number": md.f_number, "iso": md.iso, "focal_length": md.focal_length,
+            "gps_lat": md.gps_lat, "gps_lon": md.gps_lon, "title": md.title,
+            "description": md.description, "keywords": ", ".join(md.keywords) or None,
+            "rating": md.rating,
+        }
+    except Exception as exc:
+        log.warning("index: cannot read %s: %s", full, exc)
+        status = "broken"
+    row = {
+        "source_id": src.id, "path": str(full), "relpath": str(full.relative_to(root)),
+        "size": st.st_size, "mtime": st.st_mtime, "status": status, "indexed_at": _now(),
+        "scan": scan, **fields,
+    }
+    cols = ", ".join(row)
+    marks = ", ".join(f":{c}" for c in row)
+    if existing is None:
+        conn.execute(f"INSERT INTO images ({cols}) VALUES ({marks})", row)
+        return "added" if status == "ok" else "broken"
+    # columns of the old metadata that the new read did not produce are cleared
+    blank = {c: None for c in (
+        "taken_at", "width", "height", "camera", "lens", "exposure_time", "f_number", "iso",
+        "focal_length", "gps_lat", "gps_lon", "title", "description", "keywords", "rating",
+    ) if c not in row}
+    row.update(blank)
+    sets = ", ".join(f"{c} = :{c}" for c in row)
+    conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**row, "id": existing["id"]})
+    return "updated" if status == "ok" else "broken"
+
+
+class Indexer:
+    def __init__(self, paths: Paths, conn: sqlite3.Connection) -> None:
+        self.paths = paths
+        self.conn = conn
+        self._lock = threading.Lock()
+        self.running = False
+        self.last_result: ScanResult | None = None
+        self.last_finished: str | None = None
+
+    def scan(self, cfg: Config, only: str | None = None) -> ScanResult:
+        """Scan all enabled sources (or just ``only``). Serialized; safe to call from threads."""
+        with self._lock:
+            self.running = True
+            try:
+                result = self._scan(cfg, only)
+            finally:
+                self.running = False
+            self.last_result, self.last_finished = result, _now()
+            return result
+
+    def _scan(self, cfg: Config, only: str | None) -> ScanResult:
+        result = ScanResult()
+        conn = self.conn
+        active = [s for s in cfg.sources if s.enabled]
+        # rows of sources that were removed or disabled
+        ids = [s.id for s in active]
+        stale = conn.execute(
+            f"SELECT id FROM images WHERE source_id NOT IN ({','.join('?' * len(ids))})", ids
+        ).fetchall()
+        self._delete(row["id"] for row in stale)
+        result.removed += len(stale)
+        scan = int(conn.execute("SELECT COALESCE(MAX(scan), 0) + 1 FROM images").fetchone()[0])
+        for src in active:
+            if only and src.id != only:
+                continue
+            root = source_root(self.paths, src)
+            if not root.is_dir():
+                # an unmounted disk must not empty the slideshow: keep the rows
+                log.warning("index: %s (%s) is not a folder – skipped", root, src.id)
+                conn.execute("UPDATE images SET scan = ? WHERE source_id = ?", (scan, src.id))
+                continue
+            new_thumbs: list[tuple[int, Path]] = []
+            for full, st in _walk(root):
+                result.seen += 1
+                existing = conn.execute(
+                    "SELECT id, size, mtime FROM images WHERE path = ?", (str(full),)
+                ).fetchone()
+                if existing and existing["size"] == st.st_size and existing["mtime"] == st.st_mtime:
+                    conn.execute("UPDATE images SET scan = ? WHERE id = ?", (scan, existing["id"]))
+                    continue
+                outcome = _index_file(conn, src, root, full, st, scan, existing)
+                setattr(result, outcome, getattr(result, outcome) + 1)
+                image_id = existing["id"] if existing else conn.execute(
+                    "SELECT id FROM images WHERE path = ?", (str(full),)).fetchone()["id"]
+                for kind in ("t", "l"):
+                    preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
+                if outcome != "broken":
+                    new_thumbs.append((image_id, full))
+            gone = conn.execute(
+                "SELECT id FROM images WHERE source_id = ? AND scan != ?", (src.id, scan)
+            ).fetchall()
+            self._delete(row["id"] for row in gone)
+            result.removed += len(gone)
+            for image_id, full in new_thumbs:
+                self.ensure_preview(image_id, full, "t")
+        log.info("index: %s", result)
+        return result
+
+    def _delete(self, image_ids: Iterator[int]) -> None:
+        for image_id in image_ids:
+            self.conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
+            for kind in ("t", "l"):
+                preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
+
+    def ensure_preview(self, image_id: int, src: Path, kind: str) -> Path | None:
+        dest = preview_path(self.paths, image_id, kind)
+        if dest.exists():
+            return dest
+        try:
+            imaging.make_preview(src, dest, THUMB_PX if kind == "t" else LARGE_PX)
+        except Exception as exc:
+            log.warning("preview of %s failed: %s", src, exc)
+            return None
+        return dest

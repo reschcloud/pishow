@@ -1,0 +1,83 @@
+# REST API
+
+Base: `http://<pi>/api/v1`. All answers are JSON unless noted.
+
+## Authentication
+
+| Level | How | Allows |
+|---|---|---|
+| admin | header `Authorization: Bearer <token>` (Settings › System › API token, or `sudo pishow token`), or a signed-in browser session | everything |
+| control | without sign-in, if Settings › System › "Without sign-in" is "View and control" (default) | view + slideshow and display control |
+| view | without sign-in, if that setting is "View pictures" | reading status and images |
+
+A wrong token answers `401`. Browser requests that change something must come from the
+same origin; requests with a token are not checked for that.
+
+## Status and live updates
+
+| Method | Path | Level | Answer |
+|---|---|---|---|
+| GET | `/status` | view | `version`, `display` (see below), `image` (the picture on screen, like `/images/{id}`), `sync.running` (source id or null), `index` |
+| GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, whenever picture, pause, display power or sync state change |
+| GET | `/healthz` (no prefix) | – | `{"ok": true}` when the server runs |
+
+`display`: `ok` (false: the display process does not answer), `image_id`, `shown_at`
+(UTC), `paused`, `display_on`, `manual` (null: follows the schedule; true/false: switched
+by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `screen`
+(`width`, `height`, `driver`, `output`, `open`).
+
+## Control
+
+| Method | Path | Level | Effect |
+|---|---|---|---|
+| POST | `/slideshow/next` | control | next picture |
+| POST | `/slideshow/previous` | control | previous picture (history of this session) |
+| POST | `/slideshow/pause` · `/slideshow/resume` · `/slideshow/toggle` | control | pause / resume |
+| POST | `/slideshow/show` with `{"id": 123}` | control | show this picture now |
+| POST | `/display/on` · `/display/off` | control | switch the display (HDMI-CEC and DPMS); lasts until the next scheduled switching time |
+| POST | `/display/auto` | control | follow the schedule again |
+
+Answers `{"ok": true}`, or `503` when the display process is not running.
+
+## Pictures
+
+| Method | Path | Level | Answer |
+|---|---|---|---|
+| GET | `/images/recent?limit=N` | view | `{"images": [...]}`: the last N different pictures shown, newest first, each with `shown_at` |
+| GET | `/images/{id}` | view | `id`, `source_id`, `relpath`, `taken_at`, `width`, `height`, `camera`, `lens`, `exposure_time`, `f_number`, `iso`, `focal_length`, `gps_lat`, `gps_lon`, `title`, `description`, `keywords` (list), `rating`, `urls` |
+| GET | `/images/{id}/thumb` | view | JPEG, at most 480 px |
+| GET | `/images/{id}/preview` | view | JPEG, at most 1600 px |
+| GET | `/images/{id}/original` | view | the original file |
+
+## Administration
+
+| Method | Path | Level | Effect |
+|---|---|---|---|
+| GET | `/config` | admin | the whole configuration (without passwords) |
+| PUT | `/config` | admin | replace keys of the given sections, e.g. `{"slideshow": {"interval_s": 60}}`; `422` with `field` and `error` for invalid values |
+| GET | `/sources` | admin | sources with picture counts and the last sync |
+| POST | `/sources/{id}/sync` | admin | synchronize (remote) or re-read (local) now |
+| POST | `/index/rescan` | admin | re-read all sources |
+| GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state |
+| POST | `/system/reboot` · `/system/poweroff` | admin | restart / shut down the Pi |
+
+## Examples
+
+```sh
+curl -X POST http://pishow.local/api/v1/slideshow/next
+curl -H "Authorization: Bearer $TOKEN" -X POST http://pishow.local/api/v1/system/poweroff
+curl -H "Authorization: Bearer $TOKEN" -X PUT -d '{"overlay": {"enabled": false}}' \
+     http://pishow.local/api/v1/config
+```
+
+Home Assistant (`configuration.yaml`):
+
+```yaml
+rest_command:
+  frame_next:
+    url: http://pishow.local/api/v1/slideshow/next
+    method: post
+  frame_off:
+    url: http://pishow.local/api/v1/display/off
+    method: post
+```
