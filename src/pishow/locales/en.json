@@ -298,5 +298,7 @@
   "msg_self_update_started": "Update started.",
   "msg_self_update_none": "No newer version known – check for updates first.",
   "msg_self_update_running": "An update is already running.",
-  "msg_self_update_failed": "Could not start the update – was pishow installed with install.sh?"
+  "msg_self_update_failed": "Could not start the update – was pishow installed with install.sh?",
+  "f_display_sleep": "Put the Pi to sleep while the display is off",
+  "h_display_sleep": "Raspberry Pi 5: suspends the whole Pi (about 0.15 W) and wakes it at the on time. While it sleeps, the web interface, synchronization and the API are unreachable; switch the display on by hand to keep it awake. The power button wakes it for 10 minutes."
 }

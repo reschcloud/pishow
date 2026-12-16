@@ -94,6 +94,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"cec:        {'yes' if system.cec_available() else 'no'}")
     print(f"rclone:     {shutil.which('rclone') or 'missing'}")
     print(f"heif:       {'yes' if imaging.HEIF else 'no'}")
+    sleep = "yes" if system.suspend_available() else (
+        "no (Pi 5 family with suspend enabled: raspi-config › Advanced › beta)")
+    print(f"sleep:      {sleep}")
     try:
         import pygame
 

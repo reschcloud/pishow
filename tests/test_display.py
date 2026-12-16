@@ -87,3 +87,49 @@ def test_rotation_reload(app, paths):
     app.last_open_try = 0
     run(app, 4)
     assert app.screen.is_open and app.frame_plain.get_size() == (320, 180)
+
+
+def test_sleep_only_by_schedule_and_after_grace(app, monkeypatch):
+    from datetime import datetime as real_datetime
+
+    import pishow.display.app as display_app
+    from pishow import system
+
+    class Night(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return real_datetime(2026, 12, 16, 23, 30)
+
+    slept = []
+    monkeypatch.setattr(display_app, "datetime", Night)
+    monkeypatch.setattr(system, "time_synchronized", lambda: True)
+    monkeypatch.setattr(system, "suspend_available", lambda: True)
+    monkeypatch.setattr(system, "suspend_for", lambda s: slept.append(s) or True)
+    monkeypatch.setattr(system, "cec", lambda on: True)
+    monkeypatch.setattr(system, "fb_blank", lambda blank: True)
+    app.cfg.display.schedule_enabled = True
+    app._update_power()
+    assert not app.is_on and slept == []  # grace time after start
+    app.awake_until = 0
+    app._update_power()
+    assert slept == []  # sleep is off by default
+    app.cfg.display.sleep = True
+    app._update_power()
+    assert slept == [int(7.5 * 3600)]
+    app._update_power()
+    assert len(slept) == 1  # no second call while the suspend is under way
+    # a command keeps it awake; switching the display by hand stops sleeping until the
+    # next switching time
+    app.awake_until = 0
+    app.handle({"cmd": "display", "state": "off"})
+    run(app)
+    assert len(slept) == 1 and app.manual_on is False
+
+
+def test_resume_detected(app, monkeypatch):
+    import pishow.display.app as display_app
+
+    app.awake_until = 0
+    monkeypatch.setattr(display_app, "_suspend_offset", lambda: app.suspend_offset + 3600)
+    app._check_resume()
+    assert app.awake_until > time.time() + 500

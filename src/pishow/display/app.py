@@ -39,6 +39,7 @@ HOTPLUG_EVERY_S = 5
 SCHEDULE_EVERY_S = 15
 INDEX_EVERY_S = 30
 OPEN_RETRY_S = 10
+AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
 
 
@@ -85,6 +86,8 @@ class DisplayApp:
         self._status_lock = threading.Lock()
         self._status: dict[str, Any] = {}
         self._timers: dict[str, float] = {}
+        self.awake_until = time.time() + AWAKE_GRACE_S  # wall clock
+        self.suspend_offset = _suspend_offset()
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -148,6 +151,7 @@ class DisplayApp:
 
     def _apply(self, message: dict[str, Any]) -> None:
         cmd = message["cmd"]
+        self.awake_until = max(self.awake_until, time.time() + AWAKE_GRACE_S)
         if cmd == "next":
             self._advance("next")
         elif cmd == "previous":
@@ -401,6 +405,7 @@ class DisplayApp:
             wanted, self.schedule_wanted = True, None
         target = self.manual_on if self.manual_on is not None else wanted
         if target == self.is_on:
+            self._maybe_suspend()
             return
         self.is_on = target
         log.info("display %s", "on" if target else "off")
@@ -415,6 +420,38 @@ class DisplayApp:
             system.fb_blank(True)
             if d.cec:
                 system.cec(False)
+        self._maybe_suspend()
+
+    def _maybe_suspend(self) -> None:
+        """Suspend the Pi while the schedule has the display off (ADR 0011): not after a
+        manual switch, not within the grace time after a command or a wake-up, not in the
+        update window, and only where the Pi can wake itself by its RTC."""
+        d = self.cfg.display
+        if not (d.sleep and d.schedule_enabled and self.schedule_wanted is False
+                and self.manual_on is None and not self.is_on):
+            return
+        if time.time() < self.awake_until or not system.time_synchronized():
+            return
+        s = self.cfg.system
+        window = (s.update_from, s.update_until) if s.auto_update and s.update_check else None
+        seconds = schedule.sleep_seconds(datetime.now(), d.on_time, d.off_time, window)
+        if seconds is None or not system.suspend_available():
+            return
+        log.info("suspending for %d s", seconds)
+        # no second try while the suspend is under way; a wake-up sets the grace time
+        self.awake_until = time.time() + 120
+        if not system.suspend_for(seconds):
+            self.awake_until = time.time() + AWAKE_GRACE_S
+
+    def _check_resume(self) -> None:
+        """A suspend (ours or another) shows as a jump between the boot clock, which
+        counts suspended time, and the monotonic clock, which does not."""
+        offset = _suspend_offset()
+        if offset - self.suspend_offset > 5:
+            log.info("resumed after %d s", offset - self.suspend_offset)
+            self.awake_until = time.time() + AWAKE_GRACE_S
+            self.needs_redraw = True
+        self.suspend_offset = offset
 
     def _check_outputs(self) -> None:
         if screen_mod.windowed():
@@ -483,6 +520,7 @@ class DisplayApp:
                 self._apply(self.commands.get_nowait())
             except queue.Empty:
                 break
+        self._check_resume()
         if self._every("hotplug", HOTPLUG_EVERY_S):
             self._check_outputs()
         if self._every("schedule", SCHEDULE_EVERY_S):
@@ -535,6 +573,14 @@ class DisplayApp:
             self.paths.display_socket.unlink(missing_ok=True)
             self.screen.close()
             self.executor.shutdown(wait=False, cancel_futures=True)
+
+
+def _suspend_offset() -> float:
+    """Seconds the system has been suspended since boot (0 where unknown)."""
+    boottime = getattr(time, "CLOCK_BOOTTIME", None)
+    if boottime is None:
+        return 0.0
+    return time.clock_gettime(boottime) - time.monotonic()
 
 
 def main(paths: Paths) -> None:

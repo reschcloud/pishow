@@ -234,6 +234,27 @@ SCRIPT
   chmod 0755 /usr/local/sbin/pishow-auto-updates
 }
 
+sleep_script() {
+  install -d -m 0755 /usr/local/sbin
+  cat >/usr/local/sbin/pishow-sleep <<'SCRIPT'
+#!/bin/sh
+# pishow: suspend the Pi to RAM and let its RTC wake it after SECONDS (ADR 0011).
+# Called by the display service through sudo; accepts one number, 300 to 604800.
+set -eu
+[ $# -eq 1 ] || { echo "usage: pishow-sleep SECONDS" >&2; exit 2; }
+case "$1" in ''|*[!0-9]*) echo "usage: pishow-sleep SECONDS" >&2; exit 2 ;; esac
+[ ${#1} -le 6 ] && [ "$1" -ge 300 ] && [ "$1" -le 604800 ] ||
+  { echo "SECONDS must be between 300 and 604800" >&2; exit 2; }
+grep -qw mem /sys/power/state || { echo "this system cannot suspend" >&2; exit 1; }
+alarm=/sys/class/rtc/rtc0/wakealarm
+[ -e "$alarm" ] || { echo "no RTC wake alarm" >&2; exit 1; }
+echo 0 >"$alarm"
+echo "+$1" >"$alarm"
+systemctl suspend
+SCRIPT
+  chmod 0755 /usr/local/sbin/pishow-sleep
+}
+
 stop_services() {
   systemctl stop pishow-display.service pishow-server.service 2>/dev/null || true
 }
@@ -276,7 +297,7 @@ if [ "$ACTION" = uninstall ]; then
   rm -f /etc/systemd/system/pishow-display.service /etc/systemd/system/pishow-server.service \
     /etc/systemd/system/pishow-reset-password.service /usr/local/sbin/pishow-reset-password \
     /usr/local/sbin/pishow-auto-updates /etc/systemd/system/pishow-update.service \
-    /usr/local/sbin/pishow-self-update "$UPDATE_LOG"
+    /usr/local/sbin/pishow-self-update "$UPDATE_LOG" /usr/local/sbin/pishow-sleep
   systemctl daemon-reload
   rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
   rm -rf "$PREFIX"
@@ -448,9 +469,10 @@ exec $PREFIX/current/bin/pishow "\$@"
 EOF
 chmod 0755 /usr/local/bin/pishow
 cat >/etc/sudoers.d/pishow <<EOF
-# pishow may shut down and restart the Pi, switch automatic security updates and start
-# its own update (web interface and API)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service
+# pishow may shut down and restart the Pi, switch automatic security updates, start
+# its own update (web interface and API) and suspend the Pi (display schedule; the
+# helper accepts nothing but a number of seconds)
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *
 EOF
 chmod 0440 /etc/sudoers.d/pishow
 visudo -cf /etc/sudoers.d/pishow >/dev/null || { rm -f /etc/sudoers.d/pishow; warn "sudoers rule invalid; shutdown from the web interface will not work"; }
@@ -463,6 +485,7 @@ udevadm trigger --subsystem-match=graphics 2>/dev/null || true
 reset_script
 auto_updates_script
 self_update_script
+sleep_script
 systemd_units
 
 stop_services

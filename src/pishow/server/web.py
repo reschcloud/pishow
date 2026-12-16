@@ -222,6 +222,8 @@ async def section(request: Request) -> Response:
     errors: dict[str, str] = {}
     saved = False
     names = [f.name for f in fields(SECTIONS[name])]
+    if name == "display" and not await run_in_threadpool(system.suspend_available):
+        names.remove("sleep")  # only where the Pi can suspend and wake by itself (ADR 0011)
     if request.method == "POST":
         form = await request.form()
         obj, errors = forms.parse(form, SECTIONS[name], names, current)
@@ -234,7 +236,7 @@ async def section(request: Request) -> Response:
             current = obj
         else:
             current = obj
-    fields_ = forms.section_fields(current)
+    fields_ = forms.section_fields(current, names)
     for f in fields_:
         f.error = errors.get(f.name, "")
     extra: dict[str, Any] = {}

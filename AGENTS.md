@@ -60,7 +60,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `kmsdrm` driver on it. `app.py` is a single-threaded loop: commands from the IPC thread
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time.
-  It also does the on/off schedule, HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
+  It also does the on/off schedule, suspend while the screen is off on the Pi 5
+  (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app. `core.py` holds config,
   database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),
@@ -106,7 +107,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
   poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block
-  pishow-update.service`); never let the pishow user write files
+  pishow-update.service`, `pishow-sleep SECONDS`); a helper that takes an argument
+  validates it itself (only digits, a fixed range). Never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Companion access without sign-in follows

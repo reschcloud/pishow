@@ -215,3 +215,22 @@ def test_self_update_result_shown(client, monkeypatch):
     login(client)
     page = client.get("/settings/system", headers={"accept-language": "en"}).text
     assert "previous version restored" in page and "Rolling back: a → b" in page
+
+
+def test_sleep_setting_only_where_supported(client, paths, monkeypatch):
+    from pishow import system
+
+    login(client)
+    monkeypatch.setattr(system, "suspend_available", lambda: False)
+    assert 'name="sleep"' not in client.get("/settings/display").text
+    monkeypatch.setattr(system, "suspend_available", lambda: True)
+    assert 'name="sleep"' in client.get("/settings/display").text
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "rotation": "0", "schedule_enabled": "on", "on_time": "07:00", "off_time": "23:00",
+        "sleep": "on", "startup_info_s": "15"})
+    assert r.status_code == 200 and config.load(paths.config_file).display.sleep
+    # saving without the field (Pi without suspend) keeps the value
+    monkeypatch.setattr(system, "suspend_available", lambda: False)
+    client.post("/settings/display", headers=ORIGIN, data={
+        "rotation": "0", "on_time": "07:00", "off_time": "23:00", "startup_info_s": "15"})
+    assert config.load(paths.config_file).display.sleep

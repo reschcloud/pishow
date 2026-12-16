@@ -98,6 +98,31 @@ def set_auto_updates(on: bool) -> bool:
     return True
 
 
+# ---------------------------------------------------------------------------- sleep
+SLEEP_HELPER = "/usr/local/sbin/pishow-sleep"
+POWER_STATE = Path("/sys/power/state")
+WAKE_ALARM = Path("/sys/class/rtc/rtc0/wakealarm")
+
+
+def suspend_available() -> bool:
+    """Suspend to RAM with an RTC wake alarm (Raspberry Pi 5 family, ADR 0011), and the
+    helper from install.sh."""
+    try:
+        states = POWER_STATE.read_text().split()
+    except OSError:
+        return False
+    return "mem" in states and WAKE_ALARM.exists() and Path(SLEEP_HELPER).exists()
+
+
+def suspend_for(seconds: int) -> bool:
+    """Suspend now; the RTC wakes the Pi after ``seconds``. Through the sudoers rule."""
+    result = _run(["sudo", "-n", SLEEP_HELPER, str(int(seconds))], timeout=60)
+    if result is None or result.returncode != 0:
+        log.error("suspend: %s", result.stderr.strip() if result else "")
+        return False
+    return True
+
+
 # ---------------------------------------------------------------------------- HDMI-CEC
 def cec_available() -> bool:
     return Path("/dev/cec0").exists() and shutil.which("cec-ctl") is not None

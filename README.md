@@ -70,7 +70,8 @@ If a new version misbehaves later, `sudo sh install.sh --rollback` (see
 - Companion page for the phone: the current picture with its details, previous / pause /
   next / display off, and the recently shown pictures. Installable as an app.
 - Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
-  daily schedule.
+  daily schedule. On a Raspberry Pi 5 it can also put the whole Pi to sleep while the
+  display is off ([Sleep](#sleep-raspberry-pi-5)).
 - REST API for scripts and home automation, including shutdown and restart
   ([docs/api.md](docs/api.md)).
 - Automatic security updates of the operating system (unattended-upgrades), switched on
@@ -149,6 +150,24 @@ The services run as the user `pishow`, which needs read access to the folder.
   the folder readable (`sudo chmod -R a+rX /mnt/pictures`). `nofail` lets the Pi boot
   without the disk; pishow keeps the pictures in its index while the disk is missing.
   Add `/mnt/pictures` as a local source.
+
+### Sleep (Raspberry Pi 5)
+
+On a Pi 5, Pi 500 or CM5 pishow can suspend the whole Pi while the display schedule has
+the screen off: about 0.15 W instead of about 2.3 W, and it is back in under a second at
+the on time. Raspberry Pi OS offers suspend as a beta for now:
+
+1. `sudo apt update && sudo apt full-upgrade`, reboot.
+2. `sudo raspi-config` › Advanced Options › enable the beta, reboot.
+3. `pishow doctor` shows `sleep: yes`.
+4. Settings › Display: switch on the schedule and **Put the Pi to sleep while the display
+   is off**.
+
+While it sleeps, the web interface, the API and synchronization are unreachable;
+synchronization catches up afterwards. To keep it awake one evening, switch the display
+on in the web interface (it stays on until the next switching time). The power button
+wakes it for 10 minutes. With automatic updates on, it stays awake during the update
+window. Older Pis do not offer the setting.
 
 ### Data and backup
 

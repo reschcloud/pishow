@@ -33,6 +33,11 @@ Note model, OS, display and the result of each step; `pishow doctor` and
 - [ ] Rotation 90° on a portrait monitor.
 - [ ] Display plugged in after boot, and unplugged/replugged while running: picture comes
       back with the new resolution.
+- [ ] Pi 5 with the suspend beta (README › Sleep): `pishow doctor` shows `sleep: yes`;
+      with sleep on and an off time a few minutes ahead, the Pi suspends 10 minutes after
+      the last click (power LED off) and wakes at the on time with picture, network and
+      web interface; the power button wakes it for 10 minutes; with the display switched
+      on by hand it stays awake. On a Pi 4 the setting is not offered.
 - [ ] Pi Zero 2 W: transitions smooth enough, memory does not run out over an evening.
 
 ## System

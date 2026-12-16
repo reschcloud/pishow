@@ -205,3 +205,42 @@ def test_self_update_state_reads_the_log(tmp_path, monkeypatch):
     assert selfupdate.start()
     assert calls == [["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block",
                       selfupdate.UNIT]]
+
+
+def test_sleep_seconds():
+    from datetime import datetime
+
+    night = datetime(2026, 12, 16, 23, 30)
+    # off 23:00–07:00: sleep until 07:00
+    assert schedule.sleep_seconds(night, "07:00", "23:00") == 7.5 * 3600
+    assert schedule.sleep_seconds(datetime(2026, 12, 16, 12, 0), "07:00", "23:00") is None
+    # the update window wakes it earlier and keeps it awake while it lasts
+    assert schedule.sleep_seconds(night, "07:00", "23:00", ("03:00", "05:00")) == 3.5 * 3600
+    assert schedule.sleep_seconds(datetime(2026, 12, 17, 4, 0), "07:00", "23:00",
+                                  ("03:00", "05:00")) is None
+    # not worth it a few minutes before the on time; equal times: never off
+    assert schedule.sleep_seconds(datetime(2026, 12, 17, 6, 57), "07:00", "23:00") is None
+    assert schedule.sleep_seconds(night, "07:00", "07:00") is None
+
+
+def test_suspend_available_and_helper_call(monkeypatch, tmp_path):
+    import subprocess
+
+    from pishow import system
+
+    state, alarm, helper = tmp_path / "state", tmp_path / "wakealarm", tmp_path / "helper"
+    state.write_text("freeze mem disk\n")
+    monkeypatch.setattr(system, "POWER_STATE", state)
+    monkeypatch.setattr(system, "WAKE_ALARM", alarm)
+    monkeypatch.setattr(system, "SLEEP_HELPER", str(helper))
+    assert not system.suspend_available()  # no RTC alarm, no helper
+    alarm.write_text("")
+    helper.write_text("")
+    assert system.suspend_available()
+    state.write_text("freeze\n")
+    assert not system.suspend_available()
+    calls = []
+    monkeypatch.setattr(system, "_run", lambda args, timeout=10: calls.append(args)
+                        or subprocess.CompletedProcess(args, 0, "", ""))
+    assert system.suspend_for(3600)
+    assert calls == [["sudo", "-n", str(helper), "3600"]]

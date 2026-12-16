@@ -72,6 +72,7 @@ class Display:
     schedule_enabled: bool = False
     on_time: str = field(default="07:00", metadata={"pattern": _TIME})
     off_time: str = field(default="23:00", metadata={"pattern": _TIME})
+    sleep: bool = False  # suspend the Pi while the schedule has the display off (ADR 0011)
     startup_info_s: int = field(default=15, metadata=_range(0, 600))
 
 
