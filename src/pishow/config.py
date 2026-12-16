@@ -24,7 +24,7 @@ log = logging.getLogger(__name__)
 
 ORDERS = ("shuffle", "newest", "oldest", "folder", "on_this_day")
 TRANSITIONS = ("fade", "none")
-FITS = ("blur", "contain", "cover")
+FITS = ("blur", "contain", "cover", "auto")
 POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
 ROTATIONS = (0, 90, 180, 270)
 SOURCE_TYPES = ("local", "webdav", "sftp", "smb")

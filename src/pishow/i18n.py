@@ -70,10 +70,7 @@ def _parts(dt: date) -> dict[str, Any]:
         "mm": f"{dt.month:02d}", "year": dt.year,
     }
     if isinstance(dt, datetime):
-        parts.update(
-            hh=f"{dt.hour:02d}", minute=f"{dt.minute:02d}",
-            h12=(dt.hour % 12) or 12, ampm="AM" if dt.hour < 12 else "PM",
-        )
+        parts.update(hh=f"{dt.hour:02d}", minute=f"{dt.minute:02d}")
     return parts
 
 

@@ -21,7 +21,7 @@ def test_values_german():
 
 def test_values_english():
     v = overlay.values(ROW, "en", today=date(2026, 7, 3))
-    assert v["date"] == "July 4, 2021"
+    assert v["date"] == "4 July 2021"
     assert v["years_ago"] == "4 years ago"
 
 

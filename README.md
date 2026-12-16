@@ -77,7 +77,7 @@ tried yet.
   when the network is down.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
   folder, "on this day"; cross-fade; whole picture with a blurred background, black bars
-  or cropped; rotation for portrait screens.
+  or cropped, or landscape filling the screen and portrait on a blurred background; rotation for portrait screens.
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
   camera, exposure, keywords, folder … with a template you can edit.
 - Companion page for the phone: the current picture with its details, previous / pause /

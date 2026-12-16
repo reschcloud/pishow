@@ -8,7 +8,7 @@ from pishow import imaging
 from .conftest import make_jpeg
 
 
-@pytest.mark.parametrize("fit", ["blur", "contain", "cover"])
+@pytest.mark.parametrize("fit", ["blur", "contain", "cover", "auto"])
 def test_compose_has_screen_size(tmp_path, fit):
     img = imaging.open_image(make_jpeg(tmp_path / "a.jpg", (400, 1000)), (320, 180))
     out = imaging.compose(img, (320, 180), fit)
@@ -41,3 +41,14 @@ def test_overlay_box_and_info_image():
     assert box.mode == "RGBA"
     assert x >= 0 and x + box.width <= 640 and y + box.height <= 360
     assert info_image((320, 180), "pishow", ["a", "b"]).size == (320, 180)
+
+
+def test_auto_fills_with_landscape_and_blurs_portrait():
+    red = Image.new("RGB", (400, 300), (255, 0, 0))
+    out = imaging.compose(red, (320, 180), "auto")
+    assert out.getpixel((0, 90)) == (255, 0, 0)  # cropped to fill, no background
+    tall = Image.new("RGB", (300, 400), (255, 0, 0))
+    out = imaging.compose(tall, (320, 180), "auto")
+    assert out.getpixel((0, 90)) != (255, 0, 0)  # blurred, darkened background at the edge
+    assert out.getpixel((160, 90)) == (255, 0, 0)
+

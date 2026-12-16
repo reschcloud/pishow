@@ -272,3 +272,15 @@ def test_gl_problems_names_missing_dri_driver(monkeypatch):
     monkeypatch.setattr(screen.glob, "glob", lambda pattern: [])
     problems = screen.gl_problems({"vc4"})
     assert "libGL" in problems and "vc4_dri.so" in problems
+
+
+def test_dates_in_european_order():
+    from datetime import datetime
+
+    from pishow import i18n
+
+    taken = datetime(2026, 12, 6, 15, 4)
+    assert i18n.format_date("en", taken) == "6 December 2026"
+    assert i18n.format_date("en", taken, "short") == "06/12/2026"
+    assert i18n.format_time("en", taken) == "15:04"
+    assert i18n.format_date("de", taken, "short") == "06.12.2026"

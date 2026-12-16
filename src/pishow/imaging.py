@@ -84,7 +84,14 @@ def _blurred_background(img: Image.Image, size: tuple[int, int]) -> Image.Image:
 
 
 def compose(img: Image.Image, size: tuple[int, int], fit: str) -> Image.Image:
-    """Lay out ``img`` on a canvas of exactly ``size`` (fit: blur, contain or cover)."""
+    """Lay out ``img`` on a canvas of exactly ``size`` (fit: blur, contain, cover or auto).
+
+    ``auto`` fills the screen with pictures in its orientation (landscape on a landscape
+    screen) and puts the others, and square ones, on a blurred background.
+    """
+    if fit == "auto":
+        same = (img.width > img.height) == (size[0] > size[1]) and img.width != img.height
+        fit = "cover" if same else "blur"
     if fit == "cover":
         return cover(img, size)
     fg = contain(img, size)
