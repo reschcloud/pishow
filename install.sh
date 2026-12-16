@@ -249,9 +249,16 @@ port() {
 
 wait_healthy() {
   p=$(port); p=${p:-80}
+  # ask where the server listens: 127.0.0.1 does not answer if PISHOW_BIND is one address
+  b=$(sed -n 's/^PISHOW_BIND=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1)
+  case "$b" in
+    ""|0.0.0.0|::) host=127.0.0.1 ;;
+    *:*) host="[$b]" ;;
+    *) host="$b" ;;
+  esac
   i=0
   while [ $i -lt 60 ]; do
-    if curl -fsS -o /dev/null "http://127.0.0.1:$p/healthz" 2>/dev/null; then return 0; fi
+    if curl -fsS -o /dev/null "http://$host:$p/healthz" 2>/dev/null; then return 0; fi
     i=$((i + 1)); sleep 1
   done
   return 1
@@ -350,7 +357,7 @@ done
 
 step "Installing packages (apt)"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
+apt-get update -q -o DPkg::Lock::Timeout=600
 if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
   # automatic security updates stay off until switched on in the web interface (ADR 0009)
   echo "unattended-upgrades unattended-upgrades/enable_auto_updates boolean false" |
@@ -419,17 +426,24 @@ say "Version: ${OLD_VERSION:-none} → $NEW_VERSION"
 python3 -m venv --system-site-packages "$TARGET"
 "$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check \
   -c "$CONSTRAINTS" "$PACKAGE" || { rm -rf "$TARGET"; die "pip install failed"; }
-# HEIC (iPhone) support where a wheel exists for this Pi; optional
-"$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check --only-binary=:all: \
-  pillow-heif >/dev/null 2>&1 && say "HEIC support: yes" || say "HEIC support: not available on this system"
+# HEIC (iPhone) support where a wheel exists for this Pi; optional. Pinned to the Pillow
+# from apt: new pillow-heif releases would pull a pip Pillow into the venv (ADR 0006).
+pil=$("$TARGET/bin/python" -c 'import PIL; print(PIL.__version__)' 2>/dev/null || true)
+if [ -n "$pil" ]; then
+  printf 'pillow==%s\n' "$pil" >"$TMP/heif-constraints.txt"
+  "$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check --only-binary=:all: \
+    -c "$TMP/heif-constraints.txt" pillow-heif >/dev/null 2>&1 && say "HEIC support: yes" ||
+    say "HEIC support: not available on this system"
+fi
 "$TARGET/bin/pishow" version >/dev/null || { rm -rf "$TARGET"; die "the new version does not start"; }
 
 step "System integration"
 cat >/usr/local/bin/pishow <<EOF
 #!/bin/sh
-# pishow command line; runs as the pishow user so that files keep the right owner
+# pishow command line; runs as the pishow user so that files keep the right owner.
+# Switch user first: pishow.env belongs to the pishow user and must never be read by root.
+if [ "\$(id -u)" -eq 0 ]; then exec runuser -u $USER_NAME -- /usr/local/bin/pishow "\$@"; fi
 set -a; [ -r $CONF/pishow.env ] && . $CONF/pishow.env; set +a
-if [ "\$(id -u)" -eq 0 ]; then exec runuser -u $USER_NAME -- $PREFIX/current/bin/pishow "\$@"; fi
 exec $PREFIX/current/bin/pishow "\$@"
 EOF
 chmod 0755 /usr/local/bin/pishow

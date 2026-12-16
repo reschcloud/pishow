@@ -4,12 +4,23 @@ pishow turns a Raspberry Pi with any HDMI display into a digital photo frame: pi
 local folders, Nextcloud/WebDAV, SFTP or SMB, their date and title on screen, and a web
 interface and REST API to set it up and to control it from your phone.
 
+<!-- screenshot follows after the hardware test (docs/backlog.md):
 ![pishow on a phone: the picture on the frame, controls and the recently shown pictures](docs/screenshots/main.png)
+-->
 
 ## Quickstart
 
 You need a Raspberry Pi (Zero 2 W, 3, 4, 5, 400/500; Zero W and Pi 1 work, more slowly)
 with Raspberry Pi OS Lite (bookworm or newer), a network connection and an HDMI display.
+
+1. Write **Raspberry Pi OS Lite** to the SD card with
+   [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Take the 64-bit version
+   where the Pi supports it (Zero 2 W, 3, 4, 5; HEIC pictures need it). In the Imager's
+   settings, set a hostname (e.g. `pishow`), a user with password, your Wi-Fi and the
+   time zone, and enable SSH.
+2. Connect the display, start the Pi and wait until it is in the network (a minute or two
+   at the first boot).
+3. Sign in from your computer with `ssh <user>@<hostname>.local` and run:
 
 ```sh
 curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh
@@ -17,7 +28,9 @@ curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install
 
 The script installs the packages it needs, sets up two services and shows the address
 and a one-time admin password. Open `http://<hostname>.local/` (or the IP address shown
-on the frame) and add a picture source under **Settings › Picture sources**.
+on the frame) and add a picture source under **Settings › Picture sources**. If the
+installer asks for a reboot (desktop or display driver switched), run `sudo reboot` first.
+Pictures on the Pi itself or on a USB disk: see [Local pictures](#local-pictures).
 
 **Update** – run the same command again (details: [Update](#update)).
 
@@ -34,11 +47,12 @@ curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install
 pishow checks once a day whether a new release exists and shows it next to the version
 number in the web interface (for signed-in admins). Instead of the command you can also
 click **Update now** under Settings › System › pishow updates, or let pishow install new
-releases by itself in a nightly time window (off until you switch it on). If a new
-version does not start, pishow returns to the previous one by itself. Settings and
-pictures stay. If the new
-version misbehaves, `sudo sh install.sh --rollback` (see [Rollback](#rollback)) returns to
-the previous one.
+releases by itself in a nightly time window (off until you switch it on). Updates from
+the web interface return to the previous version by themselves if the new one does not
+start; the result and the log are shown there. Settings and pictures stay.
+
+If a new version misbehaves later, `sudo sh install.sh --rollback` (see
+[Rollback](#rollback)) returns to the previous one.
 
 ## Features
 
@@ -114,6 +128,27 @@ There is one admin password and no user name. It is stored only as a hash in
 - **On the Pi:** `sudo pishow passwd`.
 
 The API token is in the same file; `sudo pishow token --renew` replaces it.
+
+### Local pictures
+
+The services run as the user `pishow`, which needs read access to the folder.
+
+- **On the SD card:** `sudo mkdir -p /srv/pictures`, copy the pictures there (e.g.
+  `scp -r ~/Pictures/frame <user>@pishow.local:` and then
+  `sudo cp -r ~/frame/. /srv/pictures/`), and add `/srv/pictures` as a local source.
+- **USB disk or stick:** Raspberry Pi OS Lite does not mount it by itself. Find its UUID
+  with `lsblk -f`, then:
+
+  ```sh
+  sudo mkdir -p /mnt/pictures
+  echo 'UUID=<uuid> /mnt/pictures auto ro,nofail,x-systemd.device-timeout=10s,umask=022 0 0' | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload && sudo mount /mnt/pictures
+  ```
+
+  `umask=022` makes FAT/exFAT/NTFS disks readable for everyone; for ext4 drop it and make
+  the folder readable (`sudo chmod -R a+rX /mnt/pictures`). `nofail` lets the Pi boot
+  without the disk; pishow keeps the pictures in its index while the disk is missing.
+  Add `/mnt/pictures` as a local source.
 
 ### Data and backup
 

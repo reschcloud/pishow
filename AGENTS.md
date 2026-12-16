@@ -124,7 +124,8 @@ formatting, schedule, rclone command building, the server (auth levels, CSRF gua
 forms, API, images) with Starlette's TestClient, and the display loop with SDL's `dummy`
 video driver (skipped if pygame is missing). Not covered automatically: real KMS output,
 HDMI-CEC, DPMS, rclone against real servers, `install.sh` (test it on a Pi with
-`sudo sh install.sh --source .` – Pi Zero 2 W, 3, 4 and 5 before a release).
+`sudo sh install.sh --source .` – Pi Zero 2 W, 3, 4 and 5 before a release, following
+[`docs/hardware-test.md`](docs/hardware-test.md)).
 
 ## Release
 

@@ -7,9 +7,9 @@ go into an ADR.
 
 - [ ] Test on real hardware: Pi Zero 2 W, Pi 3, Pi 4, Pi 5 (bookworm and trixie), HDMI TV
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
+      Checklist: `docs/hardware-test.md`.
 - [ ] Screenshot for the README (`docs/screenshots/main.png`).
 - [ ] SFTP: verify the host key (store it at the first connection, `known_hosts_file`).
-- [ ] Release workflow: test the first tag end to end.
 
 ## Later
 

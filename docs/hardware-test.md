@@ -1,0 +1,53 @@
+# Hardware test
+
+Run before a release on real Pis (AGENTS.md › Tests): Pi Zero 2 W, 3, 4 and 5, on
+Raspberry Pi OS Lite bookworm and trixie, 64-bit (one 32-bit run on a Pi 3 or Zero 2 W).
+Note model, OS, display and the result of each step; `pishow doctor` and
+`journalctl -u pishow-display -u pishow-server -b` go with every failure.
+
+## Install
+
+- [ ] Fresh SD card as in README › Quickstart; the install command runs through, shows
+      address and password; no warnings except the expected ones.
+- [ ] The frame shows the start info (address) and then "no pictures yet".
+- [ ] `http://<hostname>.local/` opens; sign in with the shown password.
+- [ ] `pishow doctor` lists the connected output, KMS, CEC (TV), rclone, HEIC (64-bit: yes).
+- [ ] `sudo pishow passwd` sets a new password; `sudo pishow token` shows the token.
+- [ ] Install on an image with desktop: the installer offers to switch to the console.
+
+## Pictures
+
+- [ ] Local folder `/srv/pictures` with JPEG, PNG, HEIC (iPhone), a portrait photo, a
+      panorama and a broken file: all shown correctly rotated, the broken one skipped.
+- [ ] USB disk mounted as in README › Local pictures; pull it out: frame keeps running;
+      reboot without it: boots, pictures come back when it is plugged in again.
+- [ ] Nextcloud (WebDAV), SFTP and SMB source: "Test connection", sync, pictures appear;
+      change something on the server, next sync picks it up.
+- [ ] Overlay: date, title and "years ago" from a photo with EXIF/XMP data.
+
+## Display
+
+- [ ] Previous / pause / next / display off from the phone and with a keyboard.
+- [ ] Schedule on/off: TV with CEC switches to standby and back; a monitor without CEC
+      goes into power saving.
+- [ ] Rotation 90° on a portrait monitor.
+- [ ] Display plugged in after boot, and unplugged/replugged while running: picture comes
+      back with the new resolution.
+- [ ] Pi Zero 2 W: transitions smooth enough, memory does not run out over an evening.
+
+## System
+
+- [ ] Reboot and shutdown from the web interface.
+- [ ] Settings › System › Automatic security updates: switch on and off (state follows;
+      `/etc/apt/apt.conf.d/20auto-upgrades` changes).
+- [ ] Self-update: install the previous release (`sudo sh install.sh --version X.Y.Z`),
+      then "Update now" in the web interface; the page follows the update and shows "ok"
+      and the log; the footer shows the new version.
+- [ ] Automatic update: switch it on with a window around the current time (and an
+      older release installed as above); it starts within 5 minutes.
+- [ ] `sudo sh install.sh --rollback` returns to the previous version.
+- [ ] Forgotten password: `pishow-password.txt` on the boot partition from another
+      computer; the new password works after boot; an empty file leads to `/setup`.
+- [ ] Power cut while the slideshow runs: the frame comes back by itself.
+- [ ] Uninstall: program and services gone; with "keep", `/etc/pishow` and
+      `/var/lib/pishow` are still there.
