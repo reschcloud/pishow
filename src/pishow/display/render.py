@@ -138,6 +138,37 @@ def info_image(size: tuple[int, int], title: str, lines: list[str]) -> Image.Ima
     return img
 
 
+def setup_image(size: tuple[int, int], title: str,
+                steps: list[tuple[str, list[str]]]) -> Image.Image:
+    """The WLAN setup screen: for each step a QR code (its text) with lines below,
+    side by side in landscape, one above the other in portrait."""
+    w, h = size
+    img = Image.new("RGB", size, (16, 18, 24))
+    draw = ImageDraw.Draw(img)
+    big, small = font(max(24, min(w, h) // 14)), font(max(14, min(w, h) // 36))
+    draw.text(((w - _width(big, title)) // 2, h // 20), title, font=big, fill=WHITE)
+    top = h // 20 + _line_height(big) + h // 30
+    landscape = w >= h
+    n = max(1, len(steps))
+    cell_w, cell_h = (w // n, h - top) if landscape else (w, (h - top) // n)
+    for i, (text, lines) in enumerate(steps):
+        x0, y0 = (i * cell_w, top) if landscape else (0, top + i * cell_h)
+        text_h = len(lines) * _line_height(small)
+        side = max(60, min(cell_w * 3 // 5, cell_h - text_h - h // 20))
+        qr = qr_image(text, side) if text else None
+        y = y0
+        if qr is not None:
+            if qr.width > side:
+                qr = qr.resize((side, side), Image.Resampling.NEAREST)
+            img.paste(qr, (x0 + (cell_w - qr.width) // 2, y))
+            y += qr.height + h // 50
+        for line in lines:
+            draw.text((x0 + (cell_w - _width(small, line)) // 2, y), line, font=small,
+                      fill=WHITE if line is lines[0] else MUTED)
+            y += _line_height(small)
+    return img
+
+
 # ---------------------------------------------------------------------------- pygame
 def to_surface(img: Image.Image) -> Any:
     import pygame

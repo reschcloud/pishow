@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ t('help_title') }} · pishow{% endblock %}
+{% block content %}
+<h1>{{ t('help_title') }}</h1>
+<nav class="card toc" aria-label="{{ t('help_contents') }}">
+  <ol>{% for s in t('help') %}<li><a href="#{{ s.id }}">{{ s.title }}</a></li>{% endfor %}</ol>
+</nav>
+{% for s in t('help') %}
+<section class="card help-topic" id="{{ s.id }}">
+  <h2>{{ s.title }}</h2>
+  {% for p in s.get('text', []) %}<p>{{ p }}</p>{% endfor %}
+  {% if s.get('items') %}<ul>{% for i in s.get('items') %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+  {% for p in s.get('after', []) %}<p>{{ p }}</p>{% endfor %}
+  {% if s.get('links') and is_admin %}<p class="help">{{ t('help_open') }} {% for label, href in s.links %}<a href="{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</section>
+{% endfor %}
+<p class="help">{{ t('help_more') }} <a href="https://github.com/reschcloud/pishow#readme" target="_blank" rel="noopener">README</a></p>
+{% endblock %}

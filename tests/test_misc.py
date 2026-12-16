@@ -15,6 +15,10 @@ def test_dictionaries_have_the_same_keys():
     de = json.loads(resources.files("pishow").joinpath("locales/de.json").read_text())
     en = json.loads(resources.files("pishow").joinpath("locales/en.json").read_text())
     assert set(de) == set(en)
+    # the help page: the same topics in the same order, the same links
+    assert [h["id"] for h in de["help"]] == [h["id"] for h in en["help"]]
+    assert [[href for _, href in h.get("links", [])] for h in de["help"]] == [
+        [href for _, href in h.get("links", [])] for h in en["help"]]
 
 
 def test_pick_language():

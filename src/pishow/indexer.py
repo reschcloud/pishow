@@ -85,6 +85,9 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
             "description": md.description, "keywords": ", ".join(md.keywords) or None,
             "rating": md.rating, "place": md.place,
         }
+        if not md.taken_at and src.type == "image_url":  # webcams: the time of the change
+            fields["taken_at"] = datetime.fromtimestamp(st.st_mtime).isoformat(
+                timespec="seconds")
     except Exception as exc:
         log.warning("index: cannot read %s: %s", full, exc)
         status = "broken"

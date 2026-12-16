@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+{{ m.back('/settings', t('nav_settings')) }}
+<h1>{{ t('s_wifi') }}</h1>
+{% if message %}<p class="banner {{ 'ok' if ok else 'err' }}">{{ icon('check' if ok else 'alert') }} {{ message }}</p>{% endif %}
+{% if not st.available %}
+<p class="banner info">{{ icon('info') }} <span>{{ t('wifi_unavailable') }}</span></p>
+{% elif not st.device %}
+<p class="banner info">{{ icon('info') }} <span>{{ t('wifi_no_device') }}</span></p>
+{% else %}
+<section class="card">
+  <h2>{{ t('s_status') }}</h2>
+  <dl class="meta">
+    <dt>{{ t('wifi_connected') }}</dt><dd>{% if st.connected_ssid %}{{ m.badge('ok', st.connected_ssid) }}{% else %}{{ m.badge('idle', t('wifi_not_connected')) }}{% endif %}</dd>
+    {% if st.ap.active %}<dt>{{ t('wifi_setup_network') }}</dt><dd>{{ m.badge('warn', st.ap.ssid) }}</dd>{% endif %}
+    {% if st.result %}<dt>{{ t('wifi_last_attempt') }}</dt><dd>{{ m.badge('ok' if st.result[0] == 'ok' else 'err', st.result[2]) }} {{ t('wifi_result_' ~ st.result[0]) }} <time class="muted" data-local="{{ st.result[1] }}">{{ st.result[1] }}</time></dd>{% endif %}
+  </dl>
+</section>
+<form method="post" class="card form" data-confirm="{{ t('wifi_connect_confirm') }}">
+  <h2>{{ t('wifi_connect') }}</h2>
+  <input type="hidden" name="form" value="connect">
+  <div class="field">
+    <label for="ssid">{{ t('wifi_network') }}</label>
+    <select id="ssid" name="ssid">
+      {% for n in st.networks %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
+      <option value="">{{ t('wifi_other') }}</option>
+    </select>
+  </div>
+  <div class="field">
+    <label for="ssid_other">{{ t('wifi_other_name') }}</label>
+    <input id="ssid_other" name="ssid_other" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+    <p class="help">{{ t('wifi_other_help') }}</p>
+  </div>
+  <div class="field">
+    <label for="wifi_password">{{ t('wifi_password') }}</label>
+    <input id="wifi_password" name="password" type="password" maxlength="64" autocomplete="off">
+    <p class="help">{{ t('wifi_password_help') }}</p>
+  </div>
+  <label class="switch"><input type="checkbox" name="hidden"><span class="switch-track"></span><span>{{ t('wifi_hidden') }}</span></label>
+  <p class="help">{{ t('wifi_connect_help') }}</p>
+  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('wifi_connect_button') }}</span></button></div>
+</form>
+<form method="post" class="card">
+  <input type="hidden" name="form" value="scan">
+  <div class="actions"><button type="submit">{{ icon('sync') }}<span>{{ t('wifi_scan') }}</span></button></div>
+  {% if st.ap.active %}<p class="help">{{ t('wifi_scan_ap_help') }}</p>{% endif %}
+</form>
+{% if st.saved %}
+<section class="card">
+  <h2>{{ t('wifi_saved') }}</h2>
+  <ul class="saved">
+    {% for name in st.saved %}
+    <li><span>{{ name }}</span>
+      <form method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost">{{ icon('delete') }}<span>{{ t('wifi_forget') }}</span></button></form></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+<form method="post" class="card form">
+  <h2>{{ t('wifi_setup_network') }}</h2>
+  <input type="hidden" name="form" value="fallback">
+  <label class="switch"><input type="checkbox" name="fallback" {% if st.fallback %}checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>
+  <p class="help">{{ t('wifi_fallback_help') }}</p>
+  <div class="actions"><button type="submit">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% endif %}
+{% endblock %}

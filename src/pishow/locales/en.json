@@ -178,7 +178,7 @@
     "Save, then select “Test connection”."
   ],
   "webdav_share_hint": "Read-only and without the password of your account: connect Nextcloud folders as “Nextcloud share (link)” instead.",
-  "o_type_nextcloud_share": "Nextcloud share (link)",
+  "o_type_nextcloud_share": "Nextcloud/ownCloud share (link)",
   "f_source_url__nextcloud_share": "Share link",
   "h_source_url__nextcloud_share": "The copied link, for example https://cloud.example.org/s/AbCdEf12345",
   "f_source_password__nextcloud_share": "Password of the link",
@@ -353,5 +353,306 @@
   "upload_err_type": "not a picture type the frame shows",
   "upload_err_too_big": "larger than 100 MB",
   "upload_err_disk_full": "not enough free space on the SD card",
-  "upload_err_not_image": "not a readable picture"
+  "upload_err_not_image": "not a readable picture",
+  "tls_fingerprint": "HTTPS certificate (SHA-256)",
+  "tls_fingerprint_help": "The Pi has a self-made certificate, so the browser warns at the first visit. If the fingerprint in the warning is the same as this one, it is the certificate of this frame.",
+  "s_api": "API",
+  "s_api_text": "Commands for scripts and home automation",
+  "api_intro": "With these commands, scripts or home automation (for example Home Assistant) control the frame. The lines are ready for this Pi; copy them and run them in a terminal.",
+  "api_token_where": "Commands with a token need the API token. It is under",
+  "api_open_control": "Without sign-in, viewing and control are allowed: these commands work over HTTP without the token. Change it under",
+  "api_open_view": "Without sign-in, only viewing is allowed: control commands need the token. Change it under",
+  "api_open_off": "Without sign-in, nothing is allowed: all commands need the token. Change it under",
+  "api_commands": "The most important commands",
+  "api_needs_token": "with token",
+  "api_status": "Get the status (current picture, pause, display)",
+  "api_next": "Next picture",
+  "api_previous": "Previous picture",
+  "api_toggle": "Pause / resume",
+  "api_display_off": "Display off",
+  "api_display_on": "Display on",
+  "api_display_auto": "Display follows the schedule again",
+  "api_recent": "Recently shown pictures",
+  "api_rescan": "Read all sources again",
+  "api_reboot": "Restart the Pi",
+  "api_poweroff": "Shut down the Pi",
+  "api_k_help": "-k: curl accepts the self-made certificate of the Pi. The token is accepted only over HTTPS.",
+  "api_more": "All commands and answers:",
+  "o_type_dropbox_link": "Dropbox share (link)",
+  "dropbox_link_title": "Create the share link in Dropbox",
+  "dropbox_link_steps": [
+    "In Dropbox (web or app), select “Share” on the folder with the pictures.",
+    "Select “Copy link”. The setting must be “Anyone with the link can view”.",
+    "Paste the link below into “Share link”.",
+    "Save, then select “Test connection”."
+  ],
+  "dropbox_link_note": "Through this link pishow can only read; no Dropbox account is needed on the Pi. At each synchronization pishow downloads the whole folder as a ZIP file and takes over only changed pictures. Dropbox does not deliver folders with more than about 10,000 files as a ZIP. Every person who knows the link can see the pictures.",
+  "f_source_url__dropbox_link": "Share link",
+  "h_source_url__dropbox_link": "The copied link, for example https://www.dropbox.com/scl/fo/…",
+  "h_source_interval_min__dropbox_link": "Every synchronization downloads the whole folder; 360 minutes or more make sense.",
+  "err_invalid_dropbox_link": "Enter a Dropbox share link, for example https://www.dropbox.com/scl/fo/…",
+  "s_wifi": "WLAN",
+  "s_wifi_text": "Choose a network, setup network",
+  "wifi_unavailable": "WLAN cannot be set here: NetworkManager or the helper from install.sh is missing (Raspberry Pi OS bookworm or newer, installed with install.sh).",
+  "wifi_no_device": "This Pi has no WLAN device.",
+  "wifi_connected": "Connected to",
+  "wifi_not_connected": "No WLAN",
+  "wifi_setup_network": "Setup network",
+  "wifi_last_attempt": "Last attempt",
+  "wifi_result_ok": "connected",
+  "wifi_result_failed": "failed (check the password or the signal)",
+  "wifi_connect": "Connect to a WLAN",
+  "wifi_network": "Network",
+  "wifi_open": "open",
+  "wifi_other": "Other network (enter the name below)",
+  "wifi_other_name": "Other network",
+  "wifi_other_help": "Only for networks that are not in the list, for example hidden networks.",
+  "wifi_password": "Password",
+  "wifi_password_help": "Leave it empty for open networks.",
+  "wifi_hidden": "Hidden network",
+  "wifi_connect_help": "The Pi changes the network at once. If the phone is connected to the setup network, that connection ends: connect the phone to your own WLAN again and open the frame at its new address (QR code on the screen). If the connection fails, the setup network starts again after about a minute.",
+  "wifi_connect_button": "Connect",
+  "wifi_connect_confirm": "Change the WLAN now? The connection to this page can end.",
+  "wifi_connecting": "Connecting to {ssid}. Load this page again in about a minute.",
+  "wifi_scan": "Search for networks",
+  "wifi_scan_ap_help": "While the setup network runs, the list shows the networks from its start.",
+  "wifi_saved": "Saved networks",
+  "wifi_forget": "Remove",
+  "wifi_forget_confirm": "Remove the saved network “{name}”?",
+  "wifi_forgotten": "Network removed.",
+  "wifi_fallback": "Start the setup network when no network is reachable",
+  "wifi_fallback_help": "When the Pi is connected to no network for 90 seconds, it starts its own WLAN. Name, password and a QR code to join it are then on the screen; then choose a WLAN here. Every 10 minutes the Pi tries the known networks again if nobody is connected to the setup network.",
+  "display_setup_title": "Set up WLAN",
+  "display_setup_step1": "1. Join the frame's WLAN",
+  "display_setup_network": "Network: {ssid}",
+  "display_setup_password": "Password: {password}",
+  "display_setup_step2": "2. Open the settings and choose a WLAN",
+  "o_type_image_url": "Picture address (webcam, file on the web)",
+  "image_url_title": "How it works",
+  "image_url_steps": [
+    "Enter the address of a picture, for example the still image of a webcam (often ends in .jpg) or a picture on a web page. Several addresses: one per line.",
+    "“Fetch every” sets how often pishow looks. A picture is stored again only when it changed.",
+    "“Keep” 0 always shows only the newest picture; a number collects that many pictures, for example for a time lapse.",
+    "To show a webcam regularly between the photos: under Settings › Slideshow set “Newest picture every … pictures” for this source."
+  ],
+  "image_url_note": "Cameras in your own network work too (for example http://192.168.1.20/snapshot.jpg), with user and password if needed.",
+  "f_source_urls": "Picture addresses",
+  "h_source_urls": "One address per line (http:// or https://), at most 20.",
+  "f_source_keep": "Keep",
+  "h_source_keep": "0: only the newest picture. Otherwise that many pictures per address.",
+  "f_source_max_age_min": "Too old after (minutes)",
+  "h_source_max_age_min": "If the picture does not change for this long (camera off), it is no longer shown. 0: never.",
+  "f_source_user__image_url": "User (optional)",
+  "h_source_user__image_url": "Only for addresses that need a sign-in (HTTP Basic), for example a camera in your home network.",
+  "h_source_interval_min__image_url": "From 1 minute. For webcams 5–15 minutes.",
+  "err_invalid_image_urls": "Give one to 20 addresses with http:// or https://, one per line.",
+  "err_interval_too_short": "At least 5 minutes.",
+  "err_invalid_number": "Give a whole number from 0 to 1000.",
+  "f_slideshow_mix": "Mix in shuffle",
+  "h_slideshow_mix": "“Every picture equally often”: large sources appear more often. “By weight”: every source gets its share, however many pictures it has.",
+  "o_mix_pictures": "Every picture equally often",
+  "o_mix_weights": "By weight of the sources",
+  "o_weight_rare": "rarely",
+  "o_weight_normal": "normal",
+  "o_weight_often": "often",
+  "mix_pictures": "{n} pictures",
+  "mix_disabled": "switched off",
+  "mix_weight": "Weight",
+  "mix_every": "Newest picture every … pictures",
+  "mix_help": "On the right the approximate share of the pictures shown. The weight counts in shuffle with “By weight” (“often” = 3 × “normal”, “rarely” = ⅓). “Newest picture every N pictures” (0: off) brings the newest picture of the source in regularly, in every order – meant for webcams.",
+  "p_age": "e.g. “5 min ago”, “yesterday” (for webcams)",
+  "age_now": "just now",
+  "age_minutes": "{n} min ago",
+  "age_hours": "{n} h ago",
+  "age_yesterday": "yesterday",
+  "age_days": "{n} days ago",
+  "help": [
+    {
+      "id": "start",
+      "title": "First steps",
+      "text": [
+        "pishow shows pictures on the connected screen. Everything is set here in the browser; the frame itself needs no keyboard."
+      ],
+      "items": [
+        "Under Settings › Picture sources add a source: a folder on the Pi, a Nextcloud or Dropbox share, a network share or a picture address. You can also upload pictures there directly.",
+        "Under Settings › Slideshow set how long a picture stays, in which order and from which sources.",
+        "Under Settings › Picture information choose what is written on the picture (date, place, camera …).",
+        "Under Settings › Display set the schedule for when the screen is on."
+      ],
+      "links": [
+        [
+          "Picture sources",
+          "/settings/sources"
+        ],
+        [
+          "Slideshow",
+          "/settings/slideshow"
+        ]
+      ]
+    },
+    {
+      "id": "companion",
+      "title": "Companion page and control",
+      "text": [
+        "The start page shows the picture that is on the frame right now, with date, place and camera, and below it the pictures shown recently. The buttons go back, forward, pause, and switch the screen off and on.",
+        "Who may do that without signing in is set under Settings › System › Without sign-in: nothing, view only, or view and control. Settings and shutdown always need the admin password.",
+        "On a phone you can add the page to the home screen; it then behaves like an app."
+      ]
+    },
+    {
+      "id": "sources",
+      "title": "Picture sources",
+      "text": [
+        "pishow only reads sources; it never writes, deletes or moves anything there. Remote sources are copied to the Pi at an interval, so the frame keeps showing pictures when the network is down."
+      ],
+      "items": [
+        "Local folder: a folder on the Pi or a USB drive. The user pishow must be allowed to read it.",
+        "Upload: under Picture sources select several pictures at once or drag them in.",
+        "Nextcloud/ownCloud share (link): in Nextcloud share the folder by link with the permission “Read only” and paste the link. Recommended, because nothing can be written with it.",
+        "Dropbox link: share the folder with “Anyone with the link” and paste the link. The folder is downloaded completely every time, so the interval is long.",
+        "Picture address: the address of a single picture, for example a webcam. It is fetched again only when the picture changed.",
+        "WebDAV, SFTP, Windows share (SMB): with user and password, for example for a NAS.",
+        "Minimum rating: per source show only pictures with at least that many stars (from the picture data, for example from Lightroom or digiKam)."
+      ],
+      "after": [
+        "Google Photos, Google Drive, iCloud, OneDrive and Amazon Photos are not built in: their share links can only be read with an account, an API key or unofficial web pages. Workaround: let the service's app synchronize a folder to a computer or NAS and add that as SMB or WebDAV source."
+      ],
+      "links": [
+        [
+          "Picture sources",
+          "/settings/sources"
+        ]
+      ]
+    },
+    {
+      "id": "slideshow",
+      "title": "Slideshow, mix and webcams",
+      "items": [
+        "Shuffle shows every picture once before one repeats. There are also newest or oldest first, by folder and “On this day” (pictures from today's date in earlier years first).",
+        "Mix in shuffle: “Every picture equally often” lets large sources appear more often. “By weight of the sources” gives each source its share, however many pictures it has: rarely, normal or often (each step three times as often).",
+        "Newest picture every N pictures: the newest picture of a source comes in regularly, in every order. Meant for webcams: 10, for example, means the webcam once after every ten photos.",
+        "The list shows the approximate share of each source on the right; it changes while you set it.",
+        "No source ticked means: all sources that are switched on."
+      ],
+      "links": [
+        [
+          "Slideshow",
+          "/settings/slideshow"
+        ]
+      ]
+    },
+    {
+      "id": "overlay",
+      "title": "Picture info and QR code",
+      "text": [
+        "The picture info comes from the EXIF, XMP and IPTC data of the pictures. The template decides what is shown; placeholders are in curly braces, for example {title}, {date}, {place}, {camera}, {years_ago} or {age} (“5 min ago”, for webcams). Empty placeholders disappear with their separators.",
+        "Position, size, distance from the edge and how long the info stays can be set. A QR code with the address of the companion page can go into a corner; it points to http://, so guests see no certificate warning."
+      ],
+      "links": [
+        [
+          "Picture information",
+          "/settings/overlay"
+        ]
+      ]
+    },
+    {
+      "id": "display",
+      "title": "Screen, schedule and rotation",
+      "items": [
+        "Schedule: the screen goes off and on at fixed times; TVs are switched by HDMI-CEC, monitors go into standby. Switched by hand, it stays so until the next scheduled time.",
+        "Rotation: for screens in portrait choose 90° or 270°.",
+        "Raspberry Pi 5: the whole Pi can sleep while the schedule has the screen off, and wakes up by itself at the on time.",
+        "A screen plugged in later is found with its resolution by itself."
+      ],
+      "links": [
+        [
+          "Display",
+          "/settings/display"
+        ]
+      ]
+    },
+    {
+      "id": "wifi",
+      "title": "WLAN and setup network",
+      "text": [
+        "Settings › WLAN shows which network the frame uses. There you choose another network (also a hidden one) or remove a saved one.",
+        "When the frame finds no network for 90 seconds (new place, new router), it opens its own WLAN “pishow-…” and shows two QR codes on the screen: the first joins the phone to this WLAN (name and password are written below it too), the second opens http://10.42.0.1/. There choose your own network under Settings › WLAN. The frame switches at once; then connect the phone to your own WLAN again.",
+        "If the connection fails, the setup network comes back after about a minute. With nobody connected, the frame tries the known networks every 10 minutes. The setup network can be switched off on the same page."
+      ],
+      "links": [
+        [
+          "WLAN",
+          "/settings/wifi"
+        ]
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Sign-in, HTTPS and certificate",
+      "text": [
+        "Settings, sign-in and the API token work only over HTTPS; a visit over http:// is forwarded there. The Pi creates its certificate itself. Browsers do not know it and therefore warn once per device.",
+        "To be sure it is really your frame, compare the fingerprint under Settings › System with the one the browser shows for the certificate, then accept it.",
+        "The companion page stays reachable over http://, as the setting “Without sign-in” allows."
+      ],
+      "links": [
+        [
+          "System",
+          "/settings/system"
+        ]
+      ]
+    },
+    {
+      "id": "api",
+      "title": "API and home automation",
+      "text": [
+        "With the REST API scripts and home automation control the frame: next, back, pause, screen on/off, rescan, restart, shut down. Settings › API lists the most used commands ready to copy.",
+        "With the API token (Settings › System) everything is allowed, but only over HTTPS; because of the Pi's own certificate curl needs -k for that. What is allowed without sign-in also works without a token over http://."
+      ],
+      "links": [
+        [
+          "API",
+          "/settings/api"
+        ]
+      ]
+    },
+    {
+      "id": "updates",
+      "title": "Updates and backup",
+      "items": [
+        "pishow checks daily for a new version and shows it at the bottom of the page. Under Settings › System it can be installed with one click or automatically in a time window; if the new version does not start, pishow goes back to the old one.",
+        "Security updates of the operating system can be switched on under Settings › System.",
+        "Backup: /etc/pishow (settings and passwords) and /var/lib/pishow/uploads (uploaded pictures). Everything else can be created again."
+      ],
+      "links": [
+        [
+          "System",
+          "/settings/system"
+        ]
+      ]
+    },
+    {
+      "id": "password",
+      "title": "Forgotten password",
+      "items": [
+        "Put the SD card into a computer, create the file pishow-password.txt with the new password on the boot partition and restart the Pi. pishow takes the password and deletes the file.",
+        "Or on the Pi over SSH: sudo pishow passwd."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "When something does not work",
+      "items": [
+        "Screen stays black: run “pishow doctor” on the Pi; it must list a connected output. Set the TV to the right HDMI input.",
+        "No pictures from a source: Settings › Picture sources › open the source; it shows the last sync, the error and the log. “Test connection” checks the credentials.",
+        "Local folder empty: the user pishow may not read the folder; the source's page says so.",
+        "Webcam missing in the slideshow: if “Too old after” is set and the picture has not changed for that long, it is no longer shown.",
+        "TV does not switch: switch on HDMI-CEC in the TV's menu (often called Anynet+, Bravia Sync, SimpLink)."
+      ]
+    }
+  ],
+  "nav_help": "Help",
+  "help_title": "Help",
+  "help_contents": "Contents",
+  "help_open": "Open:",
+  "help_more": "More details, also about the installation:"
 }

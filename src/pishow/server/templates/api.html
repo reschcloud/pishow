@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block content %}
+{{ m.back('/settings', t('nav_settings')) }}
+<h1>{{ t('s_api') }}</h1>
+<section class="card">
+  <p>{{ t('api_intro') }}</p>
+  <p class="help">{{ t('api_token_where') }} <a href="/settings/system">{{ t('s_system') }}</a></p>
+  <pre class="log">TOKEN='…'</pre>
+  <p class="help">{{ t('api_open_' ~ level) }} <a href="/settings/system">{{ t('s_system') }}</a></p>
+</section>
+<section class="card">
+  <h2>{{ t('api_commands') }}</h2>
+  <dl class="api">
+    {% for key, cmd, anonymous in rows %}
+    <dt>{{ t(key) }}{% if not anonymous %} {{ m.badge('idle', t('api_needs_token')) }}{% endif %}</dt>
+    <dd><code>{{ cmd }}</code></dd>
+    {% endfor %}
+  </dl>
+  {% if has_https %}<p class="help">{{ t('api_k_help') }}</p>{% endif %}
+  <p class="help">{{ t('api_more') }} <a href="https://github.com/reschcloud/pishow/blob/main/docs/api.md" target="_blank" rel="noopener">docs/api.md</a></p>
+</section>
+{% endblock %}

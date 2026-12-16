@@ -17,6 +17,7 @@ import tomllib
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import tomli_w
 
@@ -27,7 +28,14 @@ TRANSITIONS = ("fade", "none")
 FITS = ("blur", "contain", "cover", "auto")
 POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
 ROTATIONS = (0, 90, 180, 270)
-SOURCE_TYPES = ("local", "nextcloud_share", "webdav", "sftp", "smb")
+SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav", "sftp",
+                "smb")
+DOWNLOAD_TYPES = ("dropbox_link", "image_url")  # fetched by sources/download.py, not rclone
+MIXES = ("pictures", "weights")  # shuffle: every picture equally often, or by source weight
+WEIGHTS = ("rare", "normal", "often")
+WEIGHT_VALUES = {"rare": 1.0, "normal": 3.0, "often": 9.0}
+MIN_INTERVAL_MIN = 5  # every source but image_url
+MAX_IMAGE_URLS = 20
 QR_POSITIONS = ("off", *POSITIONS)
 SYNC_MODES = ("mirror", "copy")
 WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
@@ -52,6 +60,7 @@ class Slideshow:
     transition: str = field(default="fade", metadata=_choice(*TRANSITIONS))
     transition_s: float = field(default=1.0, metadata=_range(0.2, 5))
     fit: str = field(default="blur", metadata=_choice(*FITS))
+    mix: str = field(default="pictures", metadata=_choice(*MIXES))
     sources: list[str] = field(default_factory=list)  # empty: all enabled sources
 
 
@@ -111,9 +120,17 @@ class Source:
     domain: str = ""  # smb
     key_file: str = ""  # sftp, instead of a password
     mode: str = field(default="mirror", metadata=_choice(*SYNC_MODES))
-    interval_min: int = field(default=60, metadata=_range(5, 10080))
+    interval_min: int = field(default=60, metadata=_range(1, 10080))
     max_file_mb: int = field(default=100, metadata=_range(1, 10000))
     min_rating: int = field(default=0, metadata=_range(0, 5))  # stars; 0: every picture
+    urls: str = ""  # image_url: one address per line
+    keep: int = field(default=0, metadata=_range(0, 1000))  # image_url: 0 = only the latest
+    max_age_min: int = field(default=0, metadata=_range(0, 43200))  # image_url: 0 = never
+    weight: str = field(default="normal", metadata=_choice(*WEIGHTS))  # slideshow mix
+    every_n: int = field(default=0, metadata=_range(0, 1000))  # newest picture every N; 0: off
+
+    def url_list(self) -> list[str]:
+        return [u.strip() for u in self.urls.splitlines() if u.strip()]
 
     @property
     def remote(self) -> bool:
@@ -243,6 +260,21 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
         raise ConfigError("url", "invalid_url")
     if src.type == "nextcloud_share" and share_link(src.url) is None:
         raise ConfigError("url", "invalid_share_link")
+    if src.type == "dropbox_link":
+        from pishow.sources.download import dropbox_url
+
+        if dropbox_url(src.url) is None:
+            raise ConfigError("url", "invalid_dropbox_link")
+    if src.type == "image_url":
+        urls = src.url_list()
+        if not urls or len(urls) > MAX_IMAGE_URLS:
+            raise ConfigError("urls", "invalid_image_urls")
+        for url in urls:
+            parts = urlsplit(url)
+            if parts.scheme not in ("http", "https") or not parts.hostname:
+                raise ConfigError("urls", "invalid_image_urls")
+    elif src.remote and src.interval_min < MIN_INTERVAL_MIN:
+        raise ConfigError("interval_min", "interval_too_short")
     if src.type in ("sftp", "smb") and not src.host:
         raise ConfigError("host", "required")
     if src.type == "smb" and not src.share:

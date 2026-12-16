@@ -28,7 +28,9 @@ curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install
 
 The script installs the packages it needs, sets up two services and shows the address
 and a one-time admin password. Open `http://<hostname>.local/` (or the IP address shown
-on the frame) and add a picture source under **Settings › Picture sources**. If the
+on the frame) and add a picture source under **Settings › Picture sources**. The settings
+open over HTTPS with a certificate the Pi made itself: the browser warns once (see
+[HTTPS](#https)). If the
 installer asks for a reboot (desktop or display driver switched), run `sudo reboot` first.
 Pictures on the Pi itself or on a USB disk: see [Local pictures](#local-pictures).
 
@@ -72,12 +74,14 @@ tried yet.
 - Upload pictures in the web interface (several at once, drag and drop) or through the
   API. A new frame starts with three example pictures; the first own source or upload
   switches them off.
-- Sources: folders on the Pi or a USB disk; a Nextcloud share link (read-only),
-  Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB), synchronized at an interval
-  into a local copy – the frame keeps running when the network is down. pishow only reads
+- Sources: folders on the Pi or a USB disk; a Nextcloud/ownCloud share link (read-only),
+  a Dropbox link, picture addresses (webcams, single files on the web),
+  Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB), synchronized
+  at an interval into a local copy – the frame keeps running when the network is down. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "on this day"; cross-fade; whole picture with a blurred background, black bars
+  folder, "on this day"; sources mixed by weight, a webcam's newest picture after every N
+  pictures; cross-fade; whole picture with a blurred background, black bars
   or cropped, or landscape filling the screen and portrait on a blurred background;
   rotation for portrait screens (Settings › Display › Rotation).
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
@@ -90,11 +94,16 @@ tried yet.
   daily schedule. On a Raspberry Pi 5 it can also put the whole Pi to sleep while the
   display is off ([Sleep](#sleep-raspberry-pi-5)).
 - REST API for scripts and home automation, including shutdown and restart
-  ([docs/api.md](docs/api.md)).
+  ([docs/api.md](docs/api.md)); Settings › API lists the most used commands ready to copy.
+- WLAN in the web interface (Settings › WLAN). When no network is reachable, the frame
+  opens its own setup WLAN and shows a QR code to join it ([WLAN](#wlan)).
+- Settings only over HTTPS with a self-signed certificate; the companion page also over
+  plain HTTP.
 - Automatic security updates of the operating system (unattended-upgrades), switched on
   or off under Settings › System; off until you switch them on.
 - Updates itself from the web interface, by a click or automatically in a time window
   (off until you switch it on), and rolls back if the new version does not start.
+- A help page in the web interface (Help in the menu) explains every setting.
 - German and English, light and dark theme. Nothing is loaded from the internet except
   the optional daily update check.
 
@@ -108,7 +117,8 @@ Service settings are in `/etc/pishow/pishow.env` (after a change:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PISHOW_PORT` | `80` (`8080` if 80 was taken at install) | port of the web interface |
+| `PISHOW_PORT` | `80` (`8080` if 80 was taken at install) | port of the web interface (HTTP) |
+| `PISHOW_HTTPS_PORT` | `443` (`8443` if 443 was taken at install) | port of the settings over HTTPS; `0` switches HTTPS off |
 | `PISHOW_BIND` | `0.0.0.0` | address the web interface listens on |
 | `PISHOW_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
 | `LANG` | system locale | language on the frame when not set in the web interface |
@@ -121,6 +131,27 @@ the admin password or the API token.
 the permission to "Read only" (or "View only") and copy the link. In pishow, add a source
 "Nextcloud share (link)" and paste the link; add the link password if it has one. pishow
 can then only read, and your account password is not stored on the Pi.
+
+**Dropbox:** share the folder (or a single picture) with "Anyone with the link" and paste
+the link into a source "Dropbox link". pishow downloads the folder as ZIP and takes the
+pictures out; that is the whole folder at every sync, so keep the interval long (default
+6 hours). Dropbox refuses ZIP downloads of very large folders.
+
+**Webcams and pictures on the web:** add a source "Picture address" with the address of
+the picture (one per line, also cameras in your network such as
+`http://192.168.1.20/snapshot.jpg`). pishow fetches it at the interval (from 1 minute)
+and keeps it only when it changed. To show a webcam regularly between the photos, set
+"Newest picture every … pictures" for it under **Settings › Slideshow**; the overlay
+placeholder `{age}` shows "5 min ago".
+
+**Mixing sources:** under **Settings › Slideshow**, "Mix in shuffle" by weight gives each
+source its share (rarely, normal, often) however many pictures it has; the list shows the
+share of each source.
+
+**Google Photos/Drive, iCloud, OneDrive, Amazon Photos:** not built in. Their shared links
+can only be read with an account, an API key or undocumented web pages that change
+without notice ([ADR 0015](docs/adr/0015-public-links-of-cloud-services.md)). Let their
+desktop app synchronize a folder to a computer or NAS and add that as SMB or WebDAV source.
 
 **Nextcloud with an account:** create an app password (Settings › Personal › Security) and
 use the WebDAV address `https://<server>/remote.php/dav/files/<user>/`, the folder as path.
@@ -220,14 +251,42 @@ sudo sh install.sh --rollback
 
 switches back to the previously installed version (the last three are kept).
 
+### HTTPS
+
+The settings, the sign-in and the API token work only over HTTPS; `http://…/settings`
+forwards there. The Pi creates its own certificate at the first start (valid 10 years,
+renewed by itself). Browsers do not know it and warn once per device: compare the
+fingerprint under **Settings › System › HTTPS certificate** and accept it. Scripts use
+`curl -k` (see Settings › API). The companion page and the QR code on the screen stay on
+`http://`, so guests see no warning.
+
+### WLAN
+
+**Settings › WLAN** shows the network the frame uses, the networks around and the saved
+ones; there you connect to another network (also hidden ones) or remove one. This needs
+NetworkManager, which Raspberry Pi OS uses since bookworm.
+
+When the frame finds no network for 90 seconds (new place, new router), it opens its own
+WLAN `pishow-xxxx` and shows on the screen a QR code to join it (name and password are
+written below) and a second one for `http://10.42.0.1/`. Choose your WLAN there; the
+frame switches at once, so connect your phone to your own WLAN again. If the connection
+fails, the setup WLAN comes back after about a minute. Without visitors the frame tries
+the known networks again every 10 minutes. The setup WLAN can be switched off on the same
+page.
+
 ### Reverse proxy and TLS
 
 pishow is meant for the home network. To reach it from outside, put it behind a reverse
-proxy with a certificate. Example for **Caddy**:
+proxy with a certificate. The proxy must talk HTTPS to the Pi, otherwise the settings stay
+closed. Example for **Caddy**:
 
 ```
 pishow.example.org {
-    reverse_proxy <pi-address>:80
+    reverse_proxy https://<pi-address>:443 {
+        transport http {
+            tls_insecure_skip_verify
+        }
+    }
 }
 ```
 

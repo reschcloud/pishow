@@ -85,6 +85,23 @@ def format_time(lang: str, value: datetime) -> str:
     return t(lang, "time", **_parts(value))
 
 
+def age(lang: str, then: datetime, now: datetime) -> str:
+    """How long ago, finer for recent pictures (webcams): "5 min ago", "yesterday", …"""
+    seconds = (now - then).total_seconds()
+    if seconds < 60:
+        return t(lang, "age_now")
+    if seconds < 3600:
+        return t(lang, "age_minutes", n=int(seconds // 60))
+    if seconds < 86400:
+        return t(lang, "age_hours", n=int(seconds // 3600))
+    days = (now.date() - then.date()).days
+    if days <= 1:
+        return t(lang, "age_yesterday")
+    if days < 31:
+        return t(lang, "age_days", n=days)
+    return years_ago(lang, then.date(), now.date())
+
+
 def years_ago(lang: str, then: date, today: date) -> str:
     years = today.year - then.year - ((today.month, today.day) < (then.month, then.day))
     if years <= 0:

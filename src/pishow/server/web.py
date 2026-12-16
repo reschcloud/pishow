@@ -20,10 +20,11 @@ from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
 from pishow import config as config_mod
-from pishow import examples, i18n, overlay, selfupdate, system, updatecheck
+from pishow import examples, i18n, overlay, selfupdate, system, updatecheck, wifi
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
-from pishow.server import forms
+from pishow.playlist import load_candidates, shares
+from pishow.server import forms, tls
 from pishow.server.api import MAX_UPLOAD_FILES, receive_uploads, status_data
 from pishow.server.common import (
     LANG_COOKIE,
@@ -31,6 +32,7 @@ from pishow.server.common import (
     access,
     allowed,
     core,
+    https_url,
     language,
     render,
     require,
@@ -221,6 +223,11 @@ async def settings(request: Request) -> Response:
     return render(request, "settings.html")
 
 
+async def help_page(request: Request) -> Response:
+    """Help for everyone: it holds nothing about this frame (texts in the locales)."""
+    return render(request, "help.html")
+
+
 async def set_language(request: Request) -> Response:
     form = await request.form()
     value = str(form.get("lang", ""))
@@ -250,11 +257,16 @@ async def section(request: Request) -> Response:
     if request.method == "POST":
         form = await request.form()
         obj, errors = forms.parse(form, SECTIONS[name], names, current)
+        new_sources = cfg.sources
+        if name == "slideshow":
+            new_sources, mix_errors = _parse_mix(form, cfg.sources)
+            errors.update(mix_errors)
         if not errors:
             if name == "slideshow":
                 known = {s.id for s in cfg.sources}
                 obj.sources = [s for s in obj.sources if s in known]
-            c.save_config(replace(cfg, **{name: obj}))
+            cfg = replace(cfg, **{name: obj}, sources=new_sources)
+            c.save_config(cfg)
             saved = True
             current = obj
         else:
@@ -265,9 +277,48 @@ async def section(request: Request) -> Response:
     extra: dict[str, Any] = {}
     if name == "overlay":
         extra["placeholders"] = overlay.PLACEHOLDERS
+    if name == "slideshow":
+        extra.update(mix_rows=_mix_rows(c, cfg, current), weights=config_mod.WEIGHTS,
+                     weight_values=config_mod.WEIGHT_VALUES)
     return render(request, "section.html", section=name, fields=fields_, saved=saved,
                   errors=errors, sources=cfg.sources, status_code=422 if errors else 200,
                   **extra)
+
+
+def _parse_mix(form: Any, sources: list[Source]) -> tuple[list[Source], dict[str, str]]:
+    """Weight and every-N of each source from the slideshow form (ADR 0017)."""
+    out, errors = [], {}
+    for src in sources:
+        weight = str(form.get(f"weight_{src.id}", src.weight))
+        every = str(form.get(f"every_n_{src.id}", src.every_n)).strip() or "0"
+        if weight not in config_mod.WEIGHTS:
+            weight = src.weight
+        if not every.isdigit() or int(every) > 1000:
+            errors["sources"] = "invalid_number"
+            every = str(src.every_n)
+        out.append(replace(src, weight=weight, every_n=int(every)))
+    return out, errors
+
+
+def _mix_rows(c: Any, cfg: Any, show: Any) -> list[dict[str, Any]]:
+    """The sources with their pictures and share as the slideshow would mix them."""
+    counts: dict[str, int] = {}
+    for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources}):
+        counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
+    chosen = set(show.sources)
+    active = {s.id: counts.get(s.id, 0) for s in cfg.sources
+              if (s.id in chosen if chosen else s.enabled)}
+    share = shares(active, {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in cfg.sources},
+                   {s.id: s.every_n for s in cfg.sources},
+                   weighted=show.order == "shuffle" and show.mix == "weights")
+
+    def pct(value: float | None) -> str:
+        if value is None:
+            return "–"
+        return "< 1 %" if 0 < value < 0.01 else f"{round(value * 100)} %"
+
+    return [{"src": s, "count": counts.get(s.id, 0), "chosen": s.id in chosen,
+             "share": pct(share.get(s.id))} for s in cfg.sources]
 
 
 def _slug(text: str, taken: set[str]) -> str:
@@ -319,6 +370,10 @@ async def source_edit(request: Request) -> Response:
         if kind not in config_mod.SOURCE_TYPES:
             raise HTTPException(404)
         src = Source(type=kind)
+        if kind == "image_url":
+            src.interval_min = 10
+        elif kind in config_mod.DOWNLOAD_TYPES:
+            src.interval_min = 360  # the whole folder is downloaded every time
     names = forms.SOURCE_FIELDS[src.type]
     errors: dict[str, str] = {}
     message = ""
@@ -483,7 +538,78 @@ async def system_page(request: Request) -> Response:
                   update_fields=update_fields,
                   update_available=updatecheck.available(VERSION),
                   update_command=updatecheck.UPDATE_COMMAND,
+                  tls_fingerprint=tls.fingerprint(c.paths) if request.app.state.https_port else "",
                   status_code=422 if errors else 200)
+
+
+async def wifi_page(request: Request) -> Response:
+    if (r := _need(request, "admin")) is not None:
+        return r
+    lang = language(request)
+    ok, message = True, ""
+    if request.method == "POST":
+        form = await request.form()
+        kind = str(form.get("form", ""))
+        if kind == "scan":
+            ok, message = await run_in_threadpool(wifi.scan)
+            message = "" if ok else message
+        elif kind == "connect":
+            ssid = str(form.get("ssid_other", "")).strip() or str(form.get("ssid", ""))
+            ok, message = await run_in_threadpool(
+                wifi.connect, ssid, str(form.get("password", "")), form.get("hidden") == "on")
+            if ok:
+                message = i18n.t(lang, "wifi_connecting", ssid=ssid)
+        elif kind == "forget":
+            ok, message = await run_in_threadpool(wifi.forget, str(form.get("name", "")))
+            message = i18n.t(lang, "wifi_forgotten") if ok else message
+        elif kind == "fallback":
+            ok, message = await run_in_threadpool(wifi.set_fallback, form.get("fallback") == "on")
+            message = i18n.t(lang, "saved") if ok else message
+    st = await run_in_threadpool(wifi.state)
+    return render(request, "wifi.html", st=st, ok=ok, message=message,
+                  status_code=200 if ok else 422)
+
+
+# the commands shown in Settings › API: (label key, method, path, needs the token)
+API_COMMANDS = [
+    ("api_status", "GET", "/status", False),
+    ("api_next", "POST", "/slideshow/next", False),
+    ("api_previous", "POST", "/slideshow/previous", False),
+    ("api_toggle", "POST", "/slideshow/toggle", False),
+    ("api_display_off", "POST", "/display/off", False),
+    ("api_display_on", "POST", "/display/on", False),
+    ("api_display_auto", "POST", "/display/auto", False),
+    ("api_recent", "GET", "/images/recent?limit=5", False),
+    ("api_rescan", "POST", "/index/rescan", True),
+    ("api_reboot", "POST", "/system/reboot", True),
+    ("api_poweroff", "POST", "/system/poweroff", True),
+]
+
+
+async def api_page(request: Request) -> Response:
+    if (r := _need(request, "admin")) is not None:
+        return r
+    cfg = core(request).config()
+    host = request.url.hostname or "pishow.local"
+    if ":" in host:
+        host = f"[{host}]"
+    http_port = int(os.environ.get("PISHOW_PORT", "80"))
+    http_base = f"http://{host}{'' if http_port == 80 else f':{http_port}'}/api/v1"
+    has_https = request.app.state.https_port is not None
+    https_base = https_url(request, "/api/v1") if has_https else http_base
+    level = cfg.companion.public  # what works over HTTP without the token
+    rows = []
+    for key, method, path, admin in API_COMMANDS:
+        open_level = "view" if method == "GET" else "control"
+        anonymous = not admin and LEVELS[level] >= LEVELS[open_level]
+        verb = "" if method == "GET" else "-X POST "
+        if anonymous:
+            cmd = f"curl {verb}{http_base}{path}"
+        else:
+            insecure = "-k " if has_https else ""
+            cmd = f'curl {insecure}{verb}-H "Authorization: Bearer $TOKEN" {https_base}{path}'
+        rows.append((key, cmd, anonymous))
+    return render(request, "api.html", rows=rows, level=level, has_https=has_https)
 
 
 routes = [
@@ -495,10 +621,13 @@ routes = [
     Route("/setup", setup, methods=["GET", "POST"]),
     Route("/language", set_language, methods=["POST"]),
     Route("/settings", settings),
+    Route("/help", help_page),
     Route("/settings/sources", sources, methods=["GET", "POST"]),
     Route("/settings/sources/new", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/{source_id}", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),
+    Route("/settings/api", api_page),
+    Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
     Route("/settings/{section}", section, methods=["GET", "POST"]),
 ]

@@ -19,12 +19,13 @@
   <nav aria-label="{{ t('main_navigation') }}">
     <a href="/" {% if path == '/' or path.startswith('/image') %}aria-current="page"{% endif %}>{{ t('nav_frame') }}</a>
     {% if is_admin %}<a href="/settings" {% if path.startswith('/settings') %}aria-current="page"{% endif %}>{{ t('nav_settings') }}</a>{% endif %}
+    <a href="/help" {% if path == '/help' %}aria-current="page"{% endif %}>{{ t('nav_help') }}</a>
   </nav>
   <div class="account">
     {% if is_admin %}
     <form method="post" action="/logout"><button class="ghost icon-only" type="submit" title="{{ t('sign_out') }}" aria-label="{{ t('sign_out') }}">{{ icon('logout') }}</button></form>
     {% elif path != '/login' %}
-    <a class="button ghost icon-only" href="/login?next={{ path }}" title="{{ t('sign_in') }}" aria-label="{{ t('sign_in') }}">{{ icon('login') }}</a>
+    <a class="button ghost icon-only" href="{{ login_url }}" title="{{ t('sign_in') }}" aria-label="{{ t('sign_in') }}">{{ icon('login') }}</a>
     {% endif %}
   </div>
 </header>

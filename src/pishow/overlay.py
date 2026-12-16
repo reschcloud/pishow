@@ -19,7 +19,7 @@ from typing import Any
 from pishow import i18n
 
 PLACEHOLDERS = (
-    "title", "description", "date", "date_short", "time", "year", "month", "years_ago",
+    "title", "description", "date", "date_short", "time", "year", "month", "years_ago", "age",
     "camera", "lens", "exposure", "keywords", "rating", "place", "filename", "folder", "source",
 )
 
@@ -79,6 +79,7 @@ def values(row: Mapping[str, Any], lang: str, source_name: str = "",
             year=str(taken.year),
             month=i18n.t(lang, "months")[taken.month - 1],
             years_ago=i18n.years_ago(lang, taken.date(), today or date.today()),
+            age=i18n.age(lang, taken.replace(tzinfo=None), datetime.now()),
         )
     return out
 

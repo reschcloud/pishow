@@ -1,6 +1,7 @@
 # REST API
 
-Base: `http://<pi>/api/v1`. All answers are JSON unless noted.
+Base: `https://<pi>/api/v1` with the token, `http://<pi>/api/v1` without sign-in. All
+answers are JSON unless noted. Settings › API lists the most used commands ready to copy.
 
 ## Authentication
 
@@ -9,6 +10,16 @@ Base: `http://<pi>/api/v1`. All answers are JSON unless noted.
 | admin | header `Authorization: Bearer <token>` (Settings › System › API token, or `sudo pishow token`), or a signed-in browser session | everything |
 | control | without sign-in, if Settings › System › "Without sign-in" is "View and control" (default) | view + slideshow and display control |
 | view | without sign-in, if that setting is "View pictures" | reading status and images |
+
+The token and the browser session count only over HTTPS (ADR 0014): a token over HTTP
+answers `403`. The Pi's certificate is self-signed, so use `curl -k` or pass the
+certificate with `--cacert` (fingerprint under Settings › System). When HTTPS is switched
+off (`PISHOW_HTTPS_PORT=0`, or no `openssl`), everything works over HTTP.
+
+```sh
+curl -k -X POST -H "Authorization: Bearer $TOKEN" https://pishow.local/api/v1/slideshow/next
+curl -X POST http://pishow.local/api/v1/slideshow/next  # without token: needs the level control
+```
 
 A wrong token answers `401`. Browser requests that change something must come from the
 same origin; requests with a token are not checked for that.

@@ -178,7 +178,7 @@
     "Speichern und dann „Verbindung testen“ wählen."
   ],
   "webdav_share_hint": "Nur lesend und ohne das Passwort deines Kontos: Nextcloud-Ordner besser als „Nextcloud-Freigabe (Link)“ einbinden.",
-  "o_type_nextcloud_share": "Nextcloud-Freigabe (Link)",
+  "o_type_nextcloud_share": "Nextcloud/ownCloud-Freigabe (Link)",
   "f_source_url__nextcloud_share": "Freigabe-Link",
   "h_source_url__nextcloud_share": "Der kopierte Link, z. B. https://cloud.example.org/s/AbCdEf12345",
   "f_source_password__nextcloud_share": "Passwort des Links",
@@ -353,5 +353,306 @@
   "upload_err_type": "kein Bildtyp, den der Rahmen zeigt",
   "upload_err_too_big": "größer als 100 MB",
   "upload_err_disk_full": "nicht genug Platz auf der SD-Karte",
-  "upload_err_not_image": "kein lesbares Bild"
+  "upload_err_not_image": "kein lesbares Bild",
+  "tls_fingerprint": "HTTPS-Zertifikat (SHA-256)",
+  "tls_fingerprint_help": "Der Pi hat ein selbst erstelltes Zertifikat, deshalb warnt der Browser beim ersten Aufruf. Stimmt der Fingerabdruck in der Warnung mit diesem überein, ist es das Zertifikat dieses Bilderrahmens.",
+  "s_api": "API",
+  "s_api_text": "Befehle für Skripte und Hausautomation",
+  "api_intro": "Mit diesen Befehlen steuern Skripte oder Hausautomationen (z. B. Home Assistant) den Bilderrahmen. Die Zeilen sind für diesen Pi fertig; kopieren und im Terminal ausführen.",
+  "api_token_where": "Befehle mit Token brauchen das API-Token. Es steht unter",
+  "api_open_control": "Ohne Anmeldung sind Ansehen und Steuern erlaubt: Diese Befehle funktionieren über HTTP ohne Token. Ändern unter",
+  "api_open_view": "Ohne Anmeldung ist nur Ansehen erlaubt: Steuerbefehle brauchen das Token. Ändern unter",
+  "api_open_off": "Ohne Anmeldung ist nichts erlaubt: Alle Befehle brauchen das Token. Ändern unter",
+  "api_commands": "Die wichtigsten Befehle",
+  "api_needs_token": "mit Token",
+  "api_status": "Status abfragen (aktuelles Bild, Pause, Bildschirm)",
+  "api_next": "Nächstes Bild",
+  "api_previous": "Vorheriges Bild",
+  "api_toggle": "Pause / weiter",
+  "api_display_off": "Bildschirm aus",
+  "api_display_on": "Bildschirm ein",
+  "api_display_auto": "Bildschirm wieder nach Zeitplan",
+  "api_recent": "Zuletzt gezeigte Bilder",
+  "api_rescan": "Alle Quellen neu einlesen",
+  "api_reboot": "Pi neu starten",
+  "api_poweroff": "Pi herunterfahren",
+  "api_k_help": "-k: curl akzeptiert das selbst erstellte Zertifikat des Pi. Das Token wird nur über HTTPS angenommen.",
+  "api_more": "Alle Befehle und Antworten:",
+  "o_type_dropbox_link": "Dropbox-Freigabe (Link)",
+  "dropbox_link_title": "Freigabe-Link in Dropbox erstellen",
+  "dropbox_link_steps": [
+    "In Dropbox (Web oder App) beim Ordner mit den Bildern „Teilen“ wählen.",
+    "„Link kopieren“ wählen. Die Einstellung muss „Jeder mit dem Link kann ansehen“ sein.",
+    "Den Link unten bei „Freigabe-Link“ einfügen.",
+    "Speichern und dann „Verbindung testen“ wählen."
+  ],
+  "dropbox_link_note": "Über diesen Link kann pishow nur lesen; ein Dropbox-Konto ist auf dem Pi nicht nötig. pishow lädt bei jeder Synchronisation den ganzen Ordner als ZIP-Datei und übernimmt nur geänderte Bilder. Dropbox liefert Ordner mit mehr als etwa 10 000 Dateien nicht als ZIP. Jede Person, die den Link kennt, kann die Bilder sehen.",
+  "f_source_url__dropbox_link": "Freigabe-Link",
+  "h_source_url__dropbox_link": "Der kopierte Link, z. B. https://www.dropbox.com/scl/fo/…",
+  "h_source_interval_min__dropbox_link": "Jede Synchronisation lädt den ganzen Ordner; 360 Minuten oder mehr sind sinnvoll.",
+  "err_invalid_dropbox_link": "Einen Dropbox-Freigabe-Link angeben, z. B. https://www.dropbox.com/scl/fo/…",
+  "s_wifi": "WLAN",
+  "s_wifi_text": "Netz wählen, Einrichtungsnetz",
+  "wifi_unavailable": "WLAN lässt sich hier nicht einstellen: NetworkManager oder der Helfer von install.sh fehlt (Raspberry Pi OS ab bookworm, mit install.sh installiert).",
+  "wifi_no_device": "Dieser Pi hat kein WLAN-Gerät.",
+  "wifi_connected": "Verbunden mit",
+  "wifi_not_connected": "Kein WLAN",
+  "wifi_setup_network": "Einrichtungsnetz",
+  "wifi_last_attempt": "Letzter Versuch",
+  "wifi_result_ok": "verbunden",
+  "wifi_result_failed": "fehlgeschlagen (Passwort oder Empfang prüfen)",
+  "wifi_connect": "Mit einem WLAN verbinden",
+  "wifi_network": "Netz",
+  "wifi_open": "offen",
+  "wifi_other": "Anderes Netz (Name unten eingeben)",
+  "wifi_other_name": "Anderes Netz",
+  "wifi_other_help": "Nur für Netze, die nicht in der Liste stehen, z. B. verborgene Netze.",
+  "wifi_password": "Passwort",
+  "wifi_password_help": "Leer lassen für offene Netze.",
+  "wifi_hidden": "Verborgenes Netz",
+  "wifi_connect_help": "Der Pi wechselt sofort das Netz. Ist das Handy mit dem Einrichtungsnetz verbunden, endet diese Verbindung: Das Handy wieder mit dem eigenen WLAN verbinden und den Bilderrahmen unter seiner neuen Adresse öffnen (QR-Code auf dem Bildschirm). Schlägt die Verbindung fehl, startet das Einrichtungsnetz nach etwa einer Minute wieder.",
+  "wifi_connect_button": "Verbinden",
+  "wifi_connect_confirm": "Jetzt das WLAN wechseln? Die Verbindung zu dieser Seite kann abbrechen.",
+  "wifi_connecting": "Verbindung mit {ssid} wird hergestellt. Diese Seite in etwa einer Minute neu laden.",
+  "wifi_scan": "Netze suchen",
+  "wifi_scan_ap_help": "Solange das Einrichtungsnetz läuft, zeigt die Liste die Netze von dessen Start.",
+  "wifi_saved": "Gespeicherte Netze",
+  "wifi_forget": "Entfernen",
+  "wifi_forget_confirm": "Das gespeicherte Netz „{name}“ entfernen?",
+  "wifi_forgotten": "Netz entfernt.",
+  "wifi_fallback": "Einrichtungsnetz starten, wenn kein Netz erreichbar ist",
+  "wifi_fallback_help": "Ist der Pi 90 Sekunden lang mit keinem Netz verbunden, startet er ein eigenes WLAN. Name, Passwort und ein QR-Code zum Verbinden stehen dann auf dem Bildschirm; danach hier ein WLAN wählen. Alle 10 Minuten versucht der Pi wieder die bekannten Netze, wenn niemand mit dem Einrichtungsnetz verbunden ist.",
+  "display_setup_title": "WLAN einrichten",
+  "display_setup_step1": "1. Mit dem WLAN des Bilderrahmens verbinden",
+  "display_setup_network": "Netz: {ssid}",
+  "display_setup_password": "Passwort: {password}",
+  "display_setup_step2": "2. Einstellungen öffnen und ein WLAN wählen",
+  "o_type_image_url": "Bild-Adresse (Webcam, Datei im Netz)",
+  "image_url_title": "So geht's",
+  "image_url_steps": [
+    "Die Adresse eines Bildes eintragen, z. B. das Standbild einer Webcam (endet oft auf .jpg) oder ein Bild auf einer Webseite. Mehrere Adressen: eine pro Zeile.",
+    "„Abruf alle“ bestimmt, wie oft pishow nachsieht. Neu gespeichert wird nur, wenn sich das Bild geändert hat.",
+    "„Behalten“ 0 zeigt immer nur das neueste Bild; eine Zahl sammelt so viele Bilder, z. B. für einen Zeitraffer.",
+    "Damit eine Webcam regelmäßig zwischen den Fotos erscheint: unter Einstellungen › Diashow bei dieser Quelle „Neuestes Bild alle … Bilder“ setzen."
+  ],
+  "image_url_note": "Kameras im eigenen Netz gehen auch (z. B. http://192.168.1.20/snapshot.jpg), bei Bedarf mit Benutzer und Passwort.",
+  "f_source_urls": "Bild-Adressen",
+  "h_source_urls": "Eine Adresse pro Zeile (http:// oder https://), höchstens 20.",
+  "f_source_keep": "Behalten",
+  "h_source_keep": "0: nur das neueste Bild. Sonst so viele Bilder je Adresse.",
+  "f_source_max_age_min": "Zu alt nach (Minuten)",
+  "h_source_max_age_min": "Ändert sich das Bild so lange nicht (Kamera aus), wird es nicht mehr gezeigt. 0: nie.",
+  "f_source_user__image_url": "Benutzer (optional)",
+  "h_source_user__image_url": "Nur für Adressen mit Anmeldung (HTTP Basic), z. B. eine Kamera im Heimnetz.",
+  "h_source_interval_min__image_url": "Ab 1 Minute. Für Webcams 5–15 Minuten.",
+  "err_invalid_image_urls": "Eine bis 20 Adressen mit http:// oder https:// angeben, eine pro Zeile.",
+  "err_interval_too_short": "Mindestens 5 Minuten.",
+  "err_invalid_number": "Eine ganze Zahl von 0 bis 1000 angeben.",
+  "f_slideshow_mix": "Mischung bei Zufall",
+  "h_slideshow_mix": "„Jedes Bild gleich oft“: große Quellen erscheinen öfter. „Nach Gewicht“: jede Quelle bekommt ihren Anteil, egal wie viele Bilder sie hat.",
+  "o_mix_pictures": "Jedes Bild gleich oft",
+  "o_mix_weights": "Nach Gewicht der Quellen",
+  "o_weight_rare": "selten",
+  "o_weight_normal": "normal",
+  "o_weight_often": "oft",
+  "mix_pictures": "{n} Bilder",
+  "mix_disabled": "ausgeschaltet",
+  "mix_weight": "Gewicht",
+  "mix_every": "Neuestes Bild alle … Bilder",
+  "mix_help": "Rechts der ungefähre Anteil an den gezeigten Bildern. Das Gewicht gilt bei Zufall mit „Nach Gewicht“ („oft“ = 3 × „normal“, „selten“ = ⅓). „Neuestes Bild alle N Bilder“ (0: aus) blendet das neueste Bild der Quelle regelmäßig ein, in jeder Reihenfolge – gedacht für Webcams.",
+  "p_age": "z. B. „vor 5 Min.“, „gestern“ (für Webcams)",
+  "age_now": "gerade eben",
+  "age_minutes": "vor {n} Min.",
+  "age_hours": "vor {n} Std.",
+  "age_yesterday": "gestern",
+  "age_days": "vor {n} Tagen",
+  "help": [
+    {
+      "id": "start",
+      "title": "Erste Schritte",
+      "text": [
+        "pishow zeigt Bilder auf dem angeschlossenen Bildschirm. Alles wird hier im Browser eingestellt; der Bilderrahmen selbst braucht keine Tastatur."
+      ],
+      "items": [
+        "Unter Einstellungen › Bildquellen eine Quelle anlegen: einen Ordner auf dem Pi, eine Nextcloud- oder Dropbox-Freigabe, eine Netzwerkfreigabe oder eine Bild-Adresse. Bilder lassen sich dort auch direkt hochladen.",
+        "Unter Einstellungen › Diashow festlegen, wie lange ein Bild bleibt, in welcher Reihenfolge und aus welchen Quellen.",
+        "Unter Einstellungen › Bildinformationen wählen, was unten im Bild steht (Datum, Ort, Kamera …).",
+        "Unter Einstellungen › Anzeige den Zeitplan einstellen, wann der Bildschirm an ist."
+      ],
+      "links": [
+        [
+          "Bildquellen",
+          "/settings/sources"
+        ],
+        [
+          "Diashow",
+          "/settings/slideshow"
+        ]
+      ]
+    },
+    {
+      "id": "companion",
+      "title": "Begleitansicht und Steuerung",
+      "text": [
+        "Die Startseite zeigt das Bild, das gerade auf dem Rahmen läuft, mit Datum, Ort und Kamera, darunter die zuletzt gezeigten Bilder. Mit den Knöpfen geht es zurück, weiter, in die Pause, und der Bildschirm lässt sich aus- und einschalten.",
+        "Wer das ohne Anmeldung darf, steht unter Einstellungen › System › Ohne Anmeldung: nichts, nur ansehen, oder ansehen und steuern. Einstellungen und Herunterfahren brauchen immer das Admin-Passwort.",
+        "Auf dem Handy lässt sich die Seite zum Startbildschirm hinzufügen; sie verhält sich dann wie eine App."
+      ]
+    },
+    {
+      "id": "sources",
+      "title": "Bildquellen",
+      "text": [
+        "pishow liest Quellen nur, es schreibt, löscht oder verschiebt dort nie etwas. Entfernte Quellen werden in festen Abständen auf den Pi kopiert; der Rahmen zeigt die Bilder auch dann weiter, wenn das Netz weg ist."
+      ],
+      "items": [
+        "Lokaler Ordner: ein Ordner auf dem Pi oder einem USB-Laufwerk. Der Benutzer pishow muss ihn lesen dürfen.",
+        "Hochladen: unter Bildquellen mehrere Bilder auf einmal auswählen oder hineinziehen.",
+        "Nextcloud/ownCloud-Freigabe (Link): in Nextcloud den Ordner per Link teilen, Berechtigung „Nur lesen“, den Link einfügen. Empfohlen, weil damit nichts geschrieben werden kann.",
+        "Dropbox-Link: den Ordner mit „Jeder mit dem Link“ teilen und den Link einfügen. Der Ordner wird jedes Mal ganz geladen, deshalb ist der Abstand lang.",
+        "Bild-Adresse: die Adresse eines einzelnen Bildes, z. B. einer Webcam. Neu geladen wird nur, wenn sich das Bild geändert hat.",
+        "WebDAV, SFTP, Windows-Freigabe (SMB): mit Benutzer und Passwort, z. B. für ein NAS.",
+        "Mindestbewertung: pro Quelle nur Bilder mit mindestens so vielen Sternen zeigen (aus den Bilddaten, z. B. von Lightroom oder digiKam)."
+      ],
+      "after": [
+        "Google Fotos, Google Drive, iCloud, OneDrive und Amazon Photos sind nicht eingebaut: Ihre Freigabe-Links lassen sich nur mit Konto, API-Schlüssel oder über inoffizielle Webseiten lesen. Umweg: die App des Dienstes einen Ordner auf einen Computer oder ein NAS synchronisieren lassen und diesen als SMB- oder WebDAV-Quelle einbinden."
+      ],
+      "links": [
+        [
+          "Bildquellen",
+          "/settings/sources"
+        ]
+      ]
+    },
+    {
+      "id": "slideshow",
+      "title": "Diashow, Mischung und Webcams",
+      "items": [
+        "Zufall zeigt jedes Bild einmal, bevor sich eines wiederholt. Daneben gibt es neueste oder älteste zuerst, nach Ordner und „An diesem Tag“ (Bilder vom heutigen Datum früherer Jahre zuerst).",
+        "Mischung bei Zufall: „Jedes Bild gleich oft“ lässt große Quellen öfter erscheinen. „Nach Gewicht der Quellen“ gibt jeder Quelle ihren Anteil, egal wie viele Bilder sie hat: selten, normal oder oft (je Stufe dreimal so oft).",
+        "Neuestes Bild alle N Bilder: das neueste Bild einer Quelle wird regelmäßig eingeblendet, in jeder Reihenfolge. Gedacht für Webcams: z. B. 10 heißt nach je zehn Fotos einmal die Webcam.",
+        "Die Liste zeigt rechts den ungefähren Anteil jeder Quelle; er ändert sich beim Einstellen mit.",
+        "Keine Quelle angehakt heißt: alle eingeschalteten Quellen."
+      ],
+      "links": [
+        [
+          "Diashow",
+          "/settings/slideshow"
+        ]
+      ]
+    },
+    {
+      "id": "overlay",
+      "title": "Bildinfos und QR-Code",
+      "text": [
+        "Die Bildinfos kommen aus den EXIF-, XMP- und IPTC-Daten der Bilder. Die Vorlage bestimmt, was angezeigt wird; Platzhalter in geschweiften Klammern, z. B. {title}, {date}, {place}, {camera}, {years_ago} oder {age} („vor 5 Min.“, für Webcams). Leere Platzhalter verschwinden samt Trennzeichen.",
+        "Position, Größe, Abstand zum Rand und wie lange die Infos stehen bleiben, lässt sich einstellen. Ein QR-Code mit der Adresse der Begleitansicht kann in eine Ecke; er zeigt auf http://, damit Gäste keine Zertifikatswarnung sehen."
+      ],
+      "links": [
+        [
+          "Bildinformationen",
+          "/settings/overlay"
+        ]
+      ]
+    },
+    {
+      "id": "display",
+      "title": "Bildschirm, Zeitplan und Drehung",
+      "items": [
+        "Zeitplan: Der Bildschirm geht zu festen Zeiten aus und an; Fernseher werden per HDMI-CEC geschaltet, Monitore in den Standby. Von Hand aus- oder eingeschaltet gilt bis zum nächsten Schaltzeitpunkt.",
+        "Drehung: für Bildschirme im Hochformat 90° oder 270° wählen.",
+        "Raspberry Pi 5: Der ganze Pi kann schlafen, solange der Bildschirm nach Zeitplan aus ist, und wacht zur Einschaltzeit von selbst auf.",
+        "Wird ein Bildschirm erst später eingesteckt, erkennt pishow ihn und seine Auflösung von selbst."
+      ],
+      "links": [
+        [
+          "Anzeige",
+          "/settings/display"
+        ]
+      ]
+    },
+    {
+      "id": "wifi",
+      "title": "WLAN und Einrichtungsnetz",
+      "text": [
+        "Unter Einstellungen › WLAN steht, mit welchem Netz der Rahmen verbunden ist. Dort lässt sich ein anderes Netz wählen (auch ein verborgenes) oder ein gespeichertes entfernen.",
+        "Findet der Rahmen 90 Sekunden lang kein Netz (neuer Ort, neuer Router), öffnet er ein eigenes WLAN „pishow-…“ und zeigt auf dem Bildschirm zwei QR-Codes: Der erste verbindet das Handy mit diesem WLAN (Name und Passwort stehen auch darunter), der zweite öffnet http://10.42.0.1/. Dort unter Einstellungen › WLAN das eigene Netz wählen. Der Rahmen wechselt sofort; danach das Handy wieder mit dem eigenen WLAN verbinden.",
+        "Klappt die Verbindung nicht, kommt das Einrichtungsnetz nach etwa einer Minute wieder. Ist niemand verbunden, versucht der Rahmen alle 10 Minuten die bekannten Netze. Das Einrichtungsnetz lässt sich auf derselben Seite ausschalten."
+      ],
+      "links": [
+        [
+          "WLAN",
+          "/settings/wifi"
+        ]
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Anmeldung, HTTPS und Zertifikat",
+      "text": [
+        "Einstellungen, Anmeldung und API-Token funktionieren nur über HTTPS; ein Aufruf über http:// wird dorthin weitergeleitet. Der Pi erzeugt sein Zertifikat selbst. Browser kennen es nicht und warnen deshalb einmal pro Gerät.",
+        "Um sicherzugehen, dass es wirklich der eigene Rahmen ist: den Fingerabdruck unter Einstellungen › System mit dem vergleichen, den der Browser beim Zertifikat anzeigt, und dann bestätigen.",
+        "Die Begleitansicht bleibt über http:// erreichbar, je nach Einstellung „Ohne Anmeldung“."
+      ],
+      "links": [
+        [
+          "System",
+          "/settings/system"
+        ]
+      ]
+    },
+    {
+      "id": "api",
+      "title": "API und Hausautomation",
+      "text": [
+        "Über die REST-API lässt sich der Rahmen aus Skripten oder der Hausautomation steuern: weiter, zurück, Pause, Bildschirm an/aus, neu einlesen, Neustart, Herunterfahren. Unter Einstellungen › API stehen die wichtigsten Befehle fertig zum Kopieren.",
+        "Mit dem API-Token (Einstellungen › System) ist alles erlaubt, aber nur über HTTPS; wegen des eigenen Zertifikats braucht curl dafür -k. Was ohne Anmeldung erlaubt ist, geht auch ohne Token über http://."
+      ],
+      "links": [
+        [
+          "API",
+          "/settings/api"
+        ]
+      ]
+    },
+    {
+      "id": "updates",
+      "title": "Updates und Sicherung",
+      "items": [
+        "pishow prüft täglich, ob es eine neue Version gibt, und zeigt sie unten auf der Seite an. Unter Einstellungen › System lässt sie sich mit einem Klick installieren oder automatisch in einem Zeitfenster; startet die neue Version nicht, kehrt pishow zur alten zurück.",
+        "Sicherheitsupdates des Betriebssystems lassen sich unter Einstellungen › System einschalten.",
+        "Sicherung: /etc/pishow (Einstellungen und Passwörter) und /var/lib/pishow/uploads (hochgeladene Bilder). Alles andere lässt sich neu erzeugen."
+      ],
+      "links": [
+        [
+          "System",
+          "/settings/system"
+        ]
+      ]
+    },
+    {
+      "id": "password",
+      "title": "Passwort vergessen",
+      "items": [
+        "SD-Karte in einen Computer stecken, auf der Boot-Partition die Datei pishow-password.txt mit dem neuen Passwort anlegen und den Pi neu starten. pishow übernimmt das Passwort und löscht die Datei.",
+        "Oder am Pi per SSH: sudo pishow passwd."
+      ]
+    },
+    {
+      "id": "trouble",
+      "title": "Wenn etwas nicht geht",
+      "items": [
+        "Bildschirm bleibt schwarz: am Pi „pishow doctor“ ausführen; es muss einen verbundenen Ausgang zeigen. Fernseher auf den richtigen HDMI-Eingang stellen.",
+        "Keine Bilder aus einer Quelle: Einstellungen › Bildquellen › die Quelle öffnen; dort stehen der letzte Abgleich, der Fehler und das Protokoll. „Verbindung testen“ prüft die Zugangsdaten.",
+        "Lokaler Ordner leer: Der Benutzer pishow darf den Ordner nicht lesen; die Seite der Quelle sagt das.",
+        "Webcam fehlt in der Diashow: Ist „Zu alt nach“ gesetzt und hat sich das Bild so lange nicht geändert, wird es nicht mehr gezeigt.",
+        "Fernseher schaltet nicht: HDMI-CEC im Menü des Fernsehers einschalten (heißt oft Anynet+, Bravia Sync, SimpLink)."
+      ]
+    }
+  ],
+  "nav_help": "Hilfe",
+  "help_title": "Hilfe",
+  "help_contents": "Inhalt",
+  "help_open": "Öffnen:",
+  "help_more": "Mehr Details, auch zur Installation:"
 }

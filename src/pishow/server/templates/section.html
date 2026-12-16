@@ -6,7 +6,7 @@
 {% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
 {{ m.error_summary(errors) }}
 <form method="post" class="card form">
-  {% for f in fields %}{% if f.name == 'position' and section == 'overlay' %}{% include '_overlay_diagram.html' %}{% endif %}{{ m.field(f, section, sources=sources) }}{% endfor %}
+  {% for f in fields %}{% if f.name == 'position' and section == 'overlay' %}{% include '_overlay_diagram.html' %}{% endif %}{% if f.name == 'sources' and section == 'slideshow' %}{% include '_source_mix.html' %}{% else %}{{ m.field(f, section, sources=sources) }}{% endif %}{% endfor %}
   {% if placeholders %}
   <details class="help">
     <summary>{{ t('placeholders') }}</summary>

@@ -19,3 +19,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0011](0011-suspend-the-pi-by-the-display-schedule.md) | Suspend the Pi while the display schedule has it off (Raspberry Pi 5 family) | accepted |
 | [0012](0012-accent-british-racing-green.md) | Accent color British racing green, layout as in the other reschcloud apps | accepted |
 | [0013](0013-nextcloud-share-link-source.md) | Nextcloud folders through a read-only share link | accepted |
+| [0014](0014-https-with-a-self-signed-certificate.md) | Settings only over HTTPS with a self-signed certificate | accepted |
+| [0015](0015-public-links-of-cloud-services.md) | Cloud services only through public links that need no account | accepted |
+| [0016](0016-wlan-setup-network.md) | WLAN set in the web interface, with a setup network as fallback | accepted |
+| [0017](0017-picture-addresses-and-source-mix.md) | Picture addresses as a source, and how the slideshow mixes sources | accepted |

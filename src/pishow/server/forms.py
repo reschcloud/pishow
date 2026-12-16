@@ -16,11 +16,15 @@ from starlette.datastructures import FormData
 
 from pishow import config as config_mod
 
-TEXTAREAS = {"template"}
+TEXTAREAS = {"template", "urls"}
 SOURCE_FIELDS = {
     "local": ["name", "path", "min_rating", "enabled"],
     "nextcloud_share": ["name", "url", "password", "path", "mode", "interval_min",
                         "max_file_mb", "min_rating", "enabled"],
+    "dropbox_link": ["name", "url", "mode", "interval_min", "max_file_mb", "min_rating",
+                     "enabled"],
+    "image_url": ["name", "urls", "user", "password", "interval_min", "keep", "max_age_min",
+                  "max_file_mb", "enabled"],
     "webdav": ["name", "url", "vendor", "user", "password", "path", "mode", "interval_min",
                "max_file_mb", "min_rating", "enabled"],
     "sftp": ["name", "host", "port", "user", "password", "key_file", "path", "mode",

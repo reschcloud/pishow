@@ -182,6 +182,42 @@
     });
   }
 
+  // Settings › Slideshow: share of each source while weights and selection change
+  document.querySelectorAll("[data-mix]").forEach(function (list) {
+    var form = list.closest("form");
+    var rows = Array.prototype.slice.call(list.querySelectorAll("li"));
+    var update = function () {
+      var order = form.querySelector("[name=order]"), mix = form.querySelector("[name=mix]");
+      var weighted = order && mix && order.value === "shuffle" && mix.value === "weights";
+      var anyChecked = rows.some(function (r) { return r.querySelector("[name=sources]").checked; });
+      var active = rows.filter(function (r) {
+        var n = +r.getAttribute("data-count");
+        if (n <= 0) return false;
+        return anyChecked ? r.querySelector("[name=sources]").checked : r.hasAttribute("data-enabled");
+      });
+      var every = active.filter(function (r) { return +r.querySelector("[data-every]").value > 0; });
+      var pool = active.filter(function (r) { return every.indexOf(r) < 0; });
+      if (!pool.length) { pool = active; every = []; }
+      var base = function (r) {
+        if (!weighted) return +r.getAttribute("data-count");
+        var sel = r.querySelector("[data-weight]");
+        return +sel.options[sel.selectedIndex].getAttribute("data-value");
+      };
+      var total = pool.reduce(function (s, r) { return s + base(r); }, 0) || 1;
+      var extra = every.reduce(function (s, r) { return s + 1 / +r.querySelector("[data-every]").value; }, 0);
+      rows.forEach(function (r) {
+        var share = null;
+        if (pool.indexOf(r) >= 0) share = base(r) / total / (1 + extra);
+        else if (every.indexOf(r) >= 0) share = (1 / +r.querySelector("[data-every]").value) / (1 + extra);
+        r.querySelector("[data-share]").textContent = share === null ? "–" :
+          (share < 0.01 && share > 0 ? "< 1 %" : Math.round(share * 100) + " %");
+      });
+    };
+    form.addEventListener("input", update);
+    form.addEventListener("change", update);
+    update();
+  });
+
   // Esc closes the topmost open details element
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;

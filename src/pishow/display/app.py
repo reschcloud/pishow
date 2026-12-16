@@ -25,7 +25,7 @@ from typing import Any
 from PIL import Image
 
 from pishow import config as config_mod
-from pishow import db, examples, i18n, imaging, ipc, overlay, schedule, system
+from pishow import db, examples, i18n, imaging, ipc, overlay, schedule, system, wifi
 from pishow.paths import Paths
 from pishow.playlist import Playlist, load_candidates
 
@@ -38,6 +38,7 @@ PREPARE_TIMEOUT_S = 60
 HOTPLUG_EVERY_S = 5
 SCHEDULE_EVERY_S = 15
 INDEX_EVERY_S = 30
+SETUP_EVERY_S = 5  # how often the display looks whether the WLAN setup network runs
 OPEN_RETRY_S = 10
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
@@ -63,7 +64,7 @@ class DisplayApp:
         self.screen = screen_mod.Screen()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare")
         self.prefetched: dict[int, Future[Prepared]] = {}
-        self.playlist = Playlist(self._candidates, self.cfg.slideshow.order)
+        self.playlist = Playlist(self._candidates, self.cfg.slideshow.order, **self._mix())
         self.running = True
         self.paused = False
         self.manual_on: bool | None = None  # set by the API; reset at the next schedule switch
@@ -91,6 +92,7 @@ class DisplayApp:
         self.suspend_offset = _suspend_offset()
         self._web_url_cache = ""
         self._web_url_at = -1e9
+        self.setup_ap: dict[str, Any] = {}  # the WLAN setup network while it runs
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -102,6 +104,12 @@ class DisplayApp:
         chosen = self.cfg.slideshow.sources
         return {s.id: s.min_rating for s in self.cfg.sources
                 if s.enabled and (not chosen or s.id in chosen)}
+
+    def _mix(self) -> dict[str, Any]:
+        """How the playlist mixes the sources (ADR 0017)."""
+        return {"mix": self.cfg.slideshow.mix,
+                "weights": {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in self.cfg.sources},
+                "every": {s.id: s.every_n for s in self.cfg.sources if s.every_n > 0}}
 
     def _candidates(self) -> list[Any]:
         return load_candidates(self.conn, self._sources())
@@ -186,6 +194,7 @@ class DisplayApp:
         old = self.cfg
         self.cfg = config_mod.load(self.paths.config_file)
         self.playlist.set_order(self.cfg.slideshow.order)
+        self.playlist.set_mix(**self._mix())
         self.playlist.refresh()
         self._drop_prefetch()
         if old.display.rotation != self.cfg.display.rotation:
@@ -418,6 +427,33 @@ class DisplayApp:
         urls.append(f"http://{socket.gethostname()}.local{suffix}/")
         return urls
 
+    def _check_setup(self) -> None:
+        """Show the WLAN setup screen while the setup network runs (ADR 0016)."""
+        ap = wifi.ap_state()
+        ap = ap if ap.get("active") and ap.get("ssid") else {}
+        if ap != self.setup_ap:
+            self.setup_ap = ap
+            self.needs_redraw = True
+            if not ap:
+                self._web_url_at = -1e9  # the address changes with the network
+
+    def _draw_setup(self) -> None:
+        from .render import oriented, setup_image, to_surface
+
+        lang, ap = self.lang, self.setup_ap
+        port = os.environ.get("PISHOW_PORT", "80")
+        url = f"http://{ap.get('address', '10.42.0.1')}{'' if port == '80' else ':' + port}/"
+        steps = [
+            (wifi.qr_text(ap["ssid"], ap.get("password", "")),
+             [i18n.t(lang, "display_setup_step1"),
+              i18n.t(lang, "display_setup_network", ssid=ap["ssid"]),
+              i18n.t(lang, "display_setup_password", password=ap.get("password", ""))]),
+            (url, [i18n.t(lang, "display_setup_step2"), url]),
+        ]
+        canvas = setup_image(self._logical_size(), i18n.t(lang, "display_setup_title"), steps)
+        self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
+        self.needs_redraw = False
+
     def _draw_info(self, empty: bool) -> None:
         from .render import info_image, oriented, to_surface
 
@@ -572,6 +608,12 @@ class DisplayApp:
             time.sleep(0.5)
             return
         self._events()
+        if self._every("setup", SETUP_EVERY_S):
+            self._check_setup()
+        if self.setup_ap:
+            if self.needs_redraw:
+                self._draw_setup()
+            return
         now = time.monotonic()
         if len(self.playlist) == 0 and self.current is None:
             if self.needs_redraw or now - self.info_drawn_at > 30:

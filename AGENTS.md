@@ -27,7 +27,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev,display]'
 # verify: run all of these before finishing a change
 .venv/bin/pytest -q
 .venv/bin/ruff check src tests tools
-shellcheck -s sh -S warning install.sh scripts/*.sh
+shellcheck -s sh -S warning install.sh scripts/*.sh src/pishow/sbin/pishow-wifi
 reuse lint
 
 # run locally (two terminals; PISHOW_SOCKET keeps the socket path under 107 bytes)
@@ -63,7 +63,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   It also does the on/off schedule, suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
-- **pishow-server** (`src/pishow/server/`): Starlette app. `core.py` holds config,
+- **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
+  process: HTTP (`PISHOW_PORT`) and HTTPS (`PISHOW_HTTPS_PORT`, self-signed certificate
+  from `tls.py` via the `openssl` command, ADR 0014). `core.py` holds config,
   database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),
   `web.py` the HTML pages (companion view `/`, settings `/settings/*`), `forms.py`
   generates settings forms from the config dataclasses.
@@ -81,18 +83,23 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - **Sources** (`sources/`): local folders are indexed in place; remote ones are copied
   by rclone into `library/<source id>/` and indexed there (ADR 0007). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
-  as user (ADR 0013). `min_rating` per source filters the slideshow (`load_candidates`). `sync.py` runs one
+  as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links, picture addresses
+  `image_url`) are fetched by `sources/download.py` instead of rclone, inside the same
+  sync job (ADR 0015, 0017). `min_rating` per source filters the slideshow (`load_candidates`). `sync.py` runs one
   job at a time in a thread, then re-indexes; the display notices index changes itself
   (polls a count/max signature every 30 s).
 - **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
-  shows every image once per round.
+  shows every image once per round. `mix = "weights"` picks the source by weight first,
+  `every_n` brings a source's newest picture after N others; `peek_next` reserves the
+  pick that `next` returns (ADR 0017).
 - **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
   rule for poweroff/reboot, for `/usr/local/sbin/pishow-auto-updates on|off`
   (unattended-upgrades, ADR 0009) and for starting `pishow-update.service` (self-update:
   `/usr/local/sbin/pishow-self-update` runs the latest `install.sh --unattended`, which
   rolls back if the new version does not answer; `selfupdate.py` starts it by hand or in
-  the time window, ADR 0010), udev rule for fb blanking, and the boot-time password
+  the time window, ADR 0010), for `pishow-wifi scan|connect|forget|fallback on|off`
+  (`wifi.py`, plus `pishow-wifi.timer` running `pishow-wifi auto`, ADR 0016), udev rule for fb blanking, and the boot-time password
   reset from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
 
 ## Invariants and pitfalls
@@ -123,14 +130,23 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
   poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block
-  pishow-update.service`, `pishow-sleep SECONDS`); a helper that takes an argument
+  pishow-update.service`, `pishow-sleep SECONDS`, `pishow-wifi …`); a helper that takes an argument
   validates it itself (only digits, a fixed range). Never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
+- Admin rights only over HTTPS when the server has it: session cookie `https_only`,
+  token over HTTP answers 403, `SECURE_PAGES` redirect to HTTPS (`Guard`). The companion
+  view and its API level stay on HTTP; the on-screen QR code points to HTTP.
+- WLAN (ADR 0016): every change goes through the root helper `src/pishow/sbin/pishow-wifi`
+  (copied to `/usr/local/sbin`, fixed sudoers lines, secrets on stdin). It writes only in
+  the root-owned `/var/lib/pishow-wifi`; pishow reads `/var/lib/pishow-wifi/public` and
+  never writes there. The display shows the setup screen while `public/ap` is active.
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Companion access without sign-in follows
   `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
+- The help page (`/help`) is the `help` list in both locales: the same topic ids and links
+  in the same order (checked by `tests/test_misc.py`). A new setting gets a line there.
 - Every UI text exists in `locales/de.json` and `locales/en.json`
   (`tests/test_misc.py` checks the keys). Field labels follow `f_<section>_<field>`,
   help `h_<section>_<field>`, options `o_<field>_<value>`.

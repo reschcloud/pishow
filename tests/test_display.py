@@ -142,3 +142,34 @@ def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     prepared = app._prepare(app.current.image_id, (320, 180))
     assert prepared.picture.getpixel((7, 6)) == (255, 255, 255)  # white box of the code
     assert app.handle({"cmd": "status"})["next_image_id"] not in (None, app.current.image_id)
+
+
+def test_wlan_setup_screen_replaces_the_slideshow(app, monkeypatch):
+    from pishow import wifi
+    from pishow.display import render
+
+    ap = {"active": True, "ssid": "pishow-ab12", "password": "abcdefgh1234",
+          "address": "10.42.0.1"}
+    monkeypatch.setattr(wifi, "ap_state", lambda: ap)
+    drawn = []
+    real = render.setup_image
+    monkeypatch.setattr(render, "setup_image",
+                        lambda size, title, steps: drawn.append(steps) or real(size, title, steps))
+    run(app)
+    assert drawn and drawn[-1][0][0] == "WIFI:T:WPA;S:pishow-ab12;P:abcdefgh1234;;"
+    assert drawn[-1][1][0].startswith("http://10.42.0.1")
+    shown = app.current
+    ap = {"active": False}
+    monkeypatch.setattr(wifi, "ap_state", lambda: ap)
+    app._timers.pop("setup", None)
+    app.step()
+    assert shown is None  # no slideshow behind the setup screen
+    assert app.setup_ap == {} and app.current is not None
+
+
+def test_setup_image_portrait_and_landscape():
+    from pishow.display.render import setup_image
+
+    steps = [("WIFI:T:WPA;S:x;P:y;;", ["1", "2"]), ("http://10.42.0.1/", ["3"])]
+    for size in ((640, 360), (360, 640)):
+        assert setup_image(size, "WLAN", steps).size == size

@@ -13,11 +13,12 @@
   {% if src.type == 'webdav' %}
   <p class="help webdav-help">{{ t('h_webdav_nextcloud') }}</p>
   <p class="banner info">{{ icon('info') }} <span>{{ t('webdav_share_hint') }} <a href="/settings/sources/new?type=nextcloud_share">{{ t('o_type_nextcloud_share') }}</a></span></p>
-  {% elif src.type == 'nextcloud_share' %}
+  {% elif src.type in ('nextcloud_share', 'dropbox_link', 'image_url') %}
+  {% set k = {'nextcloud_share': 'share_link'}.get(src.type, src.type) %}
   <details class="howto"{% if is_new %} open{% endif %}>
-    <summary>{{ t('share_link_title') }}</summary>
-    <ol>{% for step in t('share_link_steps') %}<li>{{ step }}</li>{% endfor %}</ol>
-    <p class="help">{{ t('share_link_note') }}</p>
+    <summary>{{ t(k ~ '_title') }}</summary>
+    <ol>{% for step in t(k ~ '_steps') %}<li>{{ step }}</li>{% endfor %}</ol>
+    <p class="help">{{ t(k ~ '_note') }}</p>
   </details>
   {% endif %}
   {% for f in fields %}{{ m.field(f, 'source', has_password=has_password, variant=src.type) }}{% endfor %}

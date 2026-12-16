@@ -81,6 +81,9 @@ def test_login_wrong_password(client):
 
 def test_settings_pages_render_and_save(client, paths):
     login(client)
+    page = client.get("/settings/api").text
+    assert "curl -X POST http://testserver/api/v1/slideshow/next" in page
+    assert "Bearer $TOKEN&#34; http://testserver/api/v1/system/poweroff" in page
     for url in ("/settings", "/settings/slideshow", "/settings/overlay", "/settings/display",
                 "/settings/sources", "/settings/sources/local", "/settings/system",
                 "/settings/sources/new?type=webdav", "/settings/sources/new?type=smb"):
@@ -289,3 +292,106 @@ def test_moving_a_source_drops_its_copy(client, paths, monkeypatch):
     client.post("/settings/sources/cloud", headers=ORIGIN, data={**wien, "max_file_mb": "50"})
     assert resets == ["cloud"] and cancels == [1]  # a running sync restarts with the new settings
     sync.current = None
+
+
+def test_admin_only_over_https(paths, tmp_path, monkeypatch):
+    monkeypatch.setenv("PISHOW_UPDATE_CHECK", "false")
+    config.save(config.Config(), paths.config_file)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.update(admin_password=hash_password("secret123"))
+    token = store.load().api_token
+    app = create_app(paths, https_port=8443)
+    with TestClient(app, base_url="https://pi.test:8443") as tls_client, \
+            TestClient(app, base_url="http://pi.test") as plain:
+        # settings and sign-in move to HTTPS; the companion view stays on HTTP
+        r = plain.get("/settings/display", follow_redirects=False)
+        assert r.status_code == 307
+        assert r.headers["location"] == "https://pi.test:8443/settings/display"
+        assert plain.get("/").status_code == 200
+        assert 'href="https://pi.test:8443/login?next=/"' in plain.get("/").text
+        assert plain.post("/login", data={"password": "secret123"},
+                          headers={"origin": "http://pi.test"}).status_code == 403
+        # the token is refused over HTTP, accepted over HTTPS
+        auth = {"Authorization": f"Bearer {token}"}
+        assert plain.get("/api/v1/config", headers=auth).status_code == 403
+        assert tls_client.get("/api/v1/config", headers=auth).status_code == 200
+        # a signed-in session counts only over HTTPS (the cookie is Secure)
+        r = tls_client.post("/login", data={"password": "secret123"},
+                            headers={"origin": "https://pi.test:8443"}, follow_redirects=False)
+        assert r.status_code == 303 and "secure" in r.headers["set-cookie"].lower()
+        assert tls_client.get("/settings/display").status_code == 200
+        plain.cookies.update(tls_client.cookies)
+        assert plain.get("/api/v1/config").status_code == 401
+
+
+def test_wifi_page(client, monkeypatch):
+    from pishow import wifi
+
+    st = wifi.State(available=True, device=True, connected_ssid="Heim",
+                    networks=[wifi.Network("Heim", 80, True), wifi.Network("Cafe", 30, False)],
+                    saved=["Heim"], result=("ok", "2026-12-16T10:00:00Z", "Heim"))
+    calls = []
+    monkeypatch.setattr(wifi, "state", lambda: st)
+    monkeypatch.setattr(wifi, "connect", lambda *a: calls.append(a) or (True, ""))
+    monkeypatch.setattr(wifi, "set_fallback", lambda on: calls.append(on) or (False, "no sudo"))
+    assert client.get("/settings/wifi", follow_redirects=False).status_code == 303
+    login(client)
+    r = client.get("/settings/wifi")
+    assert r.status_code == 200 and "Cafe" in r.text and 'value="Heim"' in r.text
+    r = client.post("/settings/wifi", headers=ORIGIN,
+                    data={"form": "connect", "ssid": "Heim", "ssid_other": " Versteckt ",
+                          "password": "secret123", "hidden": "on"})
+    assert r.status_code == 200 and calls == [("Versteckt", "secret123", True)]
+    r = client.post("/settings/wifi", headers=ORIGIN, data={"form": "fallback"})
+    assert r.status_code == 422 and "no sudo" in r.text and calls[-1] is False
+    assert 'href="/settings/wifi"' in client.get("/settings").text
+
+
+def test_slideshow_weights_and_picture_addresses(client, paths):
+    login(client)
+    r = client.get("/settings/slideshow")
+    assert r.status_code == 200 and 'name="weight_local"' in r.text and "100 %" in r.text
+    r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, follow_redirects=False,
+                    data={"name": "Webcam", "urls": "https://cam.example/a.jpg\nhttps://cam.example/b.jpg",
+                          "interval_min": "2", "keep": "0", "max_age_min": "60",
+                          "max_file_mb": "10", "enabled": "on"})
+    assert r.status_code == 303
+    cam = config.load(paths.config_file).source("webcam")
+    assert cam.type == "image_url" and len(cam.url_list()) == 2 and cam.interval_min == 2
+    r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN,
+                    data={"name": "Kaputt", "urls": "ftp://x/a.jpg", "interval_min": "2"})
+    assert r.status_code == 422
+    form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
+            "fit": "blur", "mix": "weights", "sources": ["local", "webcam"],
+            "weight_local": "often", "every_n_local": "0", "weight_webcam": "normal",
+            "every_n_webcam": "10"}
+    r = client.post("/settings/slideshow", headers=ORIGIN, data=form)
+    assert r.status_code == 200
+    cfg = config.load(paths.config_file)
+    assert cfg.slideshow.mix == "weights" and cfg.source("local").weight == "often"
+    assert cfg.source("webcam").every_n == 10
+    r = client.post("/settings/slideshow", headers=ORIGIN, data={**form, "every_n_local": "x"})
+    assert r.status_code == 422 and config.load(paths.config_file).source("local").every_n == 0
+
+
+def test_age_placeholder():
+    from datetime import datetime
+
+    from pishow import i18n
+
+    now = datetime(2026, 12, 16, 12, 0)
+    assert i18n.age("de", datetime(2026, 12, 16, 11, 55), now) == "vor 5 Min."
+    assert i18n.age("en", datetime(2026, 12, 16, 9, 0), now) == "3 h ago"
+    assert i18n.age("de", datetime(2026, 12, 15, 9, 0), now) == "gestern"
+    assert i18n.age("en", datetime(2026, 12, 1, 9, 0), now) == "15 days ago"
+
+
+def test_help_page(client):
+    r = client.get("/help")
+    assert r.status_code == 200 and 'id="wifi"' in r.text and 'href="/help"' in r.text
+    assert 'href="/settings/wifi"' not in r.text  # links to settings only for the admin
+    login(client)
+    assert 'href="/settings/wifi"' in client.get("/help").text
+    r = client.get("/help", headers={"accept-language": "en"})
+    assert "Help" in r.text

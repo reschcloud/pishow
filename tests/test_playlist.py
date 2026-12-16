@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: EUPL-1.2
 import random
 from datetime import date
+from itertools import pairwise
 
-from pishow.playlist import Candidate, Playlist
+from pishow.playlist import Candidate, Playlist, shares
 
 
 def cands(n, dated=True):
@@ -62,3 +63,44 @@ def test_empty():
     pl = Playlist(lambda: [], "shuffle")
     assert pl.next() is None
     assert pl.previous() is None
+
+
+def mixed(counts):
+    out, n = [], 0
+    for source_id, count in counts.items():
+        for _ in range(count):
+            n += 1
+            out.append(Candidate(n, None, f"{source_id}/{n}", source_id))
+    return out
+
+
+def test_weights_give_small_sources_their_share():
+    items = mixed({"big": 200, "small": 5})
+    pl = Playlist(lambda: items, "shuffle", rng=random.Random(3), mix="weights",
+                  weights={"big": 3.0, "small": 9.0})
+    seen = [items[pl.next() - 1].source_id for _ in range(400)]
+    assert 0.65 < seen.count("small") / len(seen) < 0.85  # 9 / 12
+    assert all(a != b for a, b in pairwise(pl.history))  # never twice in a row
+    by_pictures = Playlist(lambda: items, "shuffle", rng=random.Random(3))
+    seen = [items[by_pictures.next() - 1].source_id for _ in range(205)]
+    assert seen.count("small") == 5  # one round: every picture once
+
+
+def test_every_n_shows_the_newest_picture_and_peek_agrees():
+    items = mixed({"a": 10, "cam": 3})
+    for order in ("shuffle", "oldest", "folder"):
+        pl = Playlist(lambda: items, order, rng=random.Random(4), every={"cam": 4})
+        picks = []
+        for _ in range(15):
+            peeked = pl.peek_next()
+            picks.append(pl.next())
+            assert picks[-1] == peeked
+        assert [i for i, p in enumerate(picks) if p > 10] == [4, 9, 14]
+        assert {p for p in picks if p > 10} == {13}
+
+
+def test_shares():
+    assert shares({"a": 90, "b": 10}, {}, {}, weighted=False) == {"a": 0.9, "b": 0.1}
+    s = shares({"a": 90, "b": 10, "cam": 1}, {"a": 3.0, "b": 9.0}, {"cam": 3}, weighted=True)
+    assert round(s["cam"], 3) == 0.25 and round(s["b"], 3) == 0.562
+    assert shares({"cam": 1}, {}, {"cam": 3}, weighted=False) == {"cam": 1.0}

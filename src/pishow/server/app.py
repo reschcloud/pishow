@@ -15,15 +15,15 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from pishow import system, updatecheck
 from pishow.paths import Paths
-from pishow.server import api, web
-from pishow.server.common import render, same_origin
+from pishow.server import api, tls, web
+from pishow.server.common import https_url, is_secure, render, same_origin
 from pishow.server.core import Core
 from pishow.version import VERSION
 
@@ -36,8 +36,13 @@ CSP = (
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
+# pages that need admin rights: over plain HTTP they move to HTTPS (ADR 0014)
+SECURE_PAGES = ("/settings", "/login", "/logout", "/setup")
+
+
 class Guard:
-    """Security headers on every answer; refuses cross-site writes."""
+    """Security headers on every answer; refuses cross-site writes; sends the pages for
+    signing in and settings to HTTPS when the frame has it."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -49,6 +54,13 @@ class Guard:
         request = Request(scope)
         if request.method in UNSAFE and not same_origin(request):
             await PlainTextResponse("cross-site request refused", 403)(scope, receive, send)
+            return
+        if not is_secure(request) and request.url.path.startswith(SECURE_PAGES):
+            if request.method in ("GET", "HEAD"):
+                await RedirectResponse(https_url(request, request.url.path, request.url.query),
+                                       307)(scope, receive, send)
+            else:
+                await PlainTextResponse("use HTTPS", 403)(scope, receive, send)
             return
 
         async def send_with_headers(message: dict) -> None:
@@ -73,7 +85,9 @@ async def http_error(request: Request, exc: Exception) -> Response:
     return render(request, "error.html", status_code=exc.status_code, code=exc.status_code)
 
 
-def create_app(paths: Paths) -> Starlette:
+def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
+    """``https_port``: the frame also listens with TLS there; admin rights then only count
+    over HTTPS (ADR 0014). None: plain HTTP only (development, tests, no openssl)."""
     core = Core(paths)
 
     @contextlib.asynccontextmanager
@@ -99,25 +113,57 @@ def create_app(paths: Paths) -> Starlette:
             Middleware(Guard),
             Middleware(SessionMiddleware, secret_key=core.credentials.load().session_key,
                        session_cookie="pishow_session", max_age=30 * 86400,
-                       same_site="strict", https_only=False),
+                       same_site="strict", https_only=https_port is not None),
         ],
         exception_handlers={HTTPException: http_error},
         lifespan=lifespan,
     )
     app.state.core = core
+    app.state.https_port = https_port
     return app
 
 
 def main(paths: Paths) -> None:
+    import asyncio
+    import signal
+
     import uvicorn
 
-    app = create_app(paths)
-    uvicorn.run(
-        app,
-        host=os.environ.get("PISHOW_BIND", "0.0.0.0"),
-        port=int(os.environ.get("PISHOW_PORT", "80")),
-        log_level="info",
-        access_log=False,
-        proxy_headers=False,
-        timeout_graceful_shutdown=3,
-    )
+    class Server(uvicorn.Server):
+        # both servers stop together on SIGTERM/SIGINT (see below), not each on its own
+        @contextlib.contextmanager
+        def capture_signals(self):  # type: ignore[no-untyped-def]
+            yield
+
+    host = os.environ.get("PISHOW_BIND", "0.0.0.0")
+    http_port = int(os.environ.get("PISHOW_PORT", "80"))
+    https_port = int(os.environ.get("PISHOW_HTTPS_PORT", "443"))
+    certs = tls.ensure(paths) if https_port else None
+    app = create_app(paths, https_port if certs else None)
+    common = {"log_level": "info", "access_log": False, "proxy_headers": False,
+              "timeout_graceful_shutdown": 3}
+    servers = [Server(uvicorn.Config(app, host=host, port=http_port, **common))]
+    if certs:
+        servers.append(Server(uvicorn.Config(
+            app, host=host, port=https_port, lifespan="off", ssl_certfile=str(certs[0]),
+            ssl_keyfile=str(certs[1]), **common)))
+    else:
+        log.warning("HTTPS is off: settings and sign-in work over plain HTTP")
+
+    async def serve() -> None:
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, lambda: [setattr(s, "should_exit", True) for s in servers])
+        # the HTTPS listener starts after the app is up (lifespan runs in the first one)
+        first = asyncio.create_task(servers[0].serve())
+        while not servers[0].started and not first.done():
+            await asyncio.sleep(0.05)
+        rest = [asyncio.create_task(s.serve()) for s in servers[1:]]
+        done, _ = await asyncio.wait([first, *rest], return_when=asyncio.FIRST_COMPLETED)
+        for s in servers:
+            s.should_exit = True
+        await asyncio.gather(first, *rest, return_exceptions=True)
+        for task in done:
+            task.result()  # a server that could not start (port in use) fails the service
+
+    asyncio.run(serve())

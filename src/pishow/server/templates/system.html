@@ -15,6 +15,7 @@
     {% if info.cpu_temp_c is not none %}<dt>{{ t('cpu_temp') }}</dt><dd>{{ m.badge('warn' if info.cpu_temp_c >= 75 else 'ok', info.cpu_temp_c ~ ' °C') }}</dd>{% endif %}
     {% if info.disk %}<dt>{{ t('disk') }}</dt><dd>{{ t('disk_free', free=(info.disk.free / 1024**3) | round(1), total=(info.disk.total / 1024**3) | round(1)) }}</dd>{% endif %}
     {% if info.memory %}<dt>{{ t('memory') }}</dt><dd>{{ t('disk_free', free=(info.memory.MemAvailable / 1024**3) | round(2), total=(info.memory.MemTotal / 1024**3) | round(2)) }}</dd>{% endif %}
+    {% if tls_fingerprint %}<dt>{{ t('tls_fingerprint') }}</dt><dd><code>{{ tls_fingerprint }}</code><p class="help">{{ t('tls_fingerprint_help') }}</p></dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
 </section>

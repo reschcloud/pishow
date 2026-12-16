@@ -1,0 +1,29 @@
+{# Settings › Slideshow: which sources, their weight and the share of the pictures (ADR 0017) #}
+<div class="field">
+  <span class="label">{{ t('f_slideshow_sources') }}</span>
+  <p class="help">{{ t('h_slideshow_sources') }}</p>
+  {% if mix_rows %}
+  <ul class="mix" data-mix>
+    {% for r in mix_rows %}
+    <li data-count="{{ r.count }}"{% if r.src.enabled %} data-enabled{% endif %}>
+      <label class="check"><input type="checkbox" name="sources" value="{{ r.src.id }}" {% if r.chosen %}checked{% endif %}> <strong>{{ r.src.name }}</strong></label>
+      <span class="muted">{{ t('mix_pictures', n=r.count) }}{% if not r.src.enabled %} · {{ t('mix_disabled') }}{% endif %}</span>
+      <output class="share" data-share>{{ r.share }}</output>
+      <span class="mix-controls">
+        <label>{{ t('mix_weight') }}
+          <select name="weight_{{ r.src.id }}" data-weight>
+            {% for w in weights %}<option value="{{ w }}" data-value="{{ weight_values[w] }}" {% if w == r.src.weight %}selected{% endif %}>{{ t('o_weight_' ~ w) }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>{{ t('mix_every') }}
+          <input type="number" name="every_n_{{ r.src.id }}" value="{{ r.src.every_n }}" min="0" max="1000" step="1" inputmode="numeric" data-every>
+        </label>
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="help">{{ t('mix_help') }}</p>
+  {% else %}
+  <span class="muted">{{ t('no_sources') }}</span>
+  {% endif %}
+</div>

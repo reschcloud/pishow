@@ -40,15 +40,33 @@ def bearer(request: Request) -> str | None:
     return None
 
 
+def is_secure(request: Request) -> bool:
+    """HTTPS, or a frame without HTTPS (then plain HTTP has to do)."""
+    return request.url.scheme == "https" or getattr(request.app.state, "https_port", None) is None
+
+
+def https_url(request: Request, path: str, query: str = "") -> str:
+    """The same host over HTTPS (the HTTPS port of this frame)."""
+    port = getattr(request.app.state, "https_port", None) or 443
+    host = request.url.hostname or "localhost"
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = host if port == 443 else f"{host}:{port}"
+    return f"https://{netloc}{path}" + (f"?{query}" if query else "")
+
+
 def access(request: Request) -> str:
-    """admin (signed in or API token), else what the companion setting allows."""
+    """admin (signed in or API token, only over HTTPS when the frame has it), else what the
+    companion setting allows."""
     token = bearer(request)
     if token is not None:
+        if not is_secure(request):
+            raise HTTPException(403, "use HTTPS with the API token")
         expected = core(request).credentials.load().api_token
         if expected and hmac.compare_digest(token, expected):
             return "admin"
         raise HTTPException(401, "invalid token")
-    if request.session.get("admin"):
+    if request.session.get("admin") and is_secure(request):
         return "admin"
     return core(request).config().companion.public
 
@@ -98,6 +116,9 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "update": update,
         "path": request.url.path,
         "password_set": bool(core(request).credentials.load().admin_password),
+        "secure": is_secure(request),
+        "login_url": (f"/login?next={request.url.path}" if is_secure(request)
+                      else https_url(request, "/login", f"next={request.url.path}")),
         **context,
     }
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)

@@ -1,0 +1,235 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# pishow-wifi: WLAN of the frame through NetworkManager (ADR 0016). Runs as root.
+#
+#   scan                 look for networks again (web interface, through sudo)
+#   connect              join a network; stdin: SSID, password (empty: open), hidden (0/1)
+#   forget               delete a saved network; stdin: its connection name
+#   fallback on|off      start the setup network when no network is reachable, or not
+#   auto                 pishow-wifi.timer: start/stop the setup network as needed
+#
+# install.sh copies this file to /usr/local/sbin; the sudoers rule allows only the fixed
+# command lines above. Every input is checked here, secrets come on stdin, and the only
+# files written are in /var/lib/pishow-wifi (root's); the pishow services read
+# /var/lib/pishow-wifi/public, they never write there.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+STATE=/var/lib/pishow-wifi
+PUBLIC=$STATE/public
+AP=pishow-setup
+AP_ADDRESS=10.42.0.1         # NetworkManager's address in a shared (AP) connection
+OFFLINE_BEFORE_AP=90         # seconds without any connection before the setup network starts
+RETRY_EVERY=600              # seconds in setup mode without clients before trying again
+RETRY_WAIT=45                # seconds to wait for a known network during a retry
+
+die() { echo "pishow-wifi: $1" >&2; exit "${2:-1}"; }
+now() { date +%s; }
+
+command -v nmcli >/dev/null || die "NetworkManager (nmcli) is not installed" 3
+install -d -m 0755 "$STATE" "$PUBLIC"
+
+iface() {
+  nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2 == "wifi" { print $1; exit }'
+}
+IFACE=$(iface)
+
+# write a file in PUBLIC atomically (root's folder: no symlink tricks possible)
+publish() {  # name, content
+  tmp=$(mktemp "$PUBLIC/.$1.XXXXXX") || return 1
+  printf '%s\n' "$2" >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$PUBLIC/$1"
+}
+
+fallback_on() { [ "$(cat "$STATE/fallback" 2>/dev/null || echo on)" != off ]; }
+
+ap_active() {
+  nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$AP"
+}
+
+connected() {  # any connection (Ethernet or WLAN) other than the setup network
+  case "$(nmcli -t -f STATE general 2>/dev/null)" in
+    connected*) ! ap_active ;;
+    *) return 1 ;;
+  esac
+}
+
+save_networks() {  # remember the networks around for the web page while the AP is on
+  [ -n "$IFACE" ] || return 0
+  list=$(nmcli -t -f SSID,SIGNAL,SECURITY device wifi list ifname "$IFACE" 2>/dev/null) || return 0
+  publish networks "$list"
+}
+
+ap_password() {
+  if [ ! -s "$STATE/ap-psk" ]; then
+    (umask 077; tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' </dev/urandom | head -c 12 >"$STATE/ap-psk")
+  fi
+  cat "$STATE/ap-psk"
+}
+
+ap_ssid() {
+  mac=$(cat "/sys/class/net/$IFACE/address" 2>/dev/null | tr -d ':' | tail -c 5)
+  echo "pishow-${mac:-setup}"
+}
+
+ap_on() {
+  [ -n "$IFACE" ] || return 1
+  ap_active && return 0
+  save_networks
+  ssid=$(ap_ssid)
+  psk=$(ap_password)
+  nmcli connection delete id "$AP" >/dev/null 2>&1 || true
+  nmcli connection add type wifi ifname "$IFACE" con-name "$AP" autoconnect no ssid "$ssid" \
+    802-11-wireless.mode ap 802-11-wireless.band bg ipv4.method shared \
+    ipv4.addresses "$AP_ADDRESS/24" ipv6.method disabled \
+    wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" >/dev/null || return 1
+  nmcli --wait 20 connection up id "$AP" >/dev/null || return 1
+  now >"$STATE/ap-since"
+  publish ap "{\"active\": true, \"ssid\": \"$ssid\", \"password\": \"$psk\", \"address\": \"$AP_ADDRESS\"}"
+  echo "setup network $ssid is on"
+}
+
+ap_off() {
+  if ap_active; then
+    nmcli --wait 15 connection down id "$AP" >/dev/null 2>&1 || true
+  fi
+  rm -f "$STATE/ap-since"
+  publish ap '{"active": false}'
+}
+
+ap_clients() {
+  iw dev "$IFACE" station dump 2>/dev/null | grep -c '^Station' || true
+}
+
+wait_connected() {  # seconds
+  i=0
+  while [ "$i" -lt "$1" ]; do
+    connected && return 0
+    sleep 3; i=$((i + 3))
+  done
+  return 1
+}
+
+valid_ssid() {  # 1 to 32 bytes, no control characters
+  n=$(printf '%s' "$1" | wc -c)
+  [ "$n" -ge 1 ] && [ "$n" -le 32 ] || return 1
+  ! printf '%s' "$1" | LC_ALL=C grep -q '[[:cntrl:]]'
+}
+
+valid_psk() {  # empty (open network), 8 to 63 printable ASCII characters, or 64 hex digits
+  [ -z "$1" ] && return 0
+  n=$(printf '%s' "$1" | wc -c)
+  if [ "$n" -eq 64 ]; then
+    printf '%s' "$1" | LC_ALL=C grep -qx '[0-9A-Fa-f]*'
+    return
+  fi
+  [ "$n" -ge 8 ] && [ "$n" -le 63 ] && ! printf '%s' "$1" | LC_ALL=C grep -q '[^ -~]'
+}
+
+is_wifi_profile() {  # connection name: a saved WLAN (never Ethernet or anything else)
+  nmcli -t -f NAME,TYPE connection show 2>/dev/null |
+    grep -Fqx "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/:/\\:/g'):802-11-wireless"
+}
+
+delete_wifi_profile() {
+  is_wifi_profile "$1" && nmcli connection delete id "$1" >/dev/null 2>&1
+  return 0
+}
+
+result() {  # ok|failed, ssid
+  publish result "$1
+$(date -u +%Y-%m-%dT%H:%M:%SZ)
+$2"
+}
+
+cmd_connect() {
+  [ -n "$IFACE" ] || die "no WLAN device"
+  IFS= read -r ssid || ssid=""
+  IFS= read -r psk || psk=""
+  IFS= read -r hidden || hidden=0
+  valid_ssid "$ssid" && [ "$ssid" != "$AP" ] || die "invalid network name" 2
+  valid_psk "$psk" || die "invalid password: 8 to 63 characters" 2
+  case "$hidden" in 0|1) ;; *) die "invalid hidden flag" 2 ;; esac
+  # the answer goes back before the WLAN changes: the browser may be on the setup network
+  now >"$STATE/busy"
+  (
+    sleep 2
+    was_ap=0
+    if ap_active; then was_ap=1; ap_off; sleep 2; fi
+    # one profile per network name; an older one with a wrong password must go
+    delete_wifi_profile "$ssid"
+    set -- device wifi connect "$ssid" ifname "$IFACE" name "$ssid"
+    [ -n "$psk" ] && set -- "$@" password "$psk"
+    [ "$hidden" = 1 ] && set -- "$@" hidden yes
+    if nmcli --wait 45 "$@" >/dev/null 2>&1; then
+      result ok "$ssid"
+    else
+      delete_wifi_profile "$ssid"
+      result failed "$ssid"
+      if [ "$was_ap" = 1 ] && fallback_on; then ap_on >/dev/null; fi
+    fi
+    rm -f "$STATE/busy"
+  ) </dev/null >/dev/null 2>&1 &
+  echo "connecting to the network"
+}
+
+cmd_forget() {
+  IFS= read -r name || name=""
+  [ -n "$name" ] && [ "$name" != "$AP" ] || die "invalid connection name" 2
+  is_wifi_profile "$name" || die "no saved WLAN with this name" 2
+  nmcli connection delete id "$name" >/dev/null || die "could not delete it"
+  echo "deleted"
+}
+
+cmd_auto() {
+  [ -n "$IFACE" ] || exit 0
+  [ -f "$STATE/busy" ] && [ $(( $(now) - $(cat "$STATE/busy") )) -lt 120 ] && exit 0
+  if ! fallback_on; then
+    ap_active && ap_off
+    exit 0
+  fi
+  if ap_active; then
+    since=$(cat "$STATE/ap-since" 2>/dev/null || now)
+    [ $(( $(now) - since )) -ge "$RETRY_EVERY" ] || exit 0
+    [ "$(ap_clients)" -eq 0 ] || exit 0   # someone is setting up the frame right now
+    # the router may only now be up (after a power cut): try the known networks again
+    ap_off
+    nmcli device connect "$IFACE" >/dev/null 2>&1 || true
+    wait_connected "$RETRY_WAIT" && { echo "connected again"; exit 0; }
+    ap_on
+    exit 0
+  fi
+  if connected; then
+    rm -f "$STATE/offline-since"
+    publish ap '{"active": false}'
+    exit 0
+  fi
+  [ -s "$STATE/offline-since" ] || now >"$STATE/offline-since"
+  [ $(( $(now) - $(cat "$STATE/offline-since") )) -ge "$OFFLINE_BEFORE_AP" ] || exit 0
+  rm -f "$STATE/offline-since"
+  ap_on
+}
+
+case "${1:-}" in
+  scan)
+    [ $# -eq 1 ] || die "usage: pishow-wifi scan" 2
+    [ -n "$IFACE" ] || die "no WLAN device"
+    ap_active || nmcli device wifi rescan ifname "$IFACE" >/dev/null 2>&1 || true
+    ap_active || save_networks
+    ;;
+  connect) [ $# -eq 1 ] || die "usage: pishow-wifi connect" 2; cmd_connect ;;
+  forget) [ $# -eq 1 ] || die "usage: pishow-wifi forget" 2; cmd_forget ;;
+  fallback)
+    [ $# -eq 2 ] || die "usage: pishow-wifi fallback on|off" 2
+    case "$2" in on|off) ;; *) die "usage: pishow-wifi fallback on|off" 2 ;; esac
+    echo "$2" >"$STATE/fallback"
+    publish fallback "$2"
+    [ "$2" = off ] && ap_active && ap_off
+    echo "setup network when offline: $2"
+    ;;
+  auto) [ $# -eq 1 ] || die "usage: pishow-wifi auto" 2; cmd_auto ;;
+  *) die "usage: pishow-wifi scan|connect|forget|fallback on|off|auto" 2 ;;
+esac

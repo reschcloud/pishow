@@ -150,7 +150,45 @@ StandardError=inherit
 TimeoutStartSec=1h
 PrivateTmp=yes
 EOF
+  # WLAN setup network when no network is reachable (ADR 0016); NetworkManager only
+  cat >/etc/systemd/system/pishow-wifi.service <<EOF
+[Unit]
+Description=pishow: WLAN setup network when no network is reachable
+After=NetworkManager.service
+ConditionPathExists=/usr/local/sbin/pishow-wifi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pishow-wifi auto
+TimeoutStartSec=2min
+EOF
+  cat >/etc/systemd/system/pishow-wifi.timer <<EOF
+[Unit]
+Description=pishow: check the WLAN every 30 seconds
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+EOF
   systemctl daemon-reload
+}
+
+wifi_helper() {
+  helper=$("$TARGET/bin/python" -c 'import pathlib, pishow; print(pathlib.Path(pishow.__file__).parent / "sbin" / "pishow-wifi")')
+  if [ -f "$helper" ]; then
+    install -m 0755 "$helper" /usr/local/sbin/pishow-wifi.new
+    mv /usr/local/sbin/pishow-wifi.new /usr/local/sbin/pishow-wifi
+  fi
+  if command -v nmcli >/dev/null 2>&1 && [ -x /usr/local/sbin/pishow-wifi ]; then
+    systemctl enable --quiet --now pishow-wifi.timer || warn "pishow-wifi.timer did not start"
+  else
+    systemctl disable --quiet --now pishow-wifi.timer 2>/dev/null || true
+    say "WLAN settings: not available (NetworkManager is missing)"
+  fi
 }
 
 self_update_script() {
@@ -268,6 +306,18 @@ port() {
   sed -n 's/^PISHOW_PORT=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1
 }
 
+https_port() {
+  sed -n 's/^PISHOW_HTTPS_PORT=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1
+}
+
+https_default() {  # 443, or 8443 when something else listens there
+  if command -v ss >/dev/null && ss -ltnH "sport = :443" | grep -q .; then
+    echo 8443
+  else
+    echo 443
+  fi
+}
+
 wait_healthy() {
   p=$(port); p=${p:-80}
   # ask where the server listens: 127.0.0.1 does not answer if PISHOW_BIND is one address
@@ -294,10 +344,17 @@ if [ "$ACTION" = uninstall ]; then
   step "Removing pishow"
   stop_services
   systemctl disable --quiet pishow-display.service pishow-server.service pishow-reset-password.service 2>/dev/null || true
+  systemctl disable --quiet --now pishow-wifi.timer 2>/dev/null || true
+  if command -v nmcli >/dev/null 2>&1 && nmcli -t -f NAME connection show 2>/dev/null | grep -qx pishow-setup; then
+    nmcli connection delete pishow-setup >/dev/null 2>&1 || true
+  fi
   rm -f /etc/systemd/system/pishow-display.service /etc/systemd/system/pishow-server.service \
     /etc/systemd/system/pishow-reset-password.service /usr/local/sbin/pishow-reset-password \
     /usr/local/sbin/pishow-auto-updates /etc/systemd/system/pishow-update.service \
-    /usr/local/sbin/pishow-self-update "$UPDATE_LOG" /usr/local/sbin/pishow-sleep
+    /usr/local/sbin/pishow-self-update "$UPDATE_LOG" /usr/local/sbin/pishow-sleep \
+    /usr/local/sbin/pishow-wifi /etc/systemd/system/pishow-wifi.service \
+    /etc/systemd/system/pishow-wifi.timer
+  rm -rf /var/lib/pishow-wifi
   systemctl daemon-reload
   rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
   rm -rf "$PREFIX"
@@ -390,7 +447,7 @@ fi
 # wait instead of failing while unattended-upgrades holds the dpkg lock
 apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 \
   python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
-  fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades \
+  fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades openssl iw \
   libgl1-mesa-dri libegl-mesa0 libegl1 libgbm1 libgles2 libgl1 libopengl0
 
 step "User and folders"
@@ -412,6 +469,8 @@ if [ ! -f "$CONF/pishow.env" ]; then
   cat >"$CONF/pishow.env" <<EOF
 # pishow settings for the services (restart after a change: sudo systemctl restart 'pishow-*')
 PISHOW_PORT=$p
+# settings and sign-in only over HTTPS, with a self-signed certificate (0: HTTPS off)
+PISHOW_HTTPS_PORT=$(https_default)
 PISHOW_BIND=0.0.0.0
 # daily check for new releases on GitHub (true/false)
 PISHOW_UPDATE_CHECK=true
@@ -421,6 +480,11 @@ EOF
   chmod 0640 "$CONF/pishow.env"
 elif [ -n "$PORT" ]; then
   sed -i "s/^PISHOW_PORT=.*/PISHOW_PORT=$PORT/" "$CONF/pishow.env"
+fi
+if ! grep -q '^PISHOW_HTTPS_PORT=' "$CONF/pishow.env"; then
+  # older installations: switch HTTPS on (0.0.10, ADR 0014)
+  printf '# settings and sign-in only over HTTPS, with a self-signed certificate (0: HTTPS off)\nPISHOW_HTTPS_PORT=%s\n' \
+    "$(https_default)" >>"$CONF/pishow.env"
 fi
 
 step "Installing pishow"
@@ -475,8 +539,9 @@ chmod 0755 /usr/local/bin/pishow
 cat >/etc/sudoers.d/pishow <<EOF
 # pishow may shut down and restart the Pi, switch automatic security updates, start
 # its own update (web interface and API) and suspend the Pi (display schedule; the
-# helper accepts nothing but a number of seconds)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *
+# helper accepts nothing but a number of seconds) and set up the WLAN (the helper reads
+# network name and password from stdin and checks them)
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off
 EOF
 chmod 0440 /etc/sudoers.d/pishow
 visudo -cf /etc/sudoers.d/pishow >/dev/null || { rm -f /etc/sudoers.d/pishow; warn "sudoers rule invalid; shutdown from the web interface will not work"; }
@@ -491,6 +556,7 @@ auto_updates_script
 self_update_script
 sleep_script
 systemd_units
+wifi_helper
 
 stop_services
 OLD_TARGET=$(readlink "$PREFIX/current" 2>/dev/null || true)
@@ -535,6 +601,11 @@ p=$(port); suffix=""; [ "${p:-80}" = 80 ] || suffix=":$p"
 addr=$(hostname -I 2>/dev/null | awk '{print $1}')
 printf '\n'
 say "Open:    http://$(hostname).local$suffix/   or   http://${addr:-<address>}$suffix/"
+hp=$(https_port)
+if [ "${hp:-0}" != 0 ]; then
+  hsuffix=""; [ "$hp" = 443 ] || hsuffix=":$hp"
+  say "Settings: https://$(hostname).local$hsuffix/settings (self-signed certificate: the browser warns once)"
+fi
 if [ -n "$PASSWORD" ]; then
   say "Admin password (shown once; change it under Settings › System): $PASSWORD"
 fi

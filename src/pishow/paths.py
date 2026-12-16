@@ -44,6 +44,11 @@ class Paths:
         return self.data_dir / "rclone.conf"
 
     @property
+    def tls_dir(self) -> Path:
+        """Self-signed certificate and key of the HTTPS listener (key mode 0600)."""
+        return self.data_dir / "tls"
+
+    @property
     def sync_logs(self) -> Path:
         return self.data_dir / "sync-logs"
 
