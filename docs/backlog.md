@@ -13,6 +13,16 @@ go into an ADR.
 
 ## Later
 
+- [ ] Upload pictures in the web interface (drag and drop, several files; into a local
+      "uploads" source, size/type checks, re-index afterwards).
+- [ ] Mix sources with weights: today all selected sources form one pool, so a large
+      source drowns a small one. Weight per source (e.g. 50/30/20) or round robin.
+- [ ] Measure SD card wear: bytes written per day (`/proc/diskstats`, `iotop`) with
+      local-only, daily sync, frequent sync, many thumbnails; then reduce writes
+      (SQLite WAL/checkpoints, history pruning, journald volatile, `noatime`).
+- [ ] USB stick (or SSD) as data storage: `library/`, thumbnails and the database on
+      it instead of the SD card (setting or installer option, mount by UUID, frame keeps
+      running when the stick is missing). Related: automount below.
 - [ ] Place names from GPS (offline data set or an opt-in lookup, cached; `{location}`).
 - [ ] Clock/date overlay independent of the picture.
 - [ ] Ken Burns effect where the CPU allows it.
