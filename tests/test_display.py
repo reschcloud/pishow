@@ -69,9 +69,29 @@ def test_display_off_and_on(app):
     run(app)
     assert not app.is_on and not app.screen.is_open
     app.handle({"cmd": "display", "state": "on"})
+    run(app)
+    status = (app._publish_status(), app.handle({"cmd": "status"}))[1]
+    assert not app.is_on and status["power_pending"] and status["power_ready_in"] > 0
+    app.power_switched -= 60  # the dead time is over: the waiting command runs
     app.last_open_try = 0
     run(app, 5)
     assert app.is_on and app.screen.is_open
+
+
+def test_covered_edges_stay_black_and_the_test_picture_shows_them(app):
+    run(app)
+    app.cfg.display.edge_left_pct, app.cfg.display.edge_top_pct = 10, 10
+    prepared = app._prepare(app.current.image_id, (320, 180))
+    assert prepared.picture.size == (320, 180)
+    assert prepared.picture.getpixel((5, 90)) == (0, 0, 0)  # left edge
+    assert prepared.picture.getpixel((160, 5)) == (0, 0, 0)  # top edge
+    assert prepared.picture.getpixel((200, 100)) != (0, 0, 0)
+    app.handle({"cmd": "edges", "top": 0, "right": 5, "bottom": 0, "left": 0})
+    run(app)
+    assert app.edge_preview is not None and app.edge_preview[0] == (0, 5, 0, 0)
+    app.handle({"cmd": "reload"})
+    run(app)
+    assert app.edge_preview is None
 
 
 def test_unknown_command(app):
@@ -141,6 +161,9 @@ def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     run(app)
     prepared = app._prepare(app.current.image_id, (320, 180))
     assert prepared.picture.getpixel((7, 6)) == (255, 255, 255)  # white box of the code
+    app.cfg.overlay.qr_opacity_pct = 50  # the picture shines through
+    prepared = app._prepare(app.current.image_id, (320, 180))
+    assert prepared.picture.getpixel((7, 6)) not in ((255, 255, 255), (0, 0, 0))
     assert app.handle({"cmd": "status"})["next_image_id"] not in (None, app.current.image_id)
 
 

@@ -1,23 +1,45 @@
-{# Schematic screen with the overlay box and its distances from the edges. Rendered for the
-   saved values; app.js moves it along while the fields change (data-overlay-diagram). #}
+{# Schematic screen with the text box, the QR code and their distances from the edges.
+   The box holds the template filled with an invented picture (overlay.sample_values), at
+   the size and opacity of the settings. Rendered for the saved values; app.js follows the
+   fields while they change (data-overlay-diagram) and measures the text. Same geometry as
+   display/render.py: the QR code is 14 % of the shorter side, and in the corner of the box
+   the box moves beside it. Text sizes are enlarged a little so that they stay readable. #}
 {% set v = {} %}{% for f in fields %}{% set _ = v.update({f.name: f.value}) %}{% endfor %}
-{% set W, H, BW, BH = 160, 90, 52, 17 %}
+{% set W, H, Q = 160, 90, 12.6 %}
+{% set fs = [3.6, H * ((v.size_pct or 3) | float) / 100] | max %}
+{% set fs2 = fs * 0.8 %}
+{% set lines = sample_lines or [] %}
+{% set widths = [] %}{% for line in lines %}{% set _ = widths.append(line | length * (fs if loop.first else fs2) * 0.55) %}{% endfor %}
+{% set BW = ((widths | max) if widths else 0) + 1.6 * fs %}
+{% set BH = (fs * 1.38 + (lines | length - 1) * fs2 * 1.38 if lines else 0) + fs %}
 {% set mx = [[(v.margin_x_pct or 0) | float, 0] | max, 25] | min * W / 100 %}
 {% set my = [[(v.margin_y_pct or 0) | float, 0] | max, 25] | min * H / 100 %}
-{% set right = (v.position or '').endswith('right') %}{% set top = (v.position or '').startswith('top') %}
-{% set bx = W - mx - BW if right else mx %}{% set by = my if top else H - my - BH %}
+{% set pos = v.position or 'bottom-left' %}{% set qpos = v.qr_position or 'off' %}
+{% set right = pos.endswith('right') %}{% set top = pos.startswith('top') %}
+{% set reserve = Q * 1.1 if qpos == pos else 0 %}
+{% set bx = W - mx - reserve - BW if right else mx + reserve %}{% set by = my if top else H - my - BH %}
+{% set qx = W - mx - Q if qpos.endswith('right') else mx %}{% set qy = my if qpos.startswith('top') else H - my - Q %}
 {% set ex = W if right else 0 %}{% set ey = 0 if top else H %}
-<figure class="diagram" data-overlay-diagram>
+{% set near_x = (W - mx if right else mx) if reserve else (bx + BW if right else bx) %}
+<figure class="diagram" data-overlay-diagram data-sample="/settings/overlay/sample">
   <svg viewBox="-4 -4 168 98" role="img" aria-label="{{ t('overlay_diagram') }}">
-    <rect class="screen" x="0" y="0" width="160" height="90" rx="3"/>
-    <path class="hills" d="M0 72 L38 44 L62 62 L98 30 L160 70 L160 90 L0 90 Z"/>
-    <g data-box="" transform="translate({{ bx | round(1) }} {{ by | round(1) }})">
-      <rect class="box" width="{{ BW }}" height="{{ BH }}" rx="2.5"/>
-      <rect class="text" x="5" y="4.5" width="30" height="3.2" rx="1"/>
-      <rect class="text faint" x="5" y="10" width="20" height="2.6" rx="1"/>
+    <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop class="sky-1" offset="0"/><stop class="sky-2" offset="1"/></linearGradient></defs>
+    <rect class="screen" x="0" y="0" width="160" height="90" rx="3" fill="url(#sky)"/>
+    <circle class="sun" cx="112" cy="50" r="9"/>
+    <path class="hills" d="M0 70 L30 52 L55 64 L85 45 L120 66 L160 54 L160 90 L0 90 Z"/>
+    <g data-box="" transform="translate({{ bx | round(1) }} {{ by | round(1) }})" data-right="{{ 1 if right else 0 }}"{% if not lines or not v.enabled %} hidden{% endif %}>
+      <rect class="box" data-box-bg="" width="{{ BW | round(1) }}" height="{{ BH | round(1) }}" rx="{{ (fs * 0.6) | round(1) }}" fill-opacity="{{ ((v.background_pct or 0) / 100) | round(2) }}"/>
+      {% set ns = namespace(y=fs * 0.5) %}
+      {% for line in lines %}{% set size = fs if loop.first else fs2 %}
+      <text class="{{ 'first' if loop.first else 'more' }}" x="{{ (BW - 0.8 * fs) | round(1) if right else (0.8 * fs) | round(1) }}" y="{{ (ns.y + size) | round(1) }}" font-size="{{ size | round(2) }}"{% if right %} text-anchor="end"{% endif %}>{{ line }}</text>
+      {% set ns.y = ns.y + size * 1.38 %}{% endfor %}
     </g>
-    <line class="dim" data-dim-x="" x1="{{ ex }}" y1="{{ (by + BH / 2) | round(1) }}" x2="{{ (bx + BW if right else bx) | round(1) }}" y2="{{ (by + BH / 2) | round(1) }}"/>
+    <g data-qr="" transform="translate({{ qx | round(1) }} {{ qy | round(1) }})" opacity="{{ ((v.qr_opacity_pct or 100) / 100) | round(2) }}"{% if qpos == 'off' %} hidden{% endif %}>
+      <rect class="qr-paper" width="{{ Q }}" height="{{ Q }}" rx=".6"/>
+      <path class="qr-ink" fill-rule="evenodd" d="M1 1h3.6v3.6H1zM1.7 1.7v2.2h2.2V1.7zM2.3 2.3h1v1h-1zM8 1h3.6v3.6H8zM8.7 1.7v2.2h2.2V1.7zM9.3 2.3h1v1h-1zM1 8h3.6v3.6H1zM1.7 8.7v2.2h2.2V8.7zM2.3 9.3h1v1h-1zM5.4 1.2h1v1h-1zM5.6 3.4h1.2v1h-1.2zM5.4 5.6h2v1h-2zM8.2 5.6h1v2h-1zM10.4 5.4h1v1h-1zM5.6 8.2h1v1.2h-1zM7.4 8.4h1.2v1h-1.2zM9.6 8.2h1v1h-1zM6.4 10.4h2v1h-2zM10.4 10.2h1v1.2h-1z"/>
+    </g>
+    <line class="dim" data-dim-x="" x1="{{ ex }}" y1="{{ (by + BH / 2) | round(1) }}" x2="{{ near_x | round(1) }}" y2="{{ (by + BH / 2) | round(1) }}"/>
     <line class="dim" data-dim-y="" x1="{{ (bx + BW / 2) | round(1) }}" y1="{{ ey }}" x2="{{ (bx + BW / 2) | round(1) }}" y2="{{ (by if top else by + BH) | round(1) }}"/>
   </svg>
-  <figcaption><span class="key x"></span>{{ t('overlay_diagram_x') }} <span class="key y"></span>{{ t('overlay_diagram_y') }}</figcaption>
+  <figcaption><span class="key x"></span>{{ t('overlay_diagram_x') }} <span class="key y"></span>{{ t('overlay_diagram_y') }} <span class="muted">· {{ t('overlay_diagram_sample') }}</span></figcaption>
 </figure>

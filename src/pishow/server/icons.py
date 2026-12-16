@@ -45,6 +45,12 @@ ICONS = {
     "clock": "clock-outline",
     "key": "key-outline",
     "map": "map-marker-outline",
+    "upload": "upload",
+    "wifi": "wifi",
+    "lock": "lock-outline",
+    "storage": "sd",
+    "hide": "eye-off-outline",
+    "up": "arrow-up",
 }
 
 

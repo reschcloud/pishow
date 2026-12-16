@@ -103,14 +103,32 @@ def test_settings_pages_render_and_save(client, paths):
 def test_overlay_settings_draw_the_distances(client, paths):
     login(client)
     r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "position": "top-right", "margin_x_pct": "10",
-        "margin_y_pct": "0", "size_pct": "3", "background": "0.4", "duration_s": "0"})
+        "enabled": "on", "template": "{title}\n{place}", "position": "top-right",
+        "margin_x_pct": "10", "margin_y_pct": "0", "size_pct": "3", "background_pct": "40",
+        "duration_s": "0"})
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
     assert (cfg.overlay.margin_x_pct, cfg.overlay.margin_y_pct) == (10, 0)
-    # box at x = 160 - 16 - 52, y = 0; the side distance runs from the right edge
-    assert 'transform="translate(92.0 0.0)"' in r.text
-    assert 'data-dim-x="" x1="160" y1="8.5" x2="144.0"' in r.text
+    assert cfg.overlay.background_pct == 40
+    # the box holds the template filled with the invented picture, 40 % black
+    assert ">Sunset at the lake</text>" in r.text and ">Konstanz, Germany</text>" in r.text
+    assert 'fill-opacity="0.4"' in r.text
+    # its right side keeps 10 % of 160 from the right edge; the distance line shows it
+    assert 'data-dim-x="" x1="160"' in r.text and 'x2="144.0"' in r.text
+    assert 'opacity="1.0" hidden' in r.text  # no QR code
+    # the placeholders are listed under the template, with the invented values
+    assert r.text.index('name="template"') < r.text.index('data-insert="{title}"')
+    # QR code in the box's corner: the box moves beside it, the code is translucent
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "position": "top-right", "margin_x_pct": "10",
+        "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
+        "qr_position": "top-right", "qr_opacity_pct": "50"})
+    assert config.load(paths.config_file).overlay.qr_opacity_pct == 50
+    assert 'data-qr="" transform="translate(131.4 0.0)" opacity="0.5">' in r.text
+    assert 'x2="144.0"' in r.text  # the distance still runs to the QR code
+    lines = client.get("/settings/overlay/sample", params={"template": "{year} · {nothing}"})
+    assert lines.json() == {"lines": ["2019"]}
+
 
 def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, paths):
     login(client)
@@ -218,7 +236,12 @@ def test_self_update(client, paths, monkeypatch):
     assert "9.9.9" in page and 'value="self_update"' in page
     r = client.post("/settings/system", headers=ORIGIN, data={"form": "self_update"})
     assert r.status_code == 200 and started == [1] and "data-update-running" in r.text
+    assert "<details open><summary>" in r.text and "data-update-log" in r.text  # follows live
     running["now"] = True
+    (paths.data_dir / "update.log").write_text("pishow-self-update: started\n==> Installing\n")
+    monkeypatch.setattr(selfupdate, "LOG", paths.data_dir / "update.log")
+    assert client.get("/api/v1/system/update", headers=headers).json()["log"][-1] == (
+        "==> Installing")
     state = client.get("/api/v1/system/update", headers=headers).json()
     assert state["running"] and state["latest"] == "9.9.9"
     assert state["last_attempt"]["trigger"] == "manual"
@@ -248,7 +271,7 @@ def test_self_update_result_shown(client, monkeypatch):
         "last_run": "2026-12-16T03:05:00+00:00", "log": ["==> Rolling back: a → b"]})
     login(client)
     page = client.get("/settings/system", headers={"accept-language": "en"}).text
-    assert "previous version restored" in page and "Rolling back: a → b" in page
+    assert "previous version runs again" in page and "Rolling back: a → b" in page
 
 
 def test_sleep_setting_only_where_supported(client, paths, monkeypatch):
@@ -304,17 +327,19 @@ def test_admin_only_over_https(paths, tmp_path, monkeypatch):
     app = create_app(paths, https_port=8443)
     with TestClient(app, base_url="https://pi.test:8443") as tls_client, \
             TestClient(app, base_url="http://pi.test") as plain:
-        # settings and sign-in move to HTTPS; the companion view stays on HTTP
-        r = plain.get("/settings/display", follow_redirects=False)
-        assert r.status_code == 307
-        assert r.headers["location"] == "https://pi.test:8443/settings/display"
-        assert plain.get("/").status_code == 200
-        assert 'href="https://pi.test:8443/login?next=/"' in plain.get("/").text
+        # every page moves to HTTPS (ADR 0019); only the health check stays on HTTP
+        for url in ("/settings/display", "/", "/api/v1/status", "/static/app.css"):
+            r = plain.get(url, follow_redirects=False)
+            assert r.status_code == 308, url
+            assert r.headers["location"] == f"https://pi.test:8443{url}"
+        assert plain.get("/healthz").status_code == 200
         assert plain.post("/login", data={"password": "secret123"},
                           headers={"origin": "http://pi.test"}).status_code == 403
+        assert "max-age" in tls_client.get("/").headers["strict-transport-security"]
         # the token is refused over HTTP, accepted over HTTPS
         auth = {"Authorization": f"Bearer {token}"}
-        assert plain.get("/api/v1/config", headers=auth).status_code == 403
+        r = plain.get("/api/v1/config", headers=auth, follow_redirects=False)
+        assert r.status_code == 308  # the token never travels without TLS
         assert tls_client.get("/api/v1/config", headers=auth).status_code == 200
         # a signed-in session counts only over HTTPS (the cookie is Secure)
         r = tls_client.post("/login", data={"password": "secret123"},
@@ -322,7 +347,7 @@ def test_admin_only_over_https(paths, tmp_path, monkeypatch):
         assert r.status_code == 303 and "secure" in r.headers["set-cookie"].lower()
         assert tls_client.get("/settings/display").status_code == 200
         plain.cookies.update(tls_client.cookies)
-        assert plain.get("/api/v1/config").status_code == 401
+        assert plain.get("/api/v1/config", follow_redirects=False).status_code == 308
 
 
 def test_wifi_page(client, monkeypatch):
@@ -395,3 +420,138 @@ def test_help_page(client):
     assert 'href="/settings/wifi"' in client.get("/help").text
     r = client.get("/help", headers={"accept-language": "en"})
     assert "Help" in r.text
+
+
+def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
+    from pishow import wifi
+
+    st = wifi.State(available=True, device=True, connected_ssid="Heim",
+                    saved=["Heim", "Büro", "Oma"])
+    calls = []
+    monkeypatch.setattr(wifi, "state", lambda: st)
+    monkeypatch.setattr(wifi, "order", lambda names: calls.append(names) or (True, ""))
+    monkeypatch.setattr(wifi, "add", lambda *a: (False, "already 3 saved networks"))
+    login(client)
+    r = client.get("/settings/wifi")
+    assert r.text.index("Heim") < r.text.index("Büro") < r.text.index("Oma")
+    assert 'value="add" class="primary" disabled' in r.text  # three saved: no room
+    client.post("/settings/wifi", headers=ORIGIN, data={"form": "up", "name": "Oma"})
+    assert calls == [["Heim", "Oma", "Büro"]]
+    r = client.post("/settings/wifi", headers=ORIGIN,
+                    data={"form": "add", "ssid": "Neu", "password": "secret123"})
+    assert r.status_code == 422 and "3" in r.text
+    assert wifi.move_up(["a", "b"], "a") == ["a", "b"]
+
+
+def test_live_view_shows_progress_and_locks_the_screen_button(client, monkeypatch):
+    from pishow.server.core import Core
+
+    status = {"ok": True, "image_id": None, "paused": False, "display_on": True,
+              "seconds_left": 12, "interval_s": 30, "image_count": 3, "can_go_back": False,
+              "power_ready_in": 5, "power_pending": False, "offline_sources": ["cloud"]}
+    monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
+    r = client.get("/?part=live")
+    assert 'data-progress data-left="12" data-total="30"' in r.text
+    assert 'disabled data-wait="5"' in r.text  # the screen is still switching
+    assert "data-expect" in r.text and "data-optimistic" in r.text
+    page = client.get("/").text
+    assert ">Live</a>" in page.replace('<span class="live-dot" data-live-dot hidden></span>', "")
+
+
+def test_edge_preview_goes_to_the_frame(client, monkeypatch):
+    from pishow.server.core import Core
+
+    sent = []
+    monkeypatch.setattr(Core, "display", lambda self, cmd, **a: sent.append((cmd, a)) or {})
+    assert client.post("/control/edges", headers=ORIGIN, data={}).status_code in (401, 403)
+    login(client)
+    r = client.post("/control/edges", headers={**ORIGIN, "X-Requested-With": "fetch"},
+                    data={"edge_top_pct": "3", "edge_left_pct": "2"})
+    assert r.status_code == 204
+    assert sent[-1] == ("edges", {"top": 3, "right": 0, "bottom": 0, "left": 2})
+    r = client.get("/settings/display")
+    assert 'data-edges="/control/edges"' in r.text and 'name="edge_right_pct"' in r.text
+    assert '<span class="unit">%</span>' in r.text
+
+
+def test_cache_settings_and_exclude_list(client, paths):
+    login(client)
+    r = client.get("/settings/system")
+    assert 'name="cache_gb"' in r.text and 'value="cache"' in r.text
+    r = client.post("/settings/system", headers=ORIGIN,
+                    data={"form": "cache", "cache": "on", "cache_gb": "2"})
+    assert r.status_code == 200 and config.load(paths.config_file).system.cache_gb == 2
+    assert 'name="cache_dir"' in r.text
+    r = client.post("/settings/system", headers=ORIGIN,
+                    data={"form": "cache", "cache": "on", "cache_gb": "2", "cache_dir": "usb"})
+    assert r.status_code == 422
+    r = client.post("/settings/system", headers=ORIGIN, data={
+        "form": "cache", "cache": "on", "cache_gb": "2", "cache_dir": "/media/no-stick"})
+    assert config.load(paths.config_file).system.cache_dir == "/media/no-stick"
+    assert "Laufwerk nicht gefunden" in r.text or "Drive not found" in r.text
+    r = client.post("/settings/slideshow", headers=ORIGIN, data={
+        "interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
+        "fit": "blur", "mix": "pictures", "exclude": "privat\nScreenshot"})
+    assert config.load(paths.config_file).slideshow.exclude_terms() == ["privat", "screenshot"]
+
+
+def test_old_config_keys_are_taken_over(paths):
+    paths.config_file.write_text(
+        "[overlay]\nbackground = 0.3\nmargin_x_pct = 2.5\n[system]\nmax_library_gb = 4.0\n")
+    cfg = config.load(paths.config_file)
+    assert cfg.overlay.background_pct == 30 and cfg.overlay.margin_x_pct == 2
+    assert cfg.system.cache_gb == 4.0
+
+
+def _make_cert(folder, name="frame.home.arpa", days=30):
+    import subprocess
+
+    key, cert = folder / "k.pem", folder / "c.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt",
+                    "ec_paramgen_curve:prime256v1", "-nodes", "-days", str(days), "-subj",
+                    f"/CN={name}", "-addext", f"subjectAltName=DNS:{name}",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    return cert.read_bytes(), key.read_bytes()
+
+
+@pytest.mark.skipif(not __import__("shutil").which("openssl"), reason="needs openssl")
+def test_own_certificate_upload(paths, tmp_path, monkeypatch):
+    from pishow.server import tls
+
+    monkeypatch.setenv("PISHOW_UPDATE_CHECK", "false")
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.update(admin_password=hash_password("secret123"))
+    assert tls.ensure(paths) is not None
+    cert, key = _make_cert(tmp_path)
+    other_cert, _ = _make_cert(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path,
+                               "other.home.arpa")
+    assert tls.install_custom(paths, other_cert, key) == "key_mismatch"
+    assert tls.install_custom(paths, cert) == "key_missing"
+    assert tls.install_custom(paths, b"nonsense", key) == "cert_missing"
+    app = create_app(paths, https_port=8443)
+    reloaded = []
+    app.state.reload_tls = lambda: reloaded.append(1)
+    with TestClient(app, base_url="https://pi.test:8443") as c:
+        c.post("/login", data={"password": "secret123"}, headers={"origin": "https://pi.test:8443"})
+        r = c.post("/settings/system", headers={"origin": "https://pi.test:8443"},
+                   data={"form": "certificate"},
+                   files={"cert": ("c.pem", cert + key), "key": ("", b"")})
+        assert r.status_code == 200 and reloaded == [1]
+        assert tls.is_custom(paths) and tls.public_name(paths) == "frame.home.arpa"
+        assert "frame.home.arpa" in r.text
+        assert tls.ensure(paths) == tls.files(paths)  # kept, not replaced
+        c.post("/settings/system", headers={"origin": "https://pi.test:8443"},
+               data={"form": "certificate_reset"})
+        assert not tls.is_custom(paths) and tls.public_name(paths) == ""
+
+
+def test_a_broken_certificate_pair_is_replaced_at_start(paths, tmp_path):
+    from pishow.server import tls
+
+    cert_pem, key_pem = _make_cert(tmp_path)
+    assert tls.install_custom(paths, cert_pem, key_pem) == ""
+    cert, key = tls.files(paths)
+    key.write_bytes(b"")  # a power loss between the two renames
+    assert tls.ensure(paths) == (cert, key)
+    assert not tls.is_custom(paths) and tls._pair_ok(cert, key)

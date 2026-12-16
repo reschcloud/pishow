@@ -63,6 +63,13 @@ MIGRATIONS: list[str] = [
     ALTER TABLE images ADD COLUMN place TEXT;
     ALTER TABLE images ADD COLUMN meta_rev INTEGER NOT NULL DEFAULT 0
     """,
+    # 3: picture cache of remote folders (cache.py, ADR 0018): remote = 1 rows may have no
+    # file; cached_at is when it was loaded (NULL: not on the card)
+    """
+    ALTER TABLE images ADD COLUMN remote INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE images ADD COLUMN cached_at REAL;
+    CREATE INDEX images_cached ON images(cached_at) WHERE cached_at IS NOT NULL
+    """,
 ]
 
 

@@ -64,10 +64,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
-  process: HTTP (`PISHOW_PORT`) and HTTPS (`PISHOW_HTTPS_PORT`, self-signed certificate
-  from `tls.py` via the `openssl` command, ADR 0014). `core.py` holds config,
+  process: HTTP (`PISHOW_PORT`, only redirects to HTTPS) and HTTPS (`PISHOW_HTTPS_PORT`,
+  self-signed certificate from `tls.py` via the `openssl` command, or an uploaded one,
+  ADR 0019). `GET /api/v1/events` (server-sent events) drives the live view. `core.py` holds config,
   database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),
-  `web.py` the HTML pages (companion view `/`, settings `/settings/*`), `forms.py`
+  `web.py` the HTML pages (live view `/`, settings `/settings/*`), `forms.py`
   generates settings forms from the config dataclasses.
 - **Link between them**: `ipc.py`, one JSON line per request over the Unix socket
   `/var/lib/pishow/display.sock`. The server never draws; the display never serves HTTP.
@@ -80,8 +81,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   processes call it before reading the config); `uploads.py` stores uploads in
   `/var/lib/pishow/uploads` (source `uploads`). The first own source or upload switches
   the examples off.
-- **Sources** (`sources/`): local folders are indexed in place; remote ones are copied
-  by rclone into `library/<source id>/` and indexed there (ADR 0007). A Nextcloud share
+- **Sources** (`sources/`): local folders are indexed in place. Remote folders
+  (`cache.CACHED_TYPES`) are only listed (`rclone lsjson`); `cache.py` loads a picture
+  with `rclone cat` when it is needed (the display preloads the next one) into a cache
+  with a size limit, oldest loaded first out, on the card or a USB drive
+  (`system.cache_dir`, ADR 0018). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
   as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links, picture addresses
   `image_url`) are fetched by `sources/download.py` instead of rclone, inside the same
@@ -98,7 +102,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (unattended-upgrades, ADR 0009) and for starting `pishow-update.service` (self-update:
   `/usr/local/sbin/pishow-self-update` runs the latest `install.sh --unattended`, which
   rolls back if the new version does not answer; `selfupdate.py` starts it by hand or in
-  the time window, ADR 0010), for `pishow-wifi scan|connect|forget|fallback on|off`
+  the time window, ADR 0010), for `pishow-wifi scan|connect|add|order|forget|fallback on|off` (up to 3 networks,
+  ADR 0020)
   (`wifi.py`, plus `pishow-wifi.timer` running `pishow-wifi auto`, ADR 0016), udev rule for fb blanking, and the boot-time password
   reset from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
 
@@ -116,8 +121,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   only the API/forms use `strict=True`.
 - A missing source folder (unmounted disk) keeps its rows; files that vanish *during*
   display are skipped, not marked broken. Only decode errors mark an image `broken`.
-- Sources are read only: rclone gets only `sync`/`copy` from the remote to the Pi and
-  `lsf`; never a command that writes to the remote.
+- Sources are read only: rclone gets only `sync`/`copy` from the remote to the Pi,
+  `lsf`, `lsjson` and `cat`; never a command that writes to the remote.
+- A listing that would remove more than half of a source's rows (and more than 20) is
+  refused (`too_many_deletions`). The cache counts a drive folder only if it is on
+  another file system than the data folder (an unmounted stick must not fill the card).
 - `indexer.META_REV`: raise it when `read_metadata` learns a new field; rows with an older
   revision are read again at the next scan without dropping their previews.
 - Mirror syncs pass `--max-delete` (half the local files, at least 20) so that a wrong path
@@ -133,20 +141,23 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   pishow-update.service`, `pishow-sleep SECONDS`, `pishow-wifi …`); a helper that takes an argument
   validates it itself (only digits, a fixed range). Never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
-- Admin rights only over HTTPS when the server has it: session cookie `https_only`,
-  token over HTTP answers 403, `SECURE_PAGES` redirect to HTTPS (`Guard`). The companion
-  view and its API level stay on HTTP; the on-screen QR code points to HTTP.
+- HTTPS on all pages when the server has it (ADR 0019): `Guard` answers HTTP GET/HEAD
+  with 308 to HTTPS and other methods with 403; only `/healthz` stays on HTTP. Session
+  cookie `https_only`. The on-screen QR code points to HTTPS with the IP address
+  (`overlay.qr_text` overrides it).
 - WLAN (ADR 0016): every change goes through the root helper `src/pishow/sbin/pishow-wifi`
   (copied to `/usr/local/sbin`, fixed sudoers lines, secrets on stdin). It writes only in
   the root-owned `/var/lib/pishow-wifi`; pishow reads `/var/lib/pishow-wifi/public` and
   never writes there. The display shows the setup screen while `public/ap` is active.
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
-  `Authorization: Bearer <token>` (= admin). Companion access without sign-in follows
+  `Authorization: Bearer <token>` (= admin). Live-view access without sign-in follows
   `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links
   in the same order (checked by `tests/test_misc.py`). A new setting gets a line there.
+- Percent values are whole numbers (`*_pct` fields); the unit comes from the field
+  name suffix (`forms.UNITS`) and is not part of the label.
 - Every UI text exists in `locales/de.json` and `locales/en.json`
   (`tests/test_misc.py` checks the keys). Field labels follow `f_<section>_<field>`,
   help `h_<section>_<field>`, options `o_<field>_<value>`.
@@ -191,6 +202,13 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
 
 - Language: code, comments, commit messages, this file and ADRs in English; UI in German
   and English (keep both dictionaries in sync); README and release notes in English.
+- UI texts follow ASD-STE100 (English) and the tekom rules for rule-based writing
+  (German): instructions imperative / infinitive, no "please"/"bitte", active voice,
+  numbers as digits with unit, one term per thing. Fixed terms (EN – DE): frame –
+  Bilderrahmen; screen – Bildschirm; picture – Bild; picture source – Bildquelle; live
+  view – Live-Ansicht; picture info – Bildinfo; sync – Abgleich; cache – Zwischenspeicher;
+  setup network – Einrichtungsnetz; sign in – anmelden; shut down – ausschalten; switch
+  on/off (screen) – ein-/ausschalten.
 <!-- REUSE-IgnoreStart -->
 - Every new source file starts with
   `SPDX-FileCopyrightText: 2026 Michael Resch` and

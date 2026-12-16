@@ -17,8 +17,8 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from pishow import cache, db, selfupdate, system, updatecheck, uploads
 from pishow import config as config_mod
-from pishow import selfupdate, system, updatecheck, uploads
 from pishow.indexer import preview_path
 from pishow.server.common import core, require
 from pishow.version import VERSION
@@ -130,8 +130,12 @@ async def image_file(request: Request) -> Response:
     kind = request.path_params["kind"]
     c = core(request)
     headers = {"Cache-Control": "private, max-age=3600"}
+    path = Path(row["path"])
+    if row["remote"] and not path.is_file() and (
+            kind == "original" or not preview_path(c.paths, row["id"],
+                                                   "t" if kind == "thumb" else "l").exists()):
+        path = await run_in_threadpool(_load, c, row["id"])  # not in the cache (ADR 0018)
     if kind == "original":
-        path = Path(row["path"])
         if not path.is_file():
             raise HTTPException(404)
         return FileResponse(path, headers=headers, filename=path.name,
@@ -141,11 +145,27 @@ async def image_file(request: Request) -> Response:
     code = "t" if kind == "thumb" else "l"
     dest = preview_path(c.paths, row["id"], code)
     if not dest.exists():
-        dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], Path(row["path"]),
-                                       code)
+        dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], path, code)
         if dest is None:
             raise HTTPException(404)
     return FileResponse(dest, headers=headers, media_type="image/jpeg")
+
+
+def _load(c: Any, image_id: int) -> Path:
+    """Load a picture of a remote folder into the cache (thread pool: own connection)."""
+    conn = db.connect(c.paths.database)
+    try:
+        row = conn.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404)
+        return cache.fetch(conn, c.paths, c.config(), row)
+    except cache.FetchError as exc:
+        raise HTTPException(404 if not exc.offline else 503, str(exc)) from exc
+    finally:
+        conn.close()
+
+
+EVENT_POLL_S = 0.4  # the web page follows the frame within this time
 
 
 async def events(request: Request) -> Response:
@@ -154,21 +174,25 @@ async def events(request: Request) -> Response:
 
     async def stream() -> AsyncIterator[str]:
         last = None
-        idle = 0
+        idle = 0.0
+        yield "retry: 2000\n\n"  # the browser connects again after 2 s
         while not await request.is_disconnected():
             data = await status_data(request)
             disp = data["display"]
             key = (disp.get("image_id"), disp.get("paused"), disp.get("display_on"),
-                   disp.get("ok", True), data["sync"]["running"])
+                   disp.get("ok", True), data["sync"]["running"], disp.get("can_go_back"),
+                   disp.get("image_count"), disp.get("next_image_id"),
+                   bool(disp.get("power_ready_in")), disp.get("power_pending"),
+                   tuple(disp.get("offline_sources") or ()))
             if key != last:
                 last, idle = key, 0
                 yield f"event: status\ndata: {json.dumps(data)}\n\n"
             else:
-                idle += 1
+                idle += EVENT_POLL_S
                 if idle >= 15:
                     idle = 0
                     yield ": keepalive\n\n"
-            await asyncio.sleep(1)
+            await asyncio.sleep(EVENT_POLL_S)
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

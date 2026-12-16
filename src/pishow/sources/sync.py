@@ -8,6 +8,7 @@ After every sync the source is re-indexed; the display notices the change by its
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import shutil
@@ -18,7 +19,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from pishow import imaging
+from pishow import cache, imaging
 from pishow.config import Config, Source
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
@@ -166,6 +167,8 @@ class SyncManager:
                         break
                     self._sync(src)
                     self.indexer.scan(self.get_config(), only=src.id)
+                cache.evict(self.conn, self.paths,  # the limit may have changed
+                            cache.limit_bytes(self.get_config(), self.paths, self.conn))
                 stale = time.monotonic() - self._last_local_scan > LOCAL_RESCAN_S
                 if self.rescan_requested or stale:
                     self.rescan_requested = False
@@ -177,7 +180,6 @@ class SyncManager:
             self._wake.clear()
 
     def _sync(self, src: Source) -> None:
-        cfg = self.get_config()
         dest = self.paths.library / src.id
         with self._lock:
             reset = src.id in self.reset_ids
@@ -185,12 +187,18 @@ class SyncManager:
         if reset and dest.is_dir() and dest.resolve().parent == self.paths.library.resolve():
             log.info("sync %s: the source moved, dropping the old copy", src.id)
             shutil.rmtree(dest, ignore_errors=True)
+        if reset and cache.is_cached_source(src):  # the old list is no longer true
+            self.indexer.forget_source(src.id)
+            self._remove_drive_copy(src.id)
         dest.mkdir(parents=True, exist_ok=True)
+        if cache.is_cached_source(src):
+            self._list(src, dest)
+            return
         local_count, _ = _folder_stats(dest)
         max_transfer = None
-        if cfg.system.max_library_gb > 0:
-            _, used = _folder_stats(self.paths.library)
-            max_transfer = int(cfg.system.max_library_gb * 1024**3) - used
+        # full copies (Dropbox links, picture addresses) leave 1 GB free on the card
+        with contextlib.suppress(OSError):
+            max_transfer = shutil.disk_usage(dest).free - cache.RESERVE_BYTES
         started = _now()
         run_id = self.conn.execute(
             "INSERT INTO sync_runs (source_id, started_at, status) VALUES (?, ?, 'running')",
@@ -236,6 +244,60 @@ class SyncManager:
         finally:
             self._process = None
             self.current = None
+        self._finish(src, run_id, status, message, log_path)
+
+    def _list(self, src: Source, dest: os.PathLike[str]) -> None:
+        """Read the list of pictures of a remote folder (ADR 0018); the pictures themselves
+        are loaded when they are needed."""
+        started = _now()
+        run_id = self.conn.execute(
+            "INSERT INTO sync_runs (source_id, started_at, status) VALUES (?, ?, 'running')",
+            (src.id, _iso(started))).lastrowid
+        self.current = src.id
+        self._cancelled = False
+        log_path = self.paths.sync_logs / f"{src.id}.log"
+        listing = self.paths.sync_logs / f".{src.id}.json"
+        status, message = "ok", ""
+        try:
+            self.write_rclone_config()
+            cmd = cache.list_command(src, self.paths.rclone_config)
+            with log_path.open("w") as log_file, listing.open("w") as out:
+                log_file.write(f"{_iso(started)} lsjson {cmd[2]}\n")
+                log_file.flush()
+                self._process = subprocess.Popen(
+                    cmd, stdout=out, stderr=log_file, text=True,
+                    preexec_fn=lambda: os.nice(10),  # noqa: PLW1509 – no threads in the child
+                )
+                try:
+                    code = self._process.wait(timeout=SYNC_TIMEOUT_S)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
+                    self._process.wait()
+                    code, message = -1, "timeout"
+            if self._cancelled:
+                code, message = -1, "cancelled"
+            if code != 0:
+                status = "error"
+                message = message or self._last_error(log_path) or f"rclone exit {code}"
+            else:
+                entries = cache.parse_listing(listing.read_text())
+                result = cache.apply_listing(self.conn, self.paths, src, entries,
+                                             cache.root(self.get_config(), self.paths))
+                with log_path.open("a") as log_file:
+                    log_file.write(f"{_iso(_now())} {result.seen} pictures, {result.added} new,"
+                                   f" {result.changed} changed, {result.removed} removed\n")
+                cache.evict(self.conn, self.paths,
+                            cache.limit_bytes(self.get_config(), self.paths, self.conn))
+        except (OSError, rclone.RcloneError, cache.ListingError) as exc:
+            status, message = "error", str(exc)
+        finally:
+            self._process = None
+            self.current = None
+            listing.unlink(missing_ok=True)
+        self._finish(src, run_id, status, message, log_path)
+
+    def _finish(self, src: Source, run_id: int | None, status: str, message: str,
+                log_path: os.PathLike[str]) -> None:
         self._trim_log(log_path)
         self.conn.execute(
             "UPDATE sync_runs SET status = ?, message = ?, finished_at = ? WHERE id = ?",
@@ -268,10 +330,19 @@ class SyncManager:
         except OSError:
             pass
 
+    def _remove_drive_copy(self, source_id: str) -> None:
+        """The cached pictures of a source on the cache drive (USB stick), if there is one."""
+        place = cache.root(self.get_config(), self.paths)
+        target = place / source_id
+        if place != self.paths.library and target.is_dir() \
+                and target.resolve().parent == place.resolve():
+            shutil.rmtree(target, ignore_errors=True)
+
     def remove_source_files(self, source_id: str) -> None:
-        """Delete the synchronized copy of a removed source."""
+        """Delete the copy or the cached pictures of a removed source."""
         target = self.paths.library / source_id
         if target.is_dir() and target.resolve().parent == self.paths.library.resolve():
             shutil.rmtree(target, ignore_errors=True)
+        self._remove_drive_copy(source_id)
         (self.paths.sync_logs / f"{source_id}.log").unlink(missing_ok=True)
         self.conn.execute("DELETE FROM sync_runs WHERE source_id = ?", (source_id,))

@@ -5,12 +5,34 @@
 (function () {
   "use strict";
 
-  // live companion view: reload the live part when the frame reports a change. The new
-  // picture is loaded and decoded first and the part is swapped in one step, so there is
-  // no empty frame in between; the frame's next picture is loaded ahead of time.
+  // feedback for the user: a short message at the bottom of the screen
+  var toastBox = document.querySelector("[data-toast]");
+  var toastTimer = null;
+  function toast(text, sticky) {
+    if (!toastBox) return;
+    clearTimeout(toastTimer);
+    toastBox.textContent = text || "";
+    toastBox.hidden = !text;
+    if (text && !sticky) toastTimer = setTimeout(function () { toastBox.hidden = true; }, 5000);
+  }
+  var T = document.documentElement.lang === "de" ? {
+    noAnswer: "Der Bilderrahmen antwortet nicht. Später erneut versuchen.",
+    lost: "Verbindung zum Bilderrahmen unterbrochen. Neuer Versuch läuft.",
+    failed: "Das hat nicht funktioniert. Erneut versuchen.",
+  } : {
+    noAnswer: "The frame does not answer. Try again later.",
+    lost: "Connection to the frame lost. Trying again.",
+    failed: "That did not work. Try again.",
+  };
+
+  // live view: it follows the frame in real time. The server sends an event when the
+  // picture, pause, screen or sync state changes; the live part is then loaded again. The
+  // new picture is loaded and decoded first and the part is swapped in one step, so there
+  // is no empty frame in between; the frame's next picture is loaded ahead of time.
   var live = document.querySelector("[data-live]");
   var ahead = null;  // keeps the preloaded next picture in the browser's memory
   var generation = 0;
+  var waiting = null;  // {kind, state, timer} after a button press, until the frame reacts
   function loaded(url) {
     return new Promise(function (resolve) {
       var img = new Image();
@@ -29,48 +51,197 @@
       ahead.src = url;
     }
   }
+  // the line under the picture fills until the next picture comes
+  var progressTimer = null;
+  function startProgress() {
+    clearInterval(progressTimer);
+    var bar = live.querySelector("[data-progress]");
+    if (!bar) return;
+    var total = +bar.getAttribute("data-total") || 1;
+    var end = Date.now() + (+bar.getAttribute("data-left") || 0) * 1000;
+    var fill = bar.querySelector("span");
+    var tick = function () {
+      var left = Math.max(0, (end - Date.now()) / 1000);
+      fill.style.width = (100 * (1 - left / total)).toFixed(2) + "%";
+      bar.setAttribute("aria-valuenow", Math.round(total - left));
+    };
+    tick();
+    progressTimer = setInterval(tick, 250);
+  }
+  // a button that waits for the end of the screen's dead time counts down and comes back
+  var waitTimer = null;
+  function startWait() {
+    clearInterval(waitTimer);
+    var button = live.querySelector("[data-wait]");
+    if (!button) return;
+    var count = button.querySelector("[data-count]");
+    var seconds = +button.getAttribute("data-wait") || 0;
+    busy(button, true);
+    if (seconds <= 0) return;  // the switch is pending: the server's event comes back
+    var end = Date.now() + seconds * 1000;
+    var tick = function () {
+      var left = Math.ceil((end - Date.now()) / 1000);
+      if (count) count.textContent = left > 0 ? String(left) : "";
+      if (left <= 0) { clearInterval(waitTimer); refresh(); }
+    };
+    tick();
+    waitTimer = setInterval(tick, 1000);
+  }
+  function stateOf(root) {
+    var now = root.querySelector("[data-state]");
+    return now ? now.getAttribute("data-state") : "";
+  }
+  function settle() {
+    if (!waiting) return;
+    clearTimeout(waiting.timer);
+    waiting = null;
+  }
   function refresh() {
     var mine = ++generation;
-    fetch(live.getAttribute("data-live"), { headers: { "X-Requested-With": "fetch" } })
-      .then(function (r) { return r.ok ? r.text() : null; })
+    return fetch(live.getAttribute("data-live"),
+                 { headers: { "X-Requested-With": "fetch" }, redirect: "manual" })
+      .then(function (r) {
+        // signed out or access changed: the server sends the sign-in page instead
+        if (r.type === "opaqueredirect" || r.redirected || r.status === 401 || r.status === 403) {
+          location.assign("/login?next=/");
+          return null;
+        }
+        return r.ok ? r.text() : null;
+      })
       .then(function (html) {
         if (html === null || mine !== generation) return;
         var next = document.createElement("template");
         next.innerHTML = html;
+        // after a button press keep the busy look until the frame has really reacted
+        if (waiting && stateOf(next.content) === waiting.state) return;
         var img = next.content.querySelector(".frame img");
         var old = live.querySelector(".frame img");
         var url = img && img.getAttribute("src");
         var wait = url && (!old || old.getAttribute("src") !== url) ? loaded(url) : Promise.resolve();
         return wait.then(function () {
           if (mine !== generation) return;
+          settle();
           live.replaceChildren(next.content);
           preloadNext();
+          startProgress();
+          startWait();
         });
-      });
+      })
+      .catch(function () {});
   }
-  if (live) preloadNext();
+  if (live) { preloadNext(); startProgress(); startWait(); }
   if (live && window.EventSource) {
-    var first = true;
-    var source = new EventSource("/api/v1/events");
-    source.addEventListener("status", function () {
-      if (first) { first = false; return; }  // the page is already current
-      refresh();
+    var dot = document.querySelector("[data-live-dot]");
+    var source = null, retry = 2000, retryTimer = null, lostTimer = null;
+    var connect = function () {
+      clearTimeout(retryTimer);
+      source = new EventSource("/api/v1/events");
+      source.addEventListener("open", function () {
+        retry = 2000;
+        clearTimeout(lostTimer);
+        if (dot) dot.hidden = false;
+        if (toastBox && toastBox.getAttribute("data-lost")) {
+          toastBox.removeAttribute("data-lost");
+          toast("");
+        }
+      });
+      source.addEventListener("error", function (event) {
+        if (event.target !== source) return;  // an old stream, closed on purpose
+        if (dot) dot.hidden = true;
+        // a page change also ends the stream: tell only when it stays away
+        clearTimeout(lostTimer);
+        lostTimer = setTimeout(function () {
+          if (toastBox) toastBox.setAttribute("data-lost", "1");
+          toast(T.lost, true);
+        }, 3000);
+        if (event.target.readyState === EventSource.CLOSED) {  // the browser gave up: retry
+          retryTimer = setTimeout(connect, retry);
+          retry = Math.min(retry * 2, 30000);
+        }
+      });
+      // also the first event: the picture may have changed since the page was made
+      source.addEventListener("status", function () { refresh(); });
+    };
+    connect();
+    // a hidden page does not need the stream; the Pi polls the frame for each one
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        clearTimeout(retryTimer);
+        clearTimeout(lostTimer);
+        if (source) source.close();
+        source = null;
+      } else if (!source) {
+        connect();
+      }
     });
   }
 
-  // forms with data-fetch: POST without leaving the page
+  // a pressed button shows at once that it works: it turns busy and blocks a second press;
+  // in the live view the picture dims (or shows the preloaded next picture) until the
+  // frame reports the change
+  function busy(button, on) {
+    if (!button) return;
+    button.classList.toggle("busy", on);
+    if (on) button.setAttribute("aria-busy", "true"); else button.removeAttribute("aria-busy");
+  }
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    var question = form.getAttribute("data-confirm");
+    var button = event.submitter || form.querySelector("[type=submit]");
+    var question = form.getAttribute("data-confirm") ||
+      (button && button.getAttribute("data-confirm-button"));
     if (question && !window.confirm(question)) {
       event.preventDefault();
       return;
     }
-    if (!form.hasAttribute("data-fetch")) return;
+    if (!form.hasAttribute("data-fetch")) {
+      // a normal form: the page loads again; block a second press meanwhile
+      setTimeout(function () { busy(button, true); if (button) button.disabled = true; }, 0);
+      return;
+    }
     event.preventDefault();
+    if (button && button.disabled) return;
+    busy(button, true);
+    if (button) button.disabled = true;
+    if (live && form.hasAttribute("data-expect")) {
+      var frame = live.querySelector(".frame");
+      var img = live.querySelector(".frame img");
+      if (form.hasAttribute("data-optimistic") && img && ahead && ahead.complete &&
+          ahead.naturalWidth) {
+        img.src = ahead.src;  // the frame shows this picture next: show it at once
+        var side = live.querySelector(".now-side");
+        if (side) side.classList.add("changing");
+      } else if (frame) {
+        frame.classList.add("changing");
+      }
+      settle();
+      var image = form.getAttribute("data-expect") === "image";
+      waiting = { state: stateOf(live), timer: setTimeout(function () {
+        waiting = null;
+        toast(T.noAnswer);
+        refresh();
+      }, image ? 8000 : 20000) };
+    }
     fetch(form.action, {
       method: "POST", body: new FormData(form), headers: { "X-Requested-With": "fetch" },
-    }).then(function () { if (live) refresh(); });
+    }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      if (live) refresh();
+    }).catch(function () {
+      settle();
+      toast(T.failed);
+      busy(button, false);
+      if (button) button.disabled = false;
+      if (live) refresh();
+    });
+  });
+
+  // back/forward cache: a page that comes back must not keep its buttons blocked
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted) return;
+    document.querySelectorAll("button.busy").forEach(function (b) {
+      busy(b, false);
+      b.disabled = false;
+    });
   });
 
   // language select submits itself
@@ -95,18 +266,30 @@
 
   // pishow's own update: poll until it is done, then load the page again (GET, so that
   // the form is not sent twice). The server restarts meanwhile; failed requests retry.
+  // self-update: the log follows while it runs; the page reloads when it has ended.
+  // The server restarts during the update, so failed requests are simply tried again.
   var updating = document.querySelector("[data-update-running]");
   if (updating) {
+    var logBox = updating.querySelector("[data-update-log]");
     var poll = function () {
       fetch(updating.getAttribute("data-update-running"), { headers: { "X-Requested-With": "fetch" } })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (s) {
+          if (s && logBox && s.log) {
+            var atEnd = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 8;
+            var text = s.log.join("\n");
+            if (logBox.textContent !== text) {
+              logBox.textContent = text;
+              if (atEnd) logBox.scrollTop = logBox.scrollHeight;  // stay at the newest line
+            }
+          }
           if (s && !s.running) window.location.assign(window.location.pathname + "?updated=" + Date.now() + "#update");
-          else setTimeout(poll, 5000);
+          else setTimeout(poll, 2000);
         })
-        .catch(function () { setTimeout(poll, 5000); });
+        .catch(function () { setTimeout(poll, 3000); });
     };
-    setTimeout(poll, 5000);
+    if (logBox) logBox.scrollTop = logBox.scrollHeight;
+    setTimeout(poll, 2000);
   }
 
   // upload: pictures dropped anywhere on the form go into its file field
@@ -126,7 +309,7 @@
       event.preventDefault();
       if (!event.dataTransfer || !event.dataTransfer.files.length) return;
       input.files = event.dataTransfer.files;
-      form.submit();
+      form.requestSubmit ? form.requestSubmit() : form.submit();
     });
   });
 
@@ -153,33 +336,132 @@
     if (!isNaN(d)) el.textContent = d.toLocaleString(document.documentElement.lang);
   });
 
-  // overlay settings: the diagram follows position and distances while they change
+  // overlay settings: the drawing follows the fields while they change. The box holds the
+  // template filled with an invented picture; the server fills it in (same rules as on the
+  // frame), the browser measures the text. Geometry as in _overlay_diagram.html.
   var diagram = document.querySelector("[data-overlay-diagram]");
   if (diagram) {
-    var W = 160, H = 90, BW = 52, BH = 17;
+    var W = 160, H = 90, Q = 12.6;
+    var NS = "http://www.w3.org/2000/svg";
     var field = function (name) { return document.getElementById("f-" + name); };
-    var pct = function (name) {
+    var num = function (name, lo, hi, dflt) {
       var n = parseFloat((field(name) || {}).value);
-      return isNaN(n) ? 0 : Math.min(25, Math.max(0, n));
+      return isNaN(n) ? dflt : Math.min(hi, Math.max(lo, n));
     };
+    var set = function (el, attrs) {
+      Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+    };
+    var box = diagram.querySelector("[data-box]");
+    var lines = Array.prototype.map.call(box.querySelectorAll("text"), function (t) { return t.textContent; });
     var draw = function () {
       var pos = (field("position") || {}).value || "bottom-left";
+      var qpos = (field("qr_position") || {}).value || "off";
+      var switchEl = diagram.closest("form").querySelector("[name=enabled]");
+      var enabled = switchEl ? switchEl.checked : true;
       var right = /right$/.test(pos), top = /^top/.test(pos);
-      var mx = pct("margin_x_pct") * W / 100, my = pct("margin_y_pct") * H / 100;
-      var bx = right ? W - mx - BW : mx, by = top ? my : H - my - BH;
-      var set = function (el, attrs) {
-        Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
-      };
-      set(diagram.querySelector("[data-box]"), { transform: "translate(" + bx + " " + by + ")" });
+      var fs = Math.max(3.6, H * num("size_pct", 1, 10, 3) / 100), fs2 = fs * 0.8;
+      box.querySelectorAll("text").forEach(function (t) { t.remove(); });
+      var y = fs * 0.5, width = 0, texts = [];
+      lines.forEach(function (line, i) {
+        var size = i ? fs2 : fs;
+        var t = document.createElementNS(NS, "text");
+        t.setAttribute("class", i ? "more" : "first");
+        t.setAttribute("font-size", size.toFixed(2));
+        t.setAttribute("y", (y + size).toFixed(1));
+        t.textContent = line;
+        box.appendChild(t);
+        texts.push(t);
+        var w = t.getComputedTextLength ? t.getComputedTextLength() : 0;
+        width = Math.max(width, w || line.length * size * 0.55);
+        y += size * 1.38;
+      });
+      var BW = width + 1.6 * fs, BH = y - fs * 0.38 + fs * 0.5;
+      texts.forEach(function (t) {
+        t.setAttribute("x", (right ? BW - 0.8 * fs : 0.8 * fs).toFixed(1));
+        if (right) t.setAttribute("text-anchor", "end"); else t.removeAttribute("text-anchor");
+      });
+      var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
+      var reserve = qpos === pos ? Q * 1.1 : 0;  // the box moves beside the QR code
+      var bx = right ? W - mx - reserve - BW : mx + reserve, by = top ? my : H - my - BH;
+      var nearX = reserve ? (right ? W - mx : mx) : (right ? bx + BW : bx);
+      box.hidden = !lines.length || !enabled;
+      set(box, { transform: "translate(" + bx.toFixed(1) + " " + by.toFixed(1) + ")" });
+      set(box.querySelector("[data-box-bg]"), {
+        width: BW.toFixed(1), height: BH.toFixed(1), rx: (fs * 0.6).toFixed(1),
+        "fill-opacity": (num("background_pct", 0, 100, 45) / 100).toFixed(2) });
+      var qr = diagram.querySelector("[data-qr]");
+      qr.hidden = qpos === "off";
+      set(qr, {
+        transform: "translate(" + (/right$/.test(qpos) ? W - mx - Q : mx) + " " +
+          (/^top/.test(qpos) ? my : H - my - Q) + ")",
+        opacity: (num("qr_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
       set(diagram.querySelector("[data-dim-x]"), {
-        x1: right ? W : 0, x2: right ? bx + BW : bx, y1: by + BH / 2, y2: by + BH / 2 });
+        x1: right ? W : 0, x2: nearX, y1: by + BH / 2, y2: by + BH / 2 });
       set(diagram.querySelector("[data-dim-y]"), {
         x1: bx + BW / 2, x2: bx + BW / 2, y1: top ? 0 : H, y2: top ? by : by + BH });
     };
-    ["position", "margin_x_pct", "margin_y_pct"].forEach(function (name) {
-      var el = field(name);
-      if (el) { el.addEventListener("input", draw); el.addEventListener("change", draw); }
+    var timer = null, asked = 0;
+    var resample = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        var mine = ++asked;
+        fetch(diagram.getAttribute("data-sample") + "?template=" +
+              encodeURIComponent(field("template").value), { headers: { "X-Requested-With": "fetch" } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) { if (d && mine === asked) { lines = d.lines; draw(); } })
+          .catch(function () {});
+      }, 250);
+    };
+    var form = diagram.closest("form");
+    form.addEventListener("input", function (e) { if (e.target.name === "template") resample(); else draw(); });
+    form.addEventListener("change", draw);
+    draw();
+  }
+
+  // placeholder chips: a click puts the placeholder into the template where the cursor is
+  document.querySelectorAll("[data-placeholders]").forEach(function (box) {
+    var area = document.getElementById(box.getAttribute("data-placeholders"));
+    if (!area) return;
+    box.addEventListener("click", function (event) {
+      var chip = event.target.closest("[data-insert]");
+      if (!chip) return;
+      var text = chip.getAttribute("data-insert");
+      var start = area.selectionStart, end = area.selectionEnd;
+      area.value = area.value.slice(0, start) + text + area.value.slice(end);
+      area.focus();
+      area.selectionStart = area.selectionEnd = start + text.length;
+      area.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  });
+
+  // covered edges: the drawing follows the fields, and the frame shows its test picture
+  var edges = document.querySelector("[data-edges]");
+  if (edges) {
+    var sides = ["top", "right", "bottom", "left"];
+    var value = function (side) {
+      var n = parseInt((document.getElementById("f-edge_" + side + "_pct") || {}).value, 10);
+      return isNaN(n) ? 0 : Math.min(20, Math.max(0, n));
+    };
+    var pending = null;
+    var update = function () {
+      var v = {};
+      sides.forEach(function (s) { v[s] = value(s); });
+      var rect = edges.querySelector("[data-edges-visible]");
+      rect.setAttribute("x", (160 * v.left / 100).toFixed(1));
+      rect.setAttribute("y", (90 * v.top / 100).toFixed(1));
+      rect.setAttribute("width", (160 * (100 - v.left - v.right) / 100).toFixed(1));
+      rect.setAttribute("height", (90 * (100 - v.top - v.bottom) / 100).toFixed(1));
+      clearTimeout(pending);
+      pending = setTimeout(function () {
+        var body = new FormData();
+        sides.forEach(function (s) { body.append("edge_" + s + "_pct", v[s]); });
+        fetch(edges.getAttribute("data-edges"), {
+          method: "POST", body: body, headers: { "X-Requested-With": "fetch" } })
+          .then(function (r) { edges.querySelector("[data-edges-live]").hidden = !r.ok; })
+          .catch(function () {});
+      }, 200);
+    };
+    edges.addEventListener("input", update);
   }
 
   // Settings › Slideshow: share of each source while weights and selection change

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
 import time
@@ -16,11 +17,11 @@ from typing import Any
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import RedirectResponse, Response
+from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from pishow import cache, examples, i18n, overlay, selfupdate, system, updatecheck, wifi
 from pishow import config as config_mod
-from pishow import examples, i18n, overlay, selfupdate, system, updatecheck, wifi
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
 from pishow.playlist import load_candidates, shares
@@ -46,6 +47,7 @@ SECTIONS = {
     "display": config_mod.Display,
 }
 LOGIN_WINDOW_S, LOGIN_MAX_FAILURES = 300, 10
+log = logging.getLogger(__name__)
 
 
 def _redirect(url: str) -> Response:
@@ -80,7 +82,9 @@ async def home(request: Request) -> Response:
         portrait = not portrait
     next_id = display.get("next_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
+    only_examples = [s.id for s in cfg.sources if s.enabled] == [examples.SOURCE_ID]
     return render(request, template, status=status, recent=recent, portrait=portrait,
+                  only_examples=only_examples,
                   current=_summary(request, status["image"]) if status["image"] else None,
                   next_url=f"/api/v1/images/{next_id}/preview" if next_id else "")
 
@@ -144,6 +148,15 @@ async def control(request: Request) -> Response:
         await run_in_threadpool(c.display, cmd)
     elif action in ("on", "off", "auto"):
         await run_in_threadpool(c.display, "display", state=action)
+    elif action == "edges":  # test picture on the screen while the edges are set
+        require(request, "admin")
+        form = await request.form()
+        try:
+            edges = {k: int(str(form.get(f"edge_{k}_pct", "0")) or 0)
+                     for k in ("top", "right", "bottom", "left")}
+        except ValueError as exc:
+            raise HTTPException(400) from exc
+        await run_in_threadpool(c.display, "edges", **edges)
     elif action == "show":
         form = await request.form()
         try:
@@ -212,7 +225,7 @@ async def setup(request: Request) -> Response:
         else:
             c.credentials.update(admin_password=hash_password(pw))
             request.session["admin"] = True
-            return _redirect("/settings")
+            return _redirect("/")  # the example pictures play; the live view shows what next
     return render(request, "setup.html", error=error)
 
 
@@ -276,13 +289,23 @@ async def section(request: Request) -> Response:
         f.error = errors.get(f.name, "")
     extra: dict[str, Any] = {}
     if name == "overlay":
-        extra["placeholders"] = overlay.PLACEHOLDERS
+        sample = overlay.sample_values(language(request))
+        extra.update(placeholders=[(p, sample[p]) for p in overlay.PLACEHOLDERS],
+                     sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
         extra.update(mix_rows=_mix_rows(c, cfg, current), weights=config_mod.WEIGHTS,
                      weight_values=config_mod.WEIGHT_VALUES)
     return render(request, "section.html", section=name, fields=fields_, saved=saved,
                   errors=errors, sources=cfg.sources, status_code=422 if errors else 200,
                   **extra)
+
+
+async def overlay_sample(request: Request) -> Response:
+    """The overlay lines of the invented picture for a template (drawing in the settings)."""
+    require(request, "admin")
+    template = request.query_params.get("template", "")[:2000]
+    lines = overlay.render(template, overlay.sample_values(language(request)))
+    return JSONResponse({"lines": lines})
 
 
 def _parse_mix(form: Any, sources: list[Source]) -> tuple[list[Source], dict[str, str]]:
@@ -303,7 +326,8 @@ def _parse_mix(form: Any, sources: list[Source]) -> tuple[list[Source], dict[str
 def _mix_rows(c: Any, cfg: Any, show: Any) -> list[dict[str, Any]]:
     """The sources with their pictures and share as the slideshow would mix them."""
     counts: dict[str, int] = {}
-    for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources}):
+    for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources},
+                                show.exclude_terms()):
         counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
     chosen = set(show.sources)
     active = {s.id: counts.get(s.id, 0) for s in cfg.sources
@@ -467,6 +491,30 @@ async def source_action(request: Request) -> Response:
 
 
 UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
+CACHE_FIELDS = ["cache", "cache_gb"]
+
+
+def _cache_info(c: Any) -> dict[str, Any]:
+    count, used = cache.usage(c.conn)
+    cfg = c.config()
+    current = cfg.system.cache_dir
+    choices = cache.drives()
+    if current and current not in choices:
+        choices.append(current)
+    return {"count": count, "used": used,
+            "limit": cache.limit_bytes(cfg, c.paths, c.conn),
+            "remote": any(cache.is_cached_source(s) for s in cfg.sources),
+            "dir": current, "drives": choices,
+            "problem": cache.drive_problem(cfg, c.paths)}
+
+
+def _remove_cache_strays(c: Any) -> None:
+    """After emptying: remove what an earlier cache place left on the drive or the card."""
+    place = cache.root(c.config(), c.paths)
+    for base in {c.paths.library, place}:
+        for src in c.config().sources:
+            if cache.is_cached_source(src):
+                cache.remove_strays(c.conn, base / src.id)
 
 
 async def system_page(request: Request) -> Response:
@@ -481,11 +529,19 @@ async def system_page(request: Request) -> Response:
         if what == "access":
             companion, errors = forms.parse(form, config_mod.Companion,
                                             ["public", "recent_count"], cfg.companion)
-            system_cfg, errors2 = forms.parse(form, config_mod.System,
-                                              ["max_library_gb"], cfg.system)
-            errors.update(errors2)
             if not errors:
-                cfg = replace(cfg, companion=companion, system=system_cfg)
+                cfg = replace(cfg, companion=companion)
+                c.save_config(cfg)
+                message = "saved"
+        elif what == "cache":
+            system_cfg, errors = forms.parse(form, config_mod.System, CACHE_FIELDS, cfg.system)
+            folder = str(form.get("cache_dir", "")).strip()
+            if folder and not folder.startswith("/"):
+                errors["cache_dir"] = "absolute_path"
+            elif not errors:
+                system_cfg = replace(system_cfg, cache_dir=folder)
+            if not errors:
+                cfg = replace(cfg, system=system_cfg)
                 c.save_config(cfg)
                 message = "saved"
         elif what == "password":
@@ -500,6 +556,24 @@ async def system_page(request: Request) -> Response:
             else:
                 c.credentials.update(admin_password=hash_password(pw))
                 message = "password_changed"
+        elif what == "certificate" and request.app.state.https_port:
+            cert_file, key_file = form.get("cert"), form.get("key")
+            cert_data = await cert_file.read(tls.MAX_PEM + 1) if hasattr(cert_file, "read") else b""
+            key_data = await key_file.read(tls.MAX_PEM + 1) if hasattr(key_file, "read") else b""
+            error = await run_in_threadpool(tls.install_custom, c.paths, cert_data, key_data)
+            if error:
+                errors["cert"] = error
+            else:
+                _reload_tls(request)
+                message = "cert_installed"
+        elif what == "certificate_reset" and request.app.state.https_port:
+            await run_in_threadpool(tls.remove_custom, c.paths)
+            _reload_tls(request)
+            message = "cert_reset"
+        elif what == "clear_cache":
+            await run_in_threadpool(cache.clear, c.conn)
+            await run_in_threadpool(_remove_cache_strays, c)
+            message = "cache_cleared"
         elif what == "token":
             c.credentials.update(api_token=new_token())
             message = "token_renewed"
@@ -523,23 +597,33 @@ async def system_page(request: Request) -> Response:
             ok = await run_in_threadpool(system.set_auto_updates, on)
             message = ("auto_updates_on" if on else "auto_updates_off") if ok else \
                 "auto_updates_failed"
-    fields_ = forms.section_fields(cfg.companion, ["public", "recent_count"]) + \
-        forms.section_fields(cfg.system, ["max_library_gb"])
+    fields_ = forms.section_fields(cfg.companion, ["public", "recent_count"])
+    cache_fields = forms.section_fields(cfg.system, CACHE_FIELDS)
     update_fields = forms.section_fields(cfg.system, UPDATE_FIELDS)
-    for f in fields_ + update_fields:
+    for f in fields_ + update_fields + cache_fields:
         f.error = errors.get(f.name, "")
     info = await run_in_threadpool(system.info, c.paths.data_dir)
     display = await run_in_threadpool(c.display, "status")
     auto_updates = await run_in_threadpool(system.auto_updates)
     self_update = await run_in_threadpool(selfupdate.state)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
-                  info=info, display=display, token=c.credentials.load().api_token,
+                  info=info, display=display, cache_info=_cache_info(c), cache_fields=cache_fields,
+                  token=c.credentials.load().api_token,
                   auto_updates=auto_updates, self_update=self_update,
                   update_fields=update_fields,
                   update_available=updatecheck.available(VERSION),
                   update_command=updatecheck.UPDATE_COMMAND,
-                  tls_fingerprint=tls.fingerprint(c.paths) if request.app.state.https_port else "",
+                  tls_info=tls.info(c.paths) if request.app.state.https_port else {},
                   status_code=422 if errors else 200)
+
+
+def _reload_tls(request: Request) -> None:
+    reload = request.app.state.reload_tls
+    if reload is not None:
+        try:
+            reload()
+        except Exception:  # the old certificate stays until the next start
+            log.exception("tls reload")
 
 
 async def wifi_page(request: Request) -> Response:
@@ -553,12 +637,21 @@ async def wifi_page(request: Request) -> Response:
         if kind == "scan":
             ok, message = await run_in_threadpool(wifi.scan)
             message = "" if ok else message
-        elif kind == "connect":
+        elif kind in ("connect", "add"):
             ssid = str(form.get("ssid_other", "")).strip() or str(form.get("ssid", ""))
+            how = wifi.connect if kind == "connect" else wifi.add
             ok, message = await run_in_threadpool(
-                wifi.connect, ssid, str(form.get("password", "")), form.get("hidden") == "on")
+                how, ssid, str(form.get("password", "")), form.get("hidden") == "on")
             if ok:
-                message = i18n.t(lang, "wifi_connecting", ssid=ssid)
+                message = i18n.t(lang, "wifi_connecting" if kind == "connect" else "wifi_added",
+                                 ssid=ssid)
+            elif message.startswith("already"):
+                message = i18n.t(lang, "wifi_full", n=wifi.MAX_NETWORKS)
+        elif kind == "up":
+            st = await run_in_threadpool(wifi.state)
+            ok, message = await run_in_threadpool(
+                wifi.order, wifi.move_up(st.saved, str(form.get("name", ""))))
+            message = i18n.t(lang, "wifi_order_saved") if ok else message
         elif kind == "forget":
             ok, message = await run_in_threadpool(wifi.forget, str(form.get("name", "")))
             message = i18n.t(lang, "wifi_forgotten") if ok else message
@@ -567,6 +660,7 @@ async def wifi_page(request: Request) -> Response:
             message = i18n.t(lang, "saved") if ok else message
     st = await run_in_threadpool(wifi.state)
     return render(request, "wifi.html", st=st, ok=ok, message=message,
+                  max_networks=wifi.MAX_NETWORKS,
                   status_code=200 if ok else 422)
 
 
@@ -594,9 +688,10 @@ async def api_page(request: Request) -> Response:
     if ":" in host:
         host = f"[{host}]"
     http_port = int(os.environ.get("PISHOW_PORT", "80"))
-    http_base = f"http://{host}{'' if http_port == 80 else f':{http_port}'}/api/v1"
     has_https = request.app.state.https_port is not None
-    https_base = https_url(request, "/api/v1") if has_https else http_base
+    base = https_url(request, "/api/v1") if has_https else (
+        f"http://{host}{'' if http_port == 80 else f':{http_port}'}/api/v1")
+    insecure = "-k " if has_https and not tls.is_custom(core(request).paths) else ""
     level = cfg.companion.public  # what works over HTTP without the token
     rows = []
     for key, method, path, admin in API_COMMANDS:
@@ -604,10 +699,9 @@ async def api_page(request: Request) -> Response:
         anonymous = not admin and LEVELS[level] >= LEVELS[open_level]
         verb = "" if method == "GET" else "-X POST "
         if anonymous:
-            cmd = f"curl {verb}{http_base}{path}"
+            cmd = f"curl {insecure}{verb}{base}{path}"
         else:
-            insecure = "-k " if has_https else ""
-            cmd = f'curl {insecure}{verb}-H "Authorization: Bearer $TOKEN" {https_base}{path}'
+            cmd = f'curl {insecure}{verb}-H "Authorization: Bearer $TOKEN" {base}{path}'
         rows.append((key, cmd, anonymous))
     return render(request, "api.html", rows=rows, level=level, has_https=has_https)
 
@@ -629,5 +723,6 @@ routes = [
     Route("/settings/system", system_page, methods=["GET", "POST"]),
     Route("/settings/api", api_page),
     Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
+    Route("/settings/overlay/sample", overlay_sample),
     Route("/settings/{section}", section, methods=["GET", "POST"]),
 ]

@@ -19,11 +19,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PIL import Image
-
 from pishow import imaging
+from pishow.cache import is_cached_source
 from pishow.config import Config, Source
-from pishow.metadata import read_metadata
 from pishow.paths import Paths
 
 log = logging.getLogger(__name__)
@@ -72,25 +70,9 @@ def _now() -> str:
 
 def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
                 st: os.stat_result, scan: int, existing: sqlite3.Row | None) -> str:
-    status = "ok"
-    fields: dict[str, object] = {}
-    try:
-        with Image.open(full) as img:
-            md = read_metadata(img)
-        fields = {
-            "taken_at": md.taken_at, "width": md.width, "height": md.height,
-            "camera": md.camera, "lens": md.lens, "exposure_time": md.exposure_time,
-            "f_number": md.f_number, "iso": md.iso, "focal_length": md.focal_length,
-            "gps_lat": md.gps_lat, "gps_lon": md.gps_lon, "title": md.title,
-            "description": md.description, "keywords": ", ".join(md.keywords) or None,
-            "rating": md.rating, "place": md.place,
-        }
-        if not md.taken_at and src.type == "image_url":  # webcams: the time of the change
-            fields["taken_at"] = datetime.fromtimestamp(st.st_mtime).isoformat(
-                timespec="seconds")
-    except Exception as exc:
-        log.warning("index: cannot read %s: %s", full, exc)
-        status = "broken"
+    from pishow.cache import read_fields
+
+    status, fields = read_fields(src, full, st)
     row = {
         "source_id": src.id, "path": str(full), "relpath": str(full.relative_to(root)),
         "size": st.st_size, "mtime": st.st_mtime, "status": status, "indexed_at": _now(),
@@ -150,6 +132,8 @@ class Indexer:
         for src in active:
             if only and src.id != only:
                 continue
+            if is_cached_source(src):
+                continue  # rows come from the listing of the folder (cache.py, ADR 0018)
             root = source_root(self.paths, src)
             if not root.is_dir():
                 # an unmounted disk must not empty the slideshow: keep the rows
@@ -189,6 +173,13 @@ class Indexer:
                 self.ensure_preview(image_id, full, "t")
         log.info("index: %s", result)
         return result
+
+    def forget_source(self, source_id: str) -> None:
+        """Remove all rows of a source (its folder moved to another place)."""
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT id FROM images WHERE source_id = ?", (source_id,)).fetchall()
+            self._delete(row["id"] for row in rows)
 
     def _delete(self, image_ids: Iterator[int]) -> None:
         for image_id in image_ids:

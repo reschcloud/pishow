@@ -87,18 +87,25 @@ tried yet.
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
   place, camera, exposure, keywords, folder … with a template you can edit; distance from
   the edges adjustable. Optionally a QR code with the address of the web interface.
-- Companion page for the phone: the current picture with date, place, camera and source,
-  previous / pause / next / display off, and the recently shown pictures as a list. The
-  next picture is loaded ahead, so the page changes with the frame. Installable as an app.
+- Live view for the phone: the current picture with date, place, camera and source,
+  previous / pause / next / screen off, and the recently shown pictures as a list. It
+  follows the frame in real time and shows at once that a button works. Installable as
+  an app.
 - Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
   daily schedule. On a Raspberry Pi 5 it can also put the whole Pi to sleep while the
   display is off ([Sleep](#sleep-raspberry-pi-5)).
 - REST API for scripts and home automation, including shutdown and restart
   ([docs/api.md](docs/api.md)); Settings › API lists the most used commands ready to copy.
-- WLAN in the web interface (Settings › WLAN). When no network is reachable, the frame
-  opens its own setup WLAN and shows a QR code to join it ([WLAN](#wlan)).
-- Settings only over HTTPS with a self-signed certificate; the companion page also over
-  plain HTTP.
+- Large remote folders: the frame reads only the list and loads each picture when it
+  needs it, into a cache on the SD card or a USB stick with a size you set
+  ([Cache](#cache)).
+- Hide pictures by words in the file name, folder or picture info (Settings › Slideshow).
+- Covered screen edges: a black border of its own size at each side, with a test picture
+  (Settings › Screen).
+- WLAN in the web interface (Settings › WLAN), up to 3 networks tried in order. When no
+  network is reachable, the frame opens its own setup WLAN and shows a QR code to join it
+  ([WLAN](#wlan)).
+- All pages over HTTPS, with a self-signed certificate or your own ([HTTPS](#https)).
 - Automatic security updates of the operating system (unattended-upgrades), switched on
   or off under Settings › System; off until you switch them on.
 - Updates itself from the web interface, by a click or automatically in a time window
@@ -233,7 +240,7 @@ window. Older Pis do not offer the setting.
 |---|---|
 | `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords, `pishow.env` service settings |
 | `/var/lib/pishow/pishow.db` | picture index and history |
-| `/var/lib/pishow/library/` | synchronized copies of remote sources |
+| `/var/lib/pishow/library/` | cache of remote folders, copies of Dropbox links and picture addresses |
 | `/var/lib/pishow/uploads/` | pictures uploaded in the web interface (back them up!) |
 | `/var/lib/pishow/examples/` | the example pictures |
 | `/var/lib/pishow/cache/` | thumbnails (can be deleted) |
@@ -253,22 +260,35 @@ switches back to the previously installed version (the last three are kept).
 
 ### HTTPS
 
-The settings, the sign-in and the API token work only over HTTPS; `http://…/settings`
-forwards there. The Pi creates its own certificate at the first start (valid 10 years,
-renewed by itself). Browsers do not know it and warn once per device: compare the
-fingerprint under **Settings › System › HTTPS certificate** and accept it. Scripts use
-`curl -k` (see Settings › API). The companion page and the QR code on the screen stay on
-`http://`, so guests see no warning.
+All pages and the API work only over HTTPS; `http://…` forwards there. The Pi creates
+its own certificate at the first start (valid 10 years, renewed by itself). Browsers do
+not know it and warn once per device: compare the fingerprint under **Settings › System ›
+HTTPS certificate** and accept it. Scripts use `curl -k` (see Settings › API). To avoid
+the warning, upload your own certificate and key (PEM) on the same page, for example from
+your own certificate authority for the name of the frame.
+
+### Cache
+
+Nextcloud, WebDAV, SFTP and SMB folders are not copied completely. A sync reads only the
+list of pictures; the frame loads a picture when it shows it, and the next one while the
+current one is on screen. Loaded pictures stay in the cache until it is full; then the
+pictures loaded first leave first. Without network the frame shows the cached pictures.
+**Settings › System › Cache** sets on/off, the size (0: automatic, half the card) and the
+storage place: the SD card or a USB drive mounted below `/media` or `/mnt`. The user
+`pishow` must be allowed to write on the drive (for FAT/exFAT sticks mount with
+`uid=pishow`). If the drive is missing, the frame uses the SD card until it is back.
 
 ### WLAN
 
-**Settings › WLAN** shows the network the frame uses, the networks around and the saved
-ones; there you connect to another network (also hidden ones) or remove one. This needs
+**Settings › WLAN** shows the network the frame uses, the networks around and up to 3
+saved ones; there you add a network, connect to another network (also hidden ones), move
+one up or remove one. Without a connection the frame tries the saved networks in this
+order. This needs
 NetworkManager, which Raspberry Pi OS uses since bookworm.
 
 When the frame finds no network for 90 seconds (new place, new router), it opens its own
 WLAN `pishow-xxxx` and shows on the screen a QR code to join it (name and password are
-written below) and a second one for `http://10.42.0.1/`. Choose your WLAN there; the
+written below) and a second one for `https://10.42.0.1/`. Choose your WLAN there; the
 frame switches at once, so connect your phone to your own WLAN again. If the connection
 fails, the setup WLAN comes back after about a minute. Without visitors the frame tries
 the known networks again every 10 minutes. The setup WLAN can be switched off on the same

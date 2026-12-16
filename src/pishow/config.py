@@ -9,6 +9,7 @@ Passwords are not in this file but in credentials.toml (see credentials.py).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import re
@@ -62,6 +63,12 @@ class Slideshow:
     fit: str = field(default="blur", metadata=_choice(*FITS))
     mix: str = field(default="pictures", metadata=_choice(*MIXES))
     sources: list[str] = field(default_factory=list)  # empty: all enabled sources
+    # one text per line: pictures whose name, path or metadata hold one of them (any case)
+    # are not loaded and not shown
+    exclude: str = ""
+
+    def exclude_terms(self) -> list[str]:
+        return [t.strip().casefold() for t in self.exclude.splitlines() if t.strip()]
 
 
 @dataclass
@@ -69,12 +76,14 @@ class Overlay:
     enabled: bool = True
     template: str = "{title}\n{date}"
     position: str = field(default="bottom-left", metadata=_choice(*POSITIONS))
-    margin_x_pct: float = field(default=2.0, metadata=_range(0, 25))  # of the screen width
-    margin_y_pct: float = field(default=3.0, metadata=_range(0, 25))  # of the screen height
+    margin_x_pct: int = field(default=2, metadata=_range(0, 25))  # of the screen width
+    margin_y_pct: int = field(default=3, metadata=_range(0, 25))  # of the screen height
     size_pct: float = field(default=3.0, metadata=_range(1, 10))
-    background: float = field(default=0.45, metadata=_range(0, 1))
+    background_pct: int = field(default=45, metadata=_range(0, 100))  # opacity of the box
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
     qr_position: str = field(default="off", metadata=_choice(*QR_POSITIONS))  # web address
+    qr_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
+    qr_text: str = ""  # what the QR code holds; empty: the address of the web interface
 
 
 @dataclass
@@ -87,6 +96,16 @@ class Display:
     off_time: str = field(default="23:00", metadata={"pattern": _TIME})
     sleep: bool = False  # suspend the Pi while the schedule has the display off (ADR 0011)
     startup_info_s: int = field(default=15, metadata=_range(0, 600))
+    # covered edges of the screen (frame, bezel, overscan): % of the height or width that
+    # stays black; the picture, the text and the QR code fit into the rest
+    edge_top_pct: int = field(default=0, metadata=_range(0, 20))
+    edge_bottom_pct: int = field(default=0, metadata=_range(0, 20))
+    edge_left_pct: int = field(default=0, metadata=_range(0, 20))
+    edge_right_pct: int = field(default=0, metadata=_range(0, 20))
+
+    def edges(self) -> tuple[int, int, int, int]:
+        """(top, right, bottom, left) in % of the screen height or width."""
+        return self.edge_top_pct, self.edge_right_pct, self.edge_bottom_pct, self.edge_left_pct
 
 
 @dataclass
@@ -101,7 +120,13 @@ class System:
     auto_update: bool = False  # install new pishow releases by itself (ADR 0010)
     update_from: str = field(default="03:00", metadata={"pattern": _TIME})
     update_until: str = field(default="05:00", metadata={"pattern": _TIME})
-    max_library_gb: float = field(default=0, metadata=_range(0, 100000))  # 0: no limit
+    # picture cache for remote folders (ADR 0018): off keeps only the shown and the next
+    # picture; cache_gb 0 = automatic (half the card, 1 GB stays free)
+    cache: bool = True
+    cache_gb: float = field(default=0, metadata=_range(0, 100000))
+    # folder on another drive (USB stick) for the cache; empty: the SD card. Without the
+    # drive the cache falls back to the card (cache.root)
+    cache_dir: str = ""
 
 
 @dataclass
@@ -178,7 +203,7 @@ def _coerce(f: Any, value: Any, name: str) -> Any:
         elif kind == "int":
             if isinstance(value, bool):
                 raise ValueError(value)
-            value = int(float(value)) if isinstance(value, str) else int(value)
+            value = round(float(value)) if isinstance(value, str | float) else int(value)
         elif kind == "float":
             value = float(value)
         elif kind == "str":
@@ -215,8 +240,23 @@ def _build(cls: Any, data: dict[str, Any], prefix: str, strict: bool) -> Any:
     return obj
 
 
+def _legacy(data: dict[str, Any]) -> dict[str, Any]:
+    """Keys of older releases under their new names (the file is rewritten on save)."""
+    overlay = data.get("overlay")
+    if isinstance(overlay, dict) and "background" in overlay and "background_pct" not in overlay:
+        overlay = dict(overlay)
+        with contextlib.suppress(TypeError, ValueError):
+            overlay["background_pct"] = round(float(overlay.pop("background")) * 100)
+        data = {**data, "overlay": overlay}
+    system = data.get("system")
+    if isinstance(system, dict) and "max_library_gb" in system and "cache_gb" not in system:
+        data = {**data, "system": {**system, "cache_gb": system["max_library_gb"]}}
+    return data
+
+
 def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
     """Build a Config. ``strict``: raise ConfigError instead of falling back to defaults."""
+    data = _legacy(data)
     cfg = Config()
     for section in ("slideshow", "overlay", "display", "companion", "system"):
         raw = data.get(section)

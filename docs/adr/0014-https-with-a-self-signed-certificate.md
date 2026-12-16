@@ -1,6 +1,6 @@
 # 0014 – Settings only over HTTPS with a self-signed certificate
 
-- Status: accepted
+- Status: superseded by 0019
 - Date: 2026-12-16
 
 ## Context

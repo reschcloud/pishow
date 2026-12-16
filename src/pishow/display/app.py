@@ -9,6 +9,7 @@ never touches pygame: it answers ``status`` from a snapshot and queues everythin
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import queue
@@ -24,8 +25,8 @@ from typing import Any
 
 from PIL import Image
 
+from pishow import cache, db, examples, i18n, imaging, ipc, overlay, schedule, system, wifi
 from pishow import config as config_mod
-from pishow import db, examples, i18n, imaging, ipc, overlay, schedule, system, wifi
 from pishow.paths import Paths
 from pishow.playlist import Playlist, load_candidates
 
@@ -40,6 +41,9 @@ SCHEDULE_EVERY_S = 15
 INDEX_EVERY_S = 30
 SETUP_EVERY_S = 5  # how often the display looks whether the WLAN setup network runs
 OPEN_RETRY_S = 10
+POWER_SETTLE_S = 8  # a TV needs this long to switch; later switches wait for it
+EDGE_PREVIEW_S = 120  # the test picture for the covered edges stays this long
+OFFLINE_S = 5 * 60  # a source that did not answer: only cached pictures for this long
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
 
@@ -64,6 +68,8 @@ class DisplayApp:
         self.screen = screen_mod.Screen()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare")
         self.prefetched: dict[int, Future[Prepared]] = {}
+        self.offline: dict[str, float] = {}  # source id -> monotonic time it may answer again
+        self._offline_seen: frozenset[str] = frozenset()
         self.playlist = Playlist(self._candidates, self.cfg.slideshow.order, **self._mix())
         self.running = True
         self.paused = False
@@ -93,6 +99,8 @@ class DisplayApp:
         self._web_url_cache = ""
         self._web_url_at = -1e9
         self.setup_ap: dict[str, Any] = {}  # the WLAN setup network while it runs
+        self.power_switched = -1e9  # monotonic time of the last switch of the screen
+        self.edge_preview: tuple[tuple[int, int, int, int], float] | None = None
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -111,8 +119,14 @@ class DisplayApp:
                 "weights": {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in self.cfg.sources},
                 "every": {s.id: s.every_n for s in self.cfg.sources if s.every_n > 0}}
 
+    def _offline_sources(self) -> frozenset[str]:
+        now = time.monotonic()
+        return frozenset(s for s, until in self.offline.items() if until > now)
+
     def _candidates(self) -> list[Any]:
-        return load_candidates(self.conn, self._sources())
+        self._offline_seen = self._offline_sources()
+        return load_candidates(self.conn, self._sources(), self.cfg.slideshow.exclude_terms(),
+                               self._offline_seen)
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()
@@ -126,6 +140,14 @@ class DisplayApp:
 
         return logical_size(self.screen.size, self.cfg.display.rotation)
 
+    def _framed(self, draw: Any) -> Any:
+        """``draw(size)`` for the visible part of the screen, on black at its place."""
+        from .render import framed, inner_area
+
+        size = self._logical_size()
+        inner, offset = inner_area(size, self.cfg.display.edges())
+        return framed(draw(inner), size, offset)
+
     # ------------------------------------------------------------------ IPC
     def handle(self, message: dict[str, Any]) -> dict[str, Any]:
         """Runs in the IPC thread."""
@@ -134,7 +156,7 @@ class DisplayApp:
             with self._status_lock:
                 return {"ok": True, **self._status}
         if cmd in ("next", "previous", "pause", "resume", "toggle_pause", "reload", "show",
-                   "display"):
+                   "display", "edges"):
             self.commands.put(message)
             return {"ok": True}
         return {"ok": False, "error": f"unknown command {cmd!r}"}
@@ -150,6 +172,11 @@ class DisplayApp:
             if self.current and not self.paused else None,
             "interval_s": self.cfg.slideshow.interval_s,
             "image_count": len(self.playlist),
+            # the screen takes another on/off command after this many seconds
+            "power_ready_in": max(0, round(self.power_switched + POWER_SETTLE_S
+                                           - time.monotonic())),
+            "power_pending": self._power_target() != self.is_on,
+            "offline_sources": sorted(self._offline_sources()),
             "can_go_back": self.playlist.cursor > 0,
             # prepared already: the web interface loads its preview ahead of the change
             "next_image_id": next(iter(self.prefetched), None),
@@ -188,7 +215,16 @@ class DisplayApp:
             self.manual_on = None if state == "auto" else bool(state == "on")
             self._update_power()
         elif cmd == "reload":
+            self.edge_preview = None
             self._reload()
+        elif cmd == "edges":
+            try:
+                edges = tuple(max(0, min(20, int(message.get(k, 0))))
+                              for k in ("top", "right", "bottom", "left"))
+            except (TypeError, ValueError):
+                return
+            self.edge_preview = (edges, time.monotonic() + EDGE_PREVIEW_S)  # type: ignore[assignment]
+            self.needs_redraw = True
 
     def _reload(self) -> None:
         old = self.cfg
@@ -208,11 +244,26 @@ class DisplayApp:
     # ------------------------------------------------------------------ preparing images
     def _prepare(self, image_id: int, size: tuple[int, int]) -> Prepared:
         """Worker thread: decode, lay out, format the overlay text."""
+        from .render import framed, inner_area
+
         row = self.reader.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
         if row is None:
             return Prepared(image_id, None, error="gone")
+        if row["remote"] and row["cached_at"] is None and (
+                self.offline.get(row["source_id"], 0) > time.monotonic()):
+            return Prepared(image_id, None, error="offline")
+        full, offset = size, (0, 0)
+        size, offset = inner_area(full, self.cfg.display.edges())
         try:
-            img = imaging.open_image(row["path"], size)
+            path = cache.fetch(self.reader, self.paths, self.cfg, row)
+        except cache.FetchError as exc:
+            if exc.offline:  # leave the source alone for a while; cached pictures still come
+                self.offline[row["source_id"]] = time.monotonic() + OFFLINE_S
+                log.warning("source %s does not answer: %s", row["source_id"], exc)
+                return Prepared(image_id, None, error=f"offline: {exc}")
+            return Prepared(image_id, None, error=f"gone: {exc}")
+        try:
+            img = imaging.open_image(path, size)
             picture = imaging.compose(img, size, self.cfg.slideshow.fit)
             img.close()
         except (FileNotFoundError, PermissionError) as exc:
@@ -234,11 +285,13 @@ class DisplayApp:
                 values = overlay.values(dict(row), self.lang, source.name if source else "")
                 lines = overlay.render(ov.template, values)
                 reserve = qr_width if ov.qr_position == ov.position else 0
-                box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background,
+                box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background_pct,
                                   (ov.margin_x_pct, ov.margin_y_pct), reserve)
             except Exception:  # the picture is fine; show it without text
                 log.exception("overlay of image %s", image_id)
-        return Prepared(image_id, picture, box)
+        if box is not None:
+            box = (box[0], (box[1][0] + offset[0], box[1][1] + offset[1]))
+        return Prepared(image_id, framed(picture, full, offset), box)
 
     def _future(self, image_id: int) -> Future[Prepared]:
         future = self.prefetched.pop(image_id, None)
@@ -300,12 +353,20 @@ class DisplayApp:
                 self._show(prepared)
                 self._prefetch_next()
                 return
-            reason = prepared.error if prepared else "timeout"
+            if prepared is None:
+                # a slow source: keep the current picture and try again at the next turn,
+                # instead of queueing more pictures behind the same hanging download
+                log.warning("image %s not ready after %d s", target, PREPARE_TIMEOUT_S)
+                return
+            reason = prepared.error
             log.warning("image %s skipped: %s", target, reason)
-            if prepared and not prepared.error.startswith(("gone", "internal")):
+            if not prepared.error.startswith(("gone", "internal", "offline")):
                 self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
             self.playlist.drop(target)
             how = "next"
+            if prepared.error.startswith("offline") and (
+                    self._offline_sources() != self._offline_seen):
+                self.playlist.refresh()  # from now on only its cached pictures
 
     def _frames(self, prepared: Prepared) -> None:
         from .render import oriented, to_surface
@@ -400,14 +461,18 @@ class DisplayApp:
         it takes at the side edge (0 if there is no address)."""
         from .render import corner, margins, qr_image
 
-        url = self._web_url()
-        if not url:
+        text = ov.qr_text.strip() or self._web_url()
+        if not text:
             return 0
-        qr = qr_image(url, round(min(picture.size) * 0.14))
+        qr = qr_image(text, round(min(picture.size) * 0.14))
         if qr is None:
             return 0
         margin_px = margins(picture.size, (ov.margin_x_pct, ov.margin_y_pct))
-        picture.paste(qr, corner(picture.size, qr.size, ov.qr_position, margin_px))
+        where = corner(picture.size, qr.size, ov.qr_position, margin_px)
+        if ov.qr_opacity_pct >= 100:
+            picture.paste(qr, where)
+        else:  # the picture shines through; dark modules stay darker than light ones
+            picture.paste(qr, where, Image.new("L", qr.size, round(255 * ov.qr_opacity_pct / 100)))
         return qr.width + round(qr.width * 0.1)
 
     def _web_url(self) -> str:
@@ -420,11 +485,27 @@ class DisplayApp:
         return self._web_url_cache
 
     # ------------------------------------------------------------------ info screen
+    def _web_base(self) -> tuple[str, str, bool]:
+        """(scheme, port suffix, https) of the web interface (ADR 0019: HTTPS when the
+        server has it)."""
+        https = os.environ.get("PISHOW_HTTPS_PORT", "0") not in ("", "0") and (
+            self.paths.tls_dir / "cert.pem").exists()
+        port = os.environ.get("PISHOW_HTTPS_PORT" if https else "PISHOW_PORT",
+                              "443" if https else "80")
+        suffix = "" if port == ("443" if https else "80") else f":{port}"
+        return ("https" if https else "http"), suffix, https
+
     def _urls(self) -> list[str]:
-        port = os.environ.get("PISHOW_PORT", "80")
-        suffix = "" if port == "80" else f":{port}"
-        urls = [f"http://{addr}{suffix}/" for addr in system.ip_addresses()[:2]]
-        urls.append(f"http://{socket.gethostname()}.local{suffix}/")
+        """Addresses of the web interface, the first with the IP address."""
+        scheme, suffix, https = self._web_base()
+        urls = [f"{scheme}://{addr}{suffix}/" for addr in system.ip_addresses()[:2]]
+        name = ""
+        if https:  # the name in an uploaded certificate opens without a warning
+            from pishow.server import tls
+
+            with contextlib.suppress(Exception):
+                name = tls.public_name(self.paths)
+        urls.append(f"{scheme}://{name or socket.gethostname() + '.local'}{suffix}/")
         return urls
 
     def _check_setup(self) -> None:
@@ -441,8 +522,8 @@ class DisplayApp:
         from .render import oriented, setup_image, to_surface
 
         lang, ap = self.lang, self.setup_ap
-        port = os.environ.get("PISHOW_PORT", "80")
-        url = f"http://{ap.get('address', '10.42.0.1')}{'' if port == '80' else ':' + port}/"
+        scheme, suffix, _ = self._web_base()
+        url = f"{scheme}://{ap.get('address', '10.42.0.1')}{suffix}/"
         steps = [
             (wifi.qr_text(ap["ssid"], ap.get("password", "")),
              [i18n.t(lang, "display_setup_step1"),
@@ -450,7 +531,8 @@ class DisplayApp:
               i18n.t(lang, "display_setup_password", password=ap.get("password", ""))]),
             (url, [i18n.t(lang, "display_setup_step2"), url]),
         ]
-        canvas = setup_image(self._logical_size(), i18n.t(lang, "display_setup_title"), steps)
+        canvas = self._framed(
+            lambda size: setup_image(size, i18n.t(lang, "display_setup_title"), steps))
         self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
         self.needs_redraw = False
 
@@ -463,11 +545,23 @@ class DisplayApp:
         else:
             lines = [i18n.t(lang, "display_image_count", n=len(self.playlist)), ""]
         lines += self._urls()
-        canvas = info_image(self._logical_size(), "pishow", lines)
+        canvas = self._framed(lambda size: info_image(size, "pishow", lines))
         self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
         self.info_drawn_at = time.monotonic()
 
+    def _draw_edges(self) -> None:
+        from .render import edges_image, oriented, to_surface
+
+        assert self.edge_preview is not None
+        lines = [i18n.t(self.lang, "display_edges_1"), i18n.t(self.lang, "display_edges_2")]
+        canvas = edges_image(self._logical_size(), self.edge_preview[0], lines)
+        self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
+
     # ------------------------------------------------------------------ power and hotplug
+    def _power_target(self) -> bool:
+        wanted = self.schedule_wanted if self.schedule_wanted is not None else True
+        return self.manual_on if self.manual_on is not None else wanted
+
     def _update_power(self) -> None:
         d = self.cfg.display
         if d.schedule_enabled and system.time_synchronized():
@@ -476,11 +570,14 @@ class DisplayApp:
                 self.manual_on = None  # a schedule switch ends a manual override
             self.schedule_wanted = wanted
         else:
-            wanted, self.schedule_wanted = True, None
-        target = self.manual_on if self.manual_on is not None else wanted
+            self.schedule_wanted = None
+        target = self._power_target()
         if target == self.is_on:
             self._maybe_suspend()
             return
+        if time.monotonic() - self.power_switched < POWER_SETTLE_S:
+            return  # the screen is still switching; step() tries again
+        self.power_switched = time.monotonic()
         self.is_on = target
         log.info("display %s", "on" if target else "off")
         if target:
@@ -597,10 +694,12 @@ class DisplayApp:
         self._check_resume()
         if self._every("hotplug", HOTPLUG_EVERY_S):
             self._check_outputs()
-        if self._every("schedule", SCHEDULE_EVERY_S):
+        if self._every("schedule", SCHEDULE_EVERY_S) or self._power_target() != self.is_on:
             self._update_power()
         if self._every("index", INDEX_EVERY_S):
             self._check_index()
+            if self._offline_sources() != self._offline_seen:
+                self.playlist.refresh()  # a source may answer again
         if not self.is_on:
             time.sleep(0.5)
             return
@@ -614,6 +713,14 @@ class DisplayApp:
             if self.needs_redraw:
                 self._draw_setup()
             return
+        if self.edge_preview is not None:
+            if time.monotonic() < self.edge_preview[1]:
+                if self.needs_redraw:
+                    self._draw_edges()
+                    self.needs_redraw = False
+                return
+            self.edge_preview = None
+            self.needs_redraw = True
         now = time.monotonic()
         if len(self.playlist) == 0 and self.current is None:
             if self.needs_redraw or now - self.info_drawn_at > 30:

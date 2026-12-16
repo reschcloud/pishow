@@ -536,15 +536,23 @@ set -a; [ -r $CONF/pishow.env ] && . $CONF/pishow.env; set +a
 exec $PREFIX/current/bin/pishow "\$@"
 EOF
 chmod 0755 /usr/local/bin/pishow
-cat >/etc/sudoers.d/pishow <<EOF
+# written beside and renamed after the check: a power loss must never leave a half file
+# that sudo cannot read (sudo skips names with a dot, so the temporary file is ignored)
+cat >/etc/sudoers.d/.pishow.new <<EOF
 # pishow may shut down and restart the Pi, switch automatic security updates, start
 # its own update (web interface and API) and suspend the Pi (display schedule; the
 # helper accepts nothing but a number of seconds) and set up the WLAN (the helper reads
 # network name and password from stdin and checks them)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi add, /usr/local/sbin/pishow-wifi order, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off
 EOF
-chmod 0440 /etc/sudoers.d/pishow
-visudo -cf /etc/sudoers.d/pishow >/dev/null || { rm -f /etc/sudoers.d/pishow; warn "sudoers rule invalid; shutdown from the web interface will not work"; }
+chmod 0440 /etc/sudoers.d/.pishow.new
+if visudo -cf /etc/sudoers.d/.pishow.new >/dev/null; then
+  sync /etc/sudoers.d/.pishow.new 2>/dev/null || sync
+  mv -f /etc/sudoers.d/.pishow.new /etc/sudoers.d/pishow
+else
+  rm -f /etc/sudoers.d/.pishow.new
+  warn "sudoers rule invalid; shutdown from the web interface will not work"
+fi
 cat >/etc/udev/rules.d/70-pishow.rules <<'EOF'
 # pishow: let the video group put the monitor into power saving (DPMS) through fbdev
 SUBSYSTEM=="graphics", KERNEL=="fb0", RUN+="/bin/chgrp video /sys%p/blank", RUN+="/bin/chmod g+w /sys%p/blank"

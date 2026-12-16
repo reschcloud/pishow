@@ -1,0 +1,256 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Picture cache of remote folders (ADR 0018) with a stand-in for rclone."""
+
+import json
+import os
+import sys
+
+import pytest
+
+from pishow import cache, config, db
+from pishow.playlist import load_candidates
+from pishow.sources import rclone
+
+from .conftest import make_jpeg
+
+SRC = config.Source(id="cloud", name="Cloud", type="webdav", url="https://example.invalid/dav")
+
+
+@pytest.fixture
+def remote(tmp_path, monkeypatch):
+    """A folder that plays the remote server; ``rclone cat src-cloud:<rel>`` reads it."""
+    folder = tmp_path / "remote"
+    folder.mkdir()
+    script = tmp_path / "rclone"
+    script.write_text(f"""#!{sys.executable}
+import sys, pathlib
+args = sys.argv[1:]
+if args[0] == "cat":
+    rel = args[1].split(":", 1)[1]
+    p = pathlib.Path({str(folder)!r}) / rel
+    if (pathlib.Path({str(folder)!r}) / "OFFLINE").exists():
+        sys.stderr.write("ERROR : connection refused\\n"); sys.exit(1)
+    if not p.exists():
+        sys.stderr.write("ERROR : object not found\\n"); sys.exit(3)
+    sys.stdout.buffer.write(p.read_bytes())
+""")
+    script.chmod(0o755)
+    monkeypatch.setattr(rclone, "binary", lambda: str(script))
+    return folder
+
+
+@pytest.fixture
+def conn(paths):
+    return db.open_db(paths.database)
+
+
+def listing(folder):
+    out = []
+    for p in sorted(folder.rglob("*.jpg")):
+        st = p.stat()
+        out.append({"Path": str(p.relative_to(folder)), "Size": st.st_size, "IsDir": False,
+                    "ModTime": "2024-05-01T10:00:00.123456789Z"})
+    return json.dumps(out)
+
+
+def cfg(**system):
+    return config.Config(sources=[SRC], system=config.System(**system))
+
+
+def test_listing_parses_rclone_and_skips_hidden_files():
+    text = json.dumps([
+        {"Path": "2020/a.jpg", "Size": 10, "ModTime": "2024-05-01T10:00:00.5+02:00"},
+        {"Path": ".hidden/b.jpg", "Size": 10, "ModTime": "2024-05-01T10:00:00Z"},
+        {"Path": "notes.txt", "Size": 10, "ModTime": "2024-05-01T10:00:00Z"},
+        {"Path": "dir", "IsDir": True},
+    ])
+    assert cache.parse_listing(text) == [("2020/a.jpg", 10, 1714550400)]
+    with pytest.raises(cache.ListingError):
+        cache.parse_listing("not json")
+
+
+def test_listing_adds_rows_without_files_and_loading_fills_them(paths, conn, remote):
+    make_jpeg(remote / "2020" / "a.jpg", exif={0x9003: "2020:01:02 10:00:00"})
+    make_jpeg(remote / "b.jpg")
+    result = cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    assert (result.added, result.removed) == (2, 0)
+    rows = conn.execute("SELECT * FROM images ORDER BY relpath").fetchall()
+    assert all(r["remote"] == 1 and r["cached_at"] is None for r in rows)
+    assert not (paths.library / "cloud" / "2020" / "a.jpg").exists()  # nothing loaded yet
+    path = cache.fetch(conn, paths, cfg(), rows[0])
+    assert path.read_bytes() == (remote / "2020" / "a.jpg").read_bytes()
+    row = conn.execute("SELECT * FROM images WHERE id = ?", (rows[0]["id"],)).fetchone()
+    assert row["cached_at"] and row["taken_at"].startswith("2020-01-02")  # from the file
+    assert not list((paths.library / "cloud").rglob("*.part"))
+
+
+def test_a_listing_that_would_empty_the_frame_is_refused(paths, conn, remote):
+    for i in range(30):
+        make_jpeg(remote / f"{i}.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    with pytest.raises(cache.ListingError):
+        cache.apply_listing(conn, paths, SRC, [])
+    assert conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 30
+
+
+def test_oldest_loaded_pictures_leave_first_and_the_last_two_stay(paths, conn, remote,
+                                                                  monkeypatch):
+    monkeypatch.setattr(cache, "FRESH_S", -1)  # no grace time for files loaded just now
+    for i in range(4):
+        make_jpeg(remote / f"{i}.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    rows = conn.execute("SELECT * FROM images ORDER BY relpath").fetchall()
+    off = cfg(cache=False)  # cache off: only the shown and the next picture stay
+    for row in rows:
+        cache.fetch(conn, paths, off, row)
+    kept = conn.execute("SELECT relpath FROM images WHERE cached_at IS NOT NULL "
+                        "ORDER BY relpath").fetchall()
+    assert [r[0] for r in kept] == ["2.jpg", "3.jpg"]
+    assert sorted(p.name for p in (paths.library / "cloud").iterdir()) == ["2.jpg", "3.jpg"]
+    size = rows[0]["size"]
+    on = cfg(cache_gb=size * 3.5 / 1024**3)  # room for three
+    for row in rows[:2]:
+        cache.fetch(conn, paths, on, conn.execute(
+            "SELECT * FROM images WHERE id = ?", (row["id"],)).fetchone())
+    kept = conn.execute("SELECT relpath FROM images WHERE cached_at IS NOT NULL").fetchall()
+    assert sorted(r[0] for r in kept) == ["0.jpg", "1.jpg", "3.jpg"]  # 2.jpg was oldest
+
+
+def test_offline_source_fails_fast_and_only_cached_pictures_remain(paths, conn, remote):
+    make_jpeg(remote / "a.jpg")
+    make_jpeg(remote / "b.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    a, b = conn.execute("SELECT * FROM images ORDER BY relpath").fetchall()
+    cache.fetch(conn, paths, cfg(), a)
+    (remote / "OFFLINE").touch()
+    with pytest.raises(cache.FetchError) as err:
+        cache.fetch(conn, paths, cfg(), b)
+    assert err.value.offline
+    ids = {c.id for c in load_candidates(conn, ["cloud"], offline={"cloud"})}
+    assert ids == {a["id"]}
+    (remote / "OFFLINE").unlink()
+    (remote / "b.jpg").unlink()
+    with pytest.raises(cache.FetchError) as err:
+        cache.fetch(conn, paths, cfg(), b)
+    assert not err.value.offline  # removed at the source: not a network problem
+
+
+def test_copies_of_older_releases_become_the_cache(paths, conn, remote, monkeypatch):
+    make_jpeg(remote / "a.jpg")
+    copy = paths.library / "cloud" / "a.jpg"
+    copy.parent.mkdir(parents=True)
+    copy.write_bytes((remote / "a.jpg").read_bytes())
+    stray = paths.library / "cloud" / ".a.jpg.123.part"  # left by a power loss
+    stray.write_bytes(b"x")
+    os.utime(stray, (1, 1))  # old: a part file of a running download would be new
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    row = conn.execute("SELECT * FROM images").fetchone()
+    assert row["cached_at"] is not None and copy.exists() and not stray.exists()
+
+
+def test_exclude_list_matches_name_path_and_metadata(paths, conn):
+    folder = paths.data_dir / "pics"
+    make_jpeg(folder / "Urlaub" / "a.jpg")
+    make_jpeg(folder / "b.jpg")
+    make_jpeg(folder / "c.jpg")
+    from pishow.indexer import Indexer
+
+    local = config.Source(id="pics", name="Pics", path=str(folder))
+    Indexer(paths, conn).scan(config.Config(sources=[local]))
+    conn.execute("UPDATE images SET keywords = 'Privat, Familie' WHERE relpath = 'b.jpg'")
+    names = {c.folder_key for c in load_candidates(conn, ["pics"], ["urlaub", "privat"])}
+    assert names == {"pics/c.jpg"}
+    terms = config.Slideshow(exclude="  URLAUB \n\nprivat").exclude_terms()
+    assert terms == ["urlaub", "privat"]
+
+
+def test_unread_remote_pictures_pass_the_rating_filter(paths, conn, remote):
+    make_jpeg(remote / "a.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    assert len(load_candidates(conn, {"cloud": 3})) == 1  # rating not known yet
+    row = conn.execute("SELECT * FROM images").fetchone()
+    cache.fetch(conn, paths, cfg(), row)
+    assert load_candidates(conn, {"cloud": 3}) == []  # read: no stars
+
+
+def test_sync_job_lists_the_folder(paths, conn, remote, monkeypatch):
+    from pishow.credentials import CredentialStore
+    from pishow.indexer import Indexer
+    from pishow.sources import sync
+
+    make_jpeg(remote / "a.jpg")
+    out = paths.data_dir / "listing.json"
+    out.write_text(listing(remote))
+    monkeypatch.setattr(cache, "list_command",
+                        lambda *a: [sys.executable, "-c", f"print(open({str(out)!r}).read())"])
+    monkeypatch.setattr(sync.SyncManager, "write_rclone_config", lambda self: None)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    m = sync.SyncManager(paths, conn, Indexer(paths, db.connect(paths.database)), store,
+                         lambda: cfg())
+    m._sync(SRC)
+    assert m.last_run("cloud")["status"] == "ok"
+    assert conn.execute("SELECT COUNT(*) FROM images WHERE remote = 1").fetchone()[0] == 1
+    assert "1 pictures" in m.log_text("cloud")
+    assert os.listdir(paths.sync_logs) == ["cloud.log"]
+
+
+def test_usb_drive_holds_the_cache_and_the_card_takes_over_without_it(
+        paths, conn, remote, tmp_path, monkeypatch):
+    mounts = tmp_path / "mounts"
+    mounts.write_text("/dev/root / ext4 rw 0 0\n/dev/sda1 /media/USB\\040Stick vfat rw 0 0\n"
+                      "tmpfs /media/ram tmpfs rw 0 0\n/dev/sdb1 /srv/disk ext4 rw 0 0\n")
+    assert cache.drives(str(mounts)) == ["/media/USB Stick"]
+
+    stick = tmp_path / "stick"
+    # a folder on the same file system as the data: an unmounted stick, not a drive
+    stick.mkdir()
+    assert cache.drive_problem(cfg(cache_dir=str(stick)), paths) == "not_mounted"
+    assert cache.root(cfg(cache_dir=str(stick)), paths) == paths.library
+    assert cache.drive_problem(cfg(cache_dir=str(tmp_path / "gone")), paths) == "missing"
+    assert cache.drive_problem(cfg(), paths) is None
+
+    # with the drive mounted, new pictures go there; a picture on the card stays usable
+    make_jpeg(remote / "a.jpg")
+    make_jpeg(remote / "b.jpg")
+    place = stick / cache.DRIVE_FOLDER
+    monkeypatch.setattr(cache, "drive_problem", lambda c, p: None)
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)), place)
+    rows = conn.execute("SELECT * FROM images ORDER BY relpath").fetchall()
+    path = cache.fetch(conn, paths, cfg(cache_dir=str(stick)), rows[0])
+    assert path == place / "cloud" / "a.jpg" and path.is_file()
+    assert conn.execute("SELECT path FROM images WHERE id = ?",
+                        (rows[0]["id"],)).fetchone()[0] == str(path)
+
+    # the stick is pulled: the picture is loaded again, onto the card
+    monkeypatch.setattr(cache, "drive_problem", lambda c, p: "not_mounted")
+    path.unlink()
+    row = conn.execute("SELECT * FROM images WHERE id = ?", (rows[0]["id"],)).fetchone()
+    again = cache.fetch(conn, paths, cfg(cache_dir=str(stick)), row)
+    assert again == paths.library / "cloud" / "a.jpg" and again.is_file()
+
+
+def test_fresh_files_survive_eviction_and_clean_up(paths, conn, remote):
+    for i in range(3):
+        make_jpeg(remote / f"{i}.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    for row in conn.execute("SELECT * FROM images").fetchall():
+        cache.fetch(conn, paths, cfg(cache=False), row)
+    # loaded just now: the other process may show or send it, so it stays for a while
+    assert conn.execute("SELECT COUNT(*) FROM images WHERE cached_at IS NOT NULL"
+                        ).fetchone()[0] == 3
+    part = paths.library / "cloud" / ".x.jpg.abc.part"  # a download of the other process
+    part.write_bytes(b"x")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    assert part.exists()
+
+
+def test_cache_size_never_fills_the_drive(paths, conn, monkeypatch):
+    import shutil
+    from collections import namedtuple
+
+    disk = namedtuple("disk", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: disk(32 * 1024**3, 0, 6 * 1024**3))
+    limit = cache.limit_bytes(cfg(cache_gb=50), paths, conn)
+    assert limit == 5 * 1024**3  # free space minus 1 GB, not the 50 GB that were set

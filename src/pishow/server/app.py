@@ -36,13 +36,13 @@ CSP = (
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-# pages that need admin rights: over plain HTTP they move to HTTPS (ADR 0014)
-SECURE_PAGES = ("/settings", "/login", "/logout", "/setup")
+# answered over plain HTTP too; everything else moves to HTTPS (ADR 0019)
+PLAIN_PATHS = ("/healthz",)
 
 
 class Guard:
-    """Security headers on every answer; refuses cross-site writes; sends the pages for
-    signing in and settings to HTTPS when the frame has it."""
+    """Security headers on every answer; refuses cross-site writes; sends every request
+    to HTTPS when the frame has it (GET and HEAD by a redirect, the rest gets 403)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -55,10 +55,10 @@ class Guard:
         if request.method in UNSAFE and not same_origin(request):
             await PlainTextResponse("cross-site request refused", 403)(scope, receive, send)
             return
-        if not is_secure(request) and request.url.path.startswith(SECURE_PAGES):
+        if not is_secure(request) and request.url.path not in PLAIN_PATHS:
             if request.method in ("GET", "HEAD"):
                 await RedirectResponse(https_url(request, request.url.path, request.url.query),
-                                       307)(scope, receive, send)
+                                       308)(scope, receive, send)
             else:
                 await PlainTextResponse("use HTTPS", 403)(scope, receive, send)
             return
@@ -71,6 +71,8 @@ class Guard:
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"same-origin"),
                     (b"x-frame-options", b"DENY"),
+                    *([(b"strict-transport-security", b"max-age=31536000")]
+                      if request.url.scheme == "https" else []),
                 ):
                     headers.append((key, value))
             await send(message)
@@ -120,6 +122,7 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
     )
     app.state.core = core
     app.state.https_port = https_port
+    app.state.reload_tls = None  # set by main() when the HTTPS listener runs
     return app
 
 
@@ -147,8 +150,17 @@ def main(paths: Paths) -> None:
         servers.append(Server(uvicorn.Config(
             app, host=host, port=https_port, lifespan="off", ssl_certfile=str(certs[0]),
             ssl_keyfile=str(certs[1]), **common)))
+
+        def reload_tls() -> None:
+            """A new certificate (uploaded or the frame's own): new connections use it."""
+            config = servers[1].config
+            cert, key = tls.files(paths)
+            if config.loaded and config.ssl is not None:
+                config.ssl.load_cert_chain(str(cert), str(key))
+
+        app.state.reload_tls = reload_tls
     else:
-        log.warning("HTTPS is off: settings and sign-in work over plain HTTP")
+        log.warning("HTTPS is off: every page works over plain HTTP")
 
     async def serve() -> None:
         loop = asyncio.get_running_loop()

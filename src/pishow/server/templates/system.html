@@ -12,10 +12,9 @@
     {% if info.model %}<dt>{{ t('model') }}</dt><dd>{{ info.model }}</dd>{% endif %}
     <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code> · {% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>
     <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
-    {% if info.cpu_temp_c is not none %}<dt>{{ t('cpu_temp') }}</dt><dd>{{ m.badge('warn' if info.cpu_temp_c >= 75 else 'ok', info.cpu_temp_c ~ ' °C') }}</dd>{% endif %}
-    {% if info.disk %}<dt>{{ t('disk') }}</dt><dd>{{ t('disk_free', free=(info.disk.free / 1024**3) | round(1), total=(info.disk.total / 1024**3) | round(1)) }}</dd>{% endif %}
-    {% if info.memory %}<dt>{{ t('memory') }}</dt><dd>{{ t('disk_free', free=(info.memory.MemAvailable / 1024**3) | round(2), total=(info.memory.MemTotal / 1024**3) | round(2)) }}</dd>{% endif %}
-    {% if tls_fingerprint %}<dt>{{ t('tls_fingerprint') }}</dt><dd><code>{{ tls_fingerprint }}</code><p class="help">{{ t('tls_fingerprint_help') }}</p></dd>{% endif %}
+    {% if info.cpu_temp_c is not none %}<dt>{{ t('cpu_temp') }}</dt><dd>{{ m.badge('warn' if info.cpu_temp_c >= 75 else 'ok', num(info.cpu_temp_c, 0) ~ ' °C') }}</dd>{% endif %}
+    {% if info.disk %}<dt>{{ t('disk') }}</dt><dd>{{ t('disk_free', free=num(info.disk.free / 1024**3), total=num(info.disk.total / 1024**3)) }}</dd>{% endif %}
+    {% if info.memory %}<dt>{{ t('memory') }}</dt><dd>{{ t('disk_free', free=num(info.memory.MemAvailable / 1024**3), total=num(info.memory.MemTotal / 1024**3)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
 </section>
@@ -27,7 +26,8 @@
     {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
   </dl>
   {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
-  {% if self_update.log %}<details><summary>{{ t('self_update_log') }}</summary><pre class="log">{{ self_update.log | join('\n') }}</pre></details>{% endif %}
+  {% set updating = self_update.running or message == 'self_update_started' %}
+  {% if self_update.log or updating %}<details{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
   <div class="actions">
     <form method="post"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
     {% if update_available and self_update.available and not self_update.running %}
@@ -42,6 +42,53 @@
   {% for f in update_fields %}{{ m.field(f, 'system') }}{% endfor %}
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
+<form method="post" class="card form" id="cache">
+  <h2>{{ t('cache_title') }}</h2>
+  <p class="help">{{ t('cache_help') }}</p>
+  <input type="hidden" name="form" value="cache">
+  <dl class="meta">
+    <dt>{{ t('cache_used') }}</dt><dd>{{ t('cache_used_value', n=cache_info.count, used=num(cache_info.used / 1024**3), limit=num(cache_info.limit / 1024**3)) }}</dd>
+  </dl>
+  <div class="field{% if errors.cache_dir %} has-error{% endif %}">
+    <label for="f-cache_dir">{{ t('f_system_cache_dir') }}</label>
+    <select id="f-cache_dir" name="cache_dir">
+      <option value=""{% if not cache_info.dir %} selected{% endif %}>{{ t('cache_on_card') }}</option>
+      {% for d in cache_info.drives %}<option value="{{ d }}"{% if d == cache_info.dir %} selected{% endif %}>{{ t('cache_on_drive', path=d) }}</option>{% endfor %}
+    </select>
+    {% if errors.cache_dir %}<p class="error">{{ t('err_' ~ errors.cache_dir) }}</p>{% endif %}
+    {% if cache_info.problem %}<p>{{ m.badge('warn', t('cache_drive_' ~ cache_info.problem)) }}</p>{% endif %}
+    <p class="help">{{ t('h_system_cache_dir') }}</p>
+  </div>
+  {% for f in cache_fields %}{{ m.field(f, 'system') }}{% endfor %}
+  <div class="actions">
+    <button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button>
+    {% if cache_info.count %}<button type="submit" name="form" value="clear_cache" formnovalidate data-confirm-button="{{ t('cache_clear_confirm') }}">{{ icon('delete') }}<span>{{ t('cache_clear') }}</span></button>{% endif %}
+  </div>
+</form>
+{% if tls_info %}
+<section class="card" id="certificate">
+  <h2>{{ t('cert_title') }}</h2>
+  <dl class="meta">
+    <dt>{{ t('cert_kind') }}</dt><dd>{{ m.badge('ok' if tls_info.custom else 'idle', t('cert_custom' if tls_info.custom else 'cert_own')) }}{% if tls_info.expired %}{{ m.badge('err', t('cert_expired')) }}{% endif %}</dd>
+    {% if tls_info.names %}<dt>{{ t('cert_names') }}</dt><dd>{% for n in tls_info.names %}<code>{{ n }}</code> {% endfor %}</dd>{% endif %}
+    {% if tls_info.issuer %}<dt>{{ t('cert_issuer') }}</dt><dd>{{ tls_info.issuer }}</dd>{% endif %}
+    {% if tls_info.ends %}<dt>{{ t('cert_ends') }}</dt><dd><time data-local="{{ tls_info.ends }}">{{ tls_info.ends }}</time></dd>{% endif %}
+    <dt>{{ t('tls_fingerprint') }}</dt><dd><code>{{ tls_info.fingerprint }}</code>{% if not tls_info.custom %}<p class="help">{{ t('tls_fingerprint_help') }}</p>{% endif %}</dd>
+  </dl>
+  <form method="post" enctype="multipart/form-data" class="form" autocomplete="off">
+    <input type="hidden" name="form" value="certificate">
+    <p class="help">{{ t('cert_upload_help') }}</p>
+    <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
+    <div class="field"><label for="key">{{ t('cert_key_file') }}</label><input id="key" name="key" type="file" accept=".pem,.key"><p class="help">{{ t('cert_key_help') }}</p></div>
+    <div class="actions">
+      <button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('cert_upload') }}</span></button>
+    </div>
+  </form>
+  {% if tls_info.custom %}
+  <form method="post" class="actions" data-confirm="{{ t('cert_reset_confirm') }}"><input type="hidden" name="form" value="certificate_reset"><button type="submit">{{ icon('reboot') }}<span>{{ t('cert_reset') }}</span></button></form>
+  {% endif %}
+</section>
+{% endif %}
 <form method="post" class="card form">
   <h2>{{ t('s_access') }}</h2>
   <input type="hidden" name="form" value="access">

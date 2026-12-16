@@ -1,0 +1,26 @@
+{# Covered edges of the screen: one field per side around a drawing of the screen. While a
+   value changes, app.js sends all four to the frame, which shows a test picture with the
+   visible area for two minutes (data-edges); saving ends it. #}
+{% set e = {} %}{% for f in fields %}{% if f.name.startswith('edge_') %}{% set _ = e.update({f.name.split('_')[1]: f}) %}{% endif %}{% endfor %}
+{% macro side(name) %}{% set f = e[name] %}
+<div class="field edge-{{ name }}{% if f.error %} has-error{% endif %}">
+  <label for="f-{{ f.name }}">{{ t('f_display_' ~ f.name) }}</label>
+  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="numeric" value="{{ f.value }}" step="1" min="{{ f.minimum }}" max="{{ f.maximum }}" autocomplete="off"><span class="unit">%</span></span>
+  {% if f.error %}<p class="error">{{ t('err_' ~ f.error) }}</p>{% endif %}
+</div>
+{% endmacro %}
+{% set W, H = 160, 90 %}
+{% set x0, y0 = W * e.left.value / 100, H * e.top.value / 100 %}
+<fieldset class="edges" data-edges="/control/edges">
+  <legend>{{ t('edges_title') }}</legend>
+  <p class="help">{{ t('edges_help') }}</p>
+  <div class="edges-grid">
+    {{ side('top') }}{{ side('left') }}
+    <svg class="edges-screen" viewBox="-2 -2 164 94" role="img" aria-label="{{ t('edges_drawing') }}">
+      <rect class="edges-hidden" x="0" y="0" width="160" height="90" rx="3"/>
+      <rect class="edges-visible" data-edges-visible="" x="{{ x0 | round(1) }}" y="{{ y0 | round(1) }}" width="{{ (W - x0 - W * e.right.value / 100) | round(1) }}" height="{{ (H - y0 - H * e.bottom.value / 100) | round(1) }}"/>
+    </svg>
+    {{ side('right') }}{{ side('bottom') }}
+  </div>
+  <p class="help" data-edges-live hidden>{{ icon('display_on') }} {{ t('edges_live') }}</p>
+</fieldset>

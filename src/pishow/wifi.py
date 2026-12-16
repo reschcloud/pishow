@@ -23,6 +23,7 @@ log = logging.getLogger(__name__)
 HELPER = "/usr/local/sbin/pishow-wifi"
 PUBLIC = Path("/var/lib/pishow-wifi/public")
 AP_NAME = "pishow-setup"
+MAX_NETWORKS = 3  # saved WLANs; the helper tries them in this order before the setup network
 
 
 @dataclass
@@ -40,7 +41,7 @@ class State:
     ap: dict[str, Any] = field(default_factory=dict)  # active, ssid, password, address
     fallback: bool = True
     networks: list[Network] = field(default_factory=list)
-    saved: list[str] = field(default_factory=list)
+    saved: list[str] = field(default_factory=list)  # the one tried first first
     result: tuple[str, str, str] | None = None  # ok|failed, time (UTC), ssid
 
 
@@ -121,10 +122,17 @@ def state() -> State:
     listing = _read("networks") if st.ap.get("active") else _nmcli(
         "-f", "SSID,SIGNAL,SECURITY", "device", "wifi", "list")
     st.networks = parse_networks(listing)
-    for line in _nmcli("-f", "NAME,TYPE", "connection", "show").splitlines():
+    saved = []
+    for line in _nmcli("-f", "NAME,TYPE,AUTOCONNECT-PRIORITY", "connection",
+                       "show").splitlines():
         parts = split_terse(line)
         if len(parts) > 1 and parts[1] == "802-11-wireless" and parts[0] != AP_NAME:
-            st.saved.append(parts[0])
+            try:
+                priority = int(parts[2]) if len(parts) > 2 else 0
+            except ValueError:
+                priority = 0
+            saved.append((-priority, len(saved), parts[0]))
+    st.saved = [name for _p, _i, name in sorted(saved)]
     lines = _read("result").splitlines()
     if len(lines) >= 3 and lines[0] in ("ok", "failed"):
         st.result = (lines[0], lines[1], lines[2])
@@ -152,6 +160,29 @@ def connect(ssid: str, password: str, hidden: bool) -> tuple[bool, str]:
     if "\n" in ssid or "\n" in password:
         return False, "invalid input"
     return _helper("connect", stdin=f"{ssid}\n{password}\n{int(hidden)}\n")
+
+
+def add(ssid: str, password: str, hidden: bool) -> tuple[bool, str]:
+    """Save a network without joining it now."""
+    if "\n" in ssid or "\n" in password:
+        return False, "invalid input"
+    return _helper("add", stdin=f"{ssid}\n{password}\n{int(hidden)}\n")
+
+
+def order(names: list[str]) -> tuple[bool, str]:
+    """The order in which the saved networks are tried (first: highest priority)."""
+    if any("\n" in n for n in names) or len(names) > MAX_NETWORKS:
+        return False, "invalid input"
+    return _helper("order", stdin="".join(f"{n}\n" for n in names))
+
+
+def move_up(saved: list[str], name: str) -> list[str]:
+    """``saved`` with ``name`` one place earlier."""
+    out = list(saved)
+    i = out.index(name) if name in out else 0
+    if i > 0:
+        out[i - 1], out[i] = out[i], out[i - 1]
+    return out
 
 
 def forget(name: str) -> tuple[bool, str]:

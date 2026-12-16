@@ -1,6 +1,6 @@
 # 0007 – Synchronize remote sources with rclone into a local copy
 
-- Status: accepted
+- Status: superseded by 0018 (folder sources)
 - Date: 2026-12-15
 
 ## Context

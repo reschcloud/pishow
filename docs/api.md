@@ -1,6 +1,7 @@
 # REST API
 
-Base: `https://<pi>/api/v1` with the token, `http://<pi>/api/v1` without sign-in. All
+Base: `https://<pi>/api/v1` (over HTTP, GET answers 308 to HTTPS and other methods 403;
+ADR 0019). All
 answers are JSON unless noted. Settings › API lists the most used commands ready to copy.
 
 ## Authentication
@@ -11,14 +12,14 @@ answers are JSON unless noted. Settings › API lists the most used commands rea
 | control | without sign-in, if Settings › System › "Without sign-in" is "View and control" (default) | view + slideshow and display control |
 | view | without sign-in, if that setting is "View pictures" | reading status and images |
 
-The token and the browser session count only over HTTPS (ADR 0014): a token over HTTP
-answers `403`. The Pi's certificate is self-signed, so use `curl -k` or pass the
-certificate with `--cacert` (fingerprint under Settings › System). When HTTPS is switched
-off (`PISHOW_HTTPS_PORT=0`, or no `openssl`), everything works over HTTP.
+The API, the token and the browser session work only over HTTPS. The Pi's certificate is
+self-signed, so use `curl -k` or pass the certificate with `--cacert` (fingerprint under
+Settings › System), or upload your own certificate there. When HTTPS is switched off
+(`PISHOW_HTTPS_PORT=0`, or no `openssl`), everything works over HTTP.
 
 ```sh
 curl -k -X POST -H "Authorization: Bearer $TOKEN" https://pishow.local/api/v1/slideshow/next
-curl -X POST http://pishow.local/api/v1/slideshow/next  # without token: needs the level control
+curl -k -X POST https://pishow.local/api/v1/slideshow/next  # without token: needs the level control
 ```
 
 A wrong token answers `401`. Browser requests that change something must come from the
@@ -29,13 +30,16 @@ same origin; requests with a token are not checked for that.
 | Method | Path | Level | Answer |
 |---|---|---|---|
 | GET | `/status` | view | `version`, `display` (see below), `image` (the picture on screen, like `/images/{id}`), `sync.running` (source id or null), `index` |
-| GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, whenever picture, pause, display power or sync state change |
+| GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, within about 0.5 s whenever picture, pause, display power, sync state or reachability of a source change (`retry: 2000`) |
 | GET | `/healthz` (no prefix) | – | `{"ok": true}` when the server runs |
 
 `display`: `ok` (false: the display process does not answer), `image_id`, `shown_at`
 (UTC), `paused`, `display_on`, `manual` (null: follows the schedule; true/false: switched
-by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `screen`
-(`width`, `height`, `driver`, `output`, `open`).
+by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `next_image_id`,
+`power_pending` (a switch waits for the end of the dead time), `power_ready_in` (seconds
+until the screen can switch again, up to 8), `offline_sources` (ids of sources that did
+not answer in the last 5 minutes), `screen` (`width`, `height`, `driver`, `output`,
+`open`).
 
 ## Control
 
@@ -79,10 +83,10 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 ## Examples
 
 ```sh
-curl -X POST http://pishow.local/api/v1/slideshow/next
-curl -H "Authorization: Bearer $TOKEN" -X POST http://pishow.local/api/v1/system/poweroff
-curl -H "Authorization: Bearer $TOKEN" -X PUT -d '{"overlay": {"enabled": false}}' \
-     http://pishow.local/api/v1/config
+curl -k -X POST https://pishow.local/api/v1/slideshow/next
+curl -k -H "Authorization: Bearer $TOKEN" -X POST https://pishow.local/api/v1/system/poweroff
+curl -k -H "Authorization: Bearer $TOKEN" -X PUT -d '{"overlay": {"enabled": false}}' \
+     https://pishow.local/api/v1/config
 ```
 
 Home Assistant (`configuration.yaml`):
@@ -90,9 +94,11 @@ Home Assistant (`configuration.yaml`):
 ```yaml
 rest_command:
   frame_next:
-    url: http://pishow.local/api/v1/slideshow/next
+    url: https://pishow.local/api/v1/slideshow/next
     method: post
+    verify_ssl: false
   frame_off:
-    url: http://pishow.local/api/v1/display/off
+    url: https://pishow.local/api/v1/display/off
     method: post
+    verify_ssl: false
 ```

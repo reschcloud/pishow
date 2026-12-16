@@ -6,6 +6,8 @@
 #
 #   scan                 look for networks again (web interface, through sudo)
 #   connect              join a network; stdin: SSID, password (empty: open), hidden (0/1)
+#   add                  save a network without joining it; stdin as for connect
+#   order                the order in which saved networks are tried; stdin: one name per line
 #   forget               delete a saved network; stdin: its connection name
 #   fallback on|off      start the setup network when no network is reachable, or not
 #   auto                 pishow-wifi.timer: start/stop the setup network as needed
@@ -24,12 +26,21 @@ AP_ADDRESS=10.42.0.1         # NetworkManager's address in a shared (AP) connect
 OFFLINE_BEFORE_AP=90         # seconds without any connection before the setup network starts
 RETRY_EVERY=600              # seconds in setup mode without clients before trying again
 RETRY_WAIT=45                # seconds to wait for a known network during a retry
+TRY_WAIT=25                  # seconds for each saved network when they are tried one by one
+MAX_NETWORKS=3               # saved WLANs (the setup network does not count)
 
 die() { echo "pishow-wifi: $1" >&2; exit "${2:-1}"; }
-now() { date +%s; }
+# seconds since boot: the wall clock may jump after a power loss (no RTC, no NTP offline)
+now() { cut -d. -f1 /proc/uptime; }
+# timer files live in /run, so a reboot or a power loss cannot leave old or empty ones
+RUN=/run/pishow-wifi
+since_file() {  # file: its number, or the current time if it is empty or not a number
+  v=$(cat "$1" 2>/dev/null || true)
+  case "$v" in ''|*[!0-9]*) now ;; *) echo "$v" ;; esac
+}
 
 command -v nmcli >/dev/null || die "NetworkManager (nmcli) is not installed" 3
-install -d -m 0755 "$STATE" "$PUBLIC"
+install -d -m 0755 "$STATE" "$PUBLIC" "$RUN"
 
 iface() {
   nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2 == "wifi" { print $1; exit }'
@@ -37,7 +48,8 @@ iface() {
 IFACE=$(iface)
 
 # write a file in PUBLIC atomically (root's folder: no symlink tricks possible)
-publish() {  # name, content
+publish() {  # name, content (written only when it changes: spares the SD card)
+  [ "$(cat "$PUBLIC/$1" 2>/dev/null || true)" = "$2" ] && return 0
   tmp=$(mktemp "$PUBLIC/.$1.XXXXXX") || return 1
   printf '%s\n' "$2" >"$tmp"
   chmod 0644 "$tmp"
@@ -87,7 +99,7 @@ ap_on() {
     ipv4.addresses "$AP_ADDRESS/24" ipv6.method disabled \
     wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" >/dev/null || return 1
   nmcli --wait 20 connection up id "$AP" >/dev/null || return 1
-  now >"$STATE/ap-since"
+  now >"$RUN/ap-since"
   publish ap "{\"active\": true, \"ssid\": \"$ssid\", \"password\": \"$psk\", \"address\": \"$AP_ADDRESS\"}"
   echo "setup network $ssid is on"
 }
@@ -96,7 +108,7 @@ ap_off() {
   if ap_active; then
     nmcli --wait 15 connection down id "$AP" >/dev/null 2>&1 || true
   fi
-  rm -f "$STATE/ap-since"
+  rm -f "$RUN/ap-since"
   publish ap '{"active": false}'
 }
 
@@ -134,6 +146,41 @@ is_wifi_profile() {  # connection name: a saved WLAN (never Ethernet or anything
     grep -Fqx "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/:/\\:/g'):802-11-wireless"
 }
 
+wifi_profiles() {  # saved WLANs, the one to try first first (highest priority)
+  nmcli -t -f NAME,TYPE,AUTOCONNECT-PRIORITY connection show 2>/dev/null |
+    awk -F: -v ap="$AP" '
+      { n = split($0, f, /:/); prio = f[n]; type = f[n - 1]
+        name = substr($0, 1, length($0) - length(type) - length(prio) - 2)
+        if (type == "802-11-wireless" && name != ap) print prio "\t" name }' |
+    sort -t "$(printf '\t')" -k1,1nr | cut -f2- | sed 's/\\:/:/g; s/\\\\/\\/g'
+}
+
+count_profiles() { wifi_profiles | grep -c . || true; }
+
+room_for() {  # ssid: may this network be saved (a new one only below the limit)?
+  is_wifi_profile "$1" && return 0
+  [ "$(count_profiles)" -lt "$MAX_NETWORKS" ]
+}
+
+try_saved() {  # bring up the saved networks one after the other; 0 when one connects
+  wifi_profiles | {
+    while IFS= read -r name; do
+      [ -n "$name" ] || continue
+      nmcli --wait "$TRY_WAIT" connection up id "$name" >/dev/null 2>&1 && connected && exit 0
+    done
+    exit 1  # no saved network, or none answered
+  }
+}
+
+read_network() {  # reads ssid, psk, hidden from stdin and checks them
+  IFS= read -r ssid || ssid=""
+  IFS= read -r psk || psk=""
+  IFS= read -r hidden || hidden=0
+  valid_ssid "$ssid" && [ "$ssid" != "$AP" ] || die "invalid network name" 2
+  valid_psk "$psk" || die "invalid password: 8 to 63 characters" 2
+  case "$hidden" in 0|1) ;; *) die "invalid hidden flag" 2 ;; esac
+}
+
 delete_wifi_profile() {
   is_wifi_profile "$1" && nmcli connection delete id "$1" >/dev/null 2>&1
   return 0
@@ -145,16 +192,40 @@ $(date -u +%Y-%m-%dT%H:%M:%SZ)
 $2"
 }
 
+cmd_add() {
+  [ -n "$IFACE" ] || die "no WLAN device"
+  read_network
+  room_for "$ssid" || die "already $MAX_NETWORKS saved networks: remove one first" 4
+  delete_wifi_profile "$ssid"
+  set -- connection add type wifi ifname "$IFACE" con-name "$ssid" ssid "$ssid" \
+    connection.autoconnect yes connection.autoconnect-priority 1
+  [ -n "$psk" ] && set -- "$@" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk"
+  [ "$hidden" = 1 ] && set -- "$@" 802-11-wireless.hidden yes
+  nmcli "$@" >/dev/null || die "could not save the network"
+  echo "saved"
+}
+
+cmd_order() {
+  prio=$((MAX_NETWORKS * 10 + 10))
+  n=0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    n=$((n + 1))
+    [ "$n" -le "$MAX_NETWORKS" ] || die "too many names" 2
+    is_wifi_profile "$name" && [ "$name" != "$AP" ] || die "no saved WLAN with this name" 2
+    prio=$((prio - 10))
+    nmcli connection modify id "$name" connection.autoconnect-priority "$prio" >/dev/null ||
+      die "could not change the order"
+  done
+  echo "order saved"
+}
+
 cmd_connect() {
   [ -n "$IFACE" ] || die "no WLAN device"
-  IFS= read -r ssid || ssid=""
-  IFS= read -r psk || psk=""
-  IFS= read -r hidden || hidden=0
-  valid_ssid "$ssid" && [ "$ssid" != "$AP" ] || die "invalid network name" 2
-  valid_psk "$psk" || die "invalid password: 8 to 63 characters" 2
-  case "$hidden" in 0|1) ;; *) die "invalid hidden flag" 2 ;; esac
+  read_network
+  room_for "$ssid" || die "already $MAX_NETWORKS saved networks: remove one first" 4
   # the answer goes back before the WLAN changes: the browser may be on the setup network
-  now >"$STATE/busy"
+  now >"$RUN/busy"
   (
     sleep 2
     was_ap=0
@@ -171,7 +242,7 @@ cmd_connect() {
       result failed "$ssid"
       if [ "$was_ap" = 1 ] && fallback_on; then ap_on >/dev/null; fi
     fi
-    rm -f "$STATE/busy"
+    rm -f "$RUN/busy"
   ) </dev/null >/dev/null 2>&1 &
   echo "connecting to the network"
 }
@@ -186,30 +257,33 @@ cmd_forget() {
 
 cmd_auto() {
   [ -n "$IFACE" ] || exit 0
-  [ -f "$STATE/busy" ] && [ $(( $(now) - $(cat "$STATE/busy") )) -lt 120 ] && exit 0
+  [ -f "$RUN/busy" ] && [ $(( $(now) - $(since_file "$RUN/busy") )) -lt 120 ] && exit 0
   if ! fallback_on; then
     ap_active && ap_off
     exit 0
   fi
   if ap_active; then
-    since=$(cat "$STATE/ap-since" 2>/dev/null || now)
+    since=$(since_file "$RUN/ap-since")
     [ $(( $(now) - since )) -ge "$RETRY_EVERY" ] || exit 0
     [ "$(ap_clients)" -eq 0 ] || exit 0   # someone is setting up the frame right now
-    # the router may only now be up (after a power cut): try the known networks again
+    # the router may only now be up (after a power cut): try the saved networks again
     ap_off
     nmcli device connect "$IFACE" >/dev/null 2>&1 || true
     wait_connected "$RETRY_WAIT" && { echo "connected again"; exit 0; }
+    try_saved && { echo "connected again"; exit 0; }
     ap_on
     exit 0
   fi
+  publish ap '{"active": false}'  # also after a power loss during the setup network
   if connected; then
-    rm -f "$STATE/offline-since"
-    publish ap '{"active": false}'
+    rm -f "$RUN/offline-since"
     exit 0
   fi
-  [ -s "$STATE/offline-since" ] || now >"$STATE/offline-since"
-  [ $(( $(now) - $(cat "$STATE/offline-since") )) -ge "$OFFLINE_BEFORE_AP" ] || exit 0
-  rm -f "$STATE/offline-since"
+  [ -s "$RUN/offline-since" ] || now >"$RUN/offline-since"
+  [ $(( $(now) - $(since_file "$RUN/offline-since") )) -ge "$OFFLINE_BEFORE_AP" ] || exit 0
+  rm -f "$RUN/offline-since"
+  # NetworkManager tries only what it sees; try each saved network in its order first
+  try_saved && { echo "connected"; exit 0; }
   ap_on
 }
 
@@ -221,6 +295,8 @@ case "${1:-}" in
     ap_active || save_networks
     ;;
   connect) [ $# -eq 1 ] || die "usage: pishow-wifi connect" 2; cmd_connect ;;
+  add) [ $# -eq 1 ] || die "usage: pishow-wifi add" 2; cmd_add ;;
+  order) [ $# -eq 1 ] || die "usage: pishow-wifi order" 2; cmd_order ;;
   forget) [ $# -eq 1 ] || die "usage: pishow-wifi forget" 2; cmd_forget ;;
   fallback)
     [ $# -eq 2 ] || die "usage: pishow-wifi fallback on|off" 2
@@ -231,5 +307,5 @@ case "${1:-}" in
     echo "setup network when offline: $2"
     ;;
   auto) [ $# -eq 1 ] || die "usage: pishow-wifi auto" 2; cmd_auto ;;
-  *) die "usage: pishow-wifi scan|connect|forget|fallback on|off|auto" 2 ;;
+  *) die "usage: pishow-wifi scan|connect|add|order|forget|fallback on|off|auto" 2 ;;
 esac

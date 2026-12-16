@@ -52,6 +52,47 @@ def margins(size: tuple[int, int], margin_pct: tuple[float, float]) -> tuple[int
     return round(size[0] * margin_pct[0] / 100), round(size[1] * margin_pct[1] / 100)
 
 
+def inner_area(size: tuple[int, int], edges: tuple[int, int, int, int]
+               ) -> tuple[tuple[int, int], tuple[int, int]]:
+    """The visible part of a screen whose edges are covered: (size, top-left offset).
+    ``edges``: (top, right, bottom, left) in % of the screen height or width."""
+    w, h = size
+    top, right, bottom, left = (max(0, min(20, e)) for e in edges)
+    x0, y0 = round(w * left / 100), round(h * top / 100)
+    inner = (max(16, w - x0 - round(w * right / 100)), max(16, h - y0 - round(h * bottom / 100)))
+    return inner, (x0, y0)
+
+
+def framed(img: Image.Image, size: tuple[int, int], offset: tuple[int, int]) -> Image.Image:
+    """``img`` on a black canvas of ``size`` at ``offset`` (the covered edges stay black)."""
+    if img.size == size:
+        return img
+    canvas = Image.new("RGB", size, (0, 0, 0))
+    canvas.paste(img, offset)
+    return canvas
+
+
+def edges_image(size: tuple[int, int], edges: tuple[int, int, int, int],
+                lines: list[str]) -> Image.Image:
+    """Test picture for the covered edges: a white line along the visible area, marks in
+    its corners and the text in the middle. Everything inside the line must be visible."""
+    inner, (x0, y0) = inner_area(size, edges)
+    img = Image.new("RGB", size, (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    x1, y1 = x0 + inner[0] - 1, y0 + inner[1] - 1
+    line = max(2, min(size) // 200)
+    draw.rectangle((x0, y0, x1, y1), outline=WHITE, width=line)
+    arm = max(12, min(inner) // 10)
+    for cx, cy, dx, dy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+        draw.polygon([(cx, cy), (cx + dx * arm, cy), (cx, cy + dy * arm)], fill=WHITE)
+    f = font(max(14, inner[1] // 24))
+    y = y0 + (inner[1] - len(lines) * _line_height(f)) // 2
+    for text in lines:
+        draw.text((x0 + (inner[0] - _width(f, text)) // 2, y), text, font=f, fill=WHITE)
+        y += _line_height(f)
+    return img
+
+
 def corner(size: tuple[int, int], item: tuple[int, int], position: str,
            margin_px: tuple[int, int]) -> tuple[int, int]:
     """Top-left point of an item of size ``item`` in a corner of ``size``."""
@@ -78,16 +119,18 @@ def qr_image(text: str, side: int) -> Image.Image | None:
 
 
 def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
-                background: float, margin_pct: tuple[float, float] = (2.0, 3.0),
+                background_pct: int, margin_pct: tuple[float, float] = (2.0, 3.0),
                 reserve_x: int = 0) -> tuple[Image.Image, tuple[int, int]] | None:
     """The overlay as a small RGBA image and where it goes on the picture.
 
+    ``background_pct``: opacity of the box (0: no box, 100: black).
     ``margin_pct``: distance from the side edges in % of the width, from the top or
     bottom edge in % of the height. ``reserve_x``: room kept free at the side edge (the
     QR code in the same corner).
     """
     if not lines:
         return None
+    background = max(0, min(100, background_pct)) / 100
     w, h = size
     px = max(12, round(h * size_pct / 100))
     margin_x, margin_y = margins(size, margin_pct)

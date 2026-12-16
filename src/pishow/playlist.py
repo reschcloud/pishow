@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import random
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -49,26 +49,47 @@ def shares(counts: Mapping[str, int], weights: Mapping[str, float],
     return out
 
 
+EXCLUDE_COLUMNS = ("relpath", "title", "description", "keywords", "place", "camera", "lens")
+
+
+def excluded(row: Mapping[str, Any] | sqlite3.Row, terms: Sequence[str]) -> bool:
+    """A picture whose path, name or metadata hold one of ``terms`` (lower case)."""
+    if not terms:
+        return False
+    text = "\n".join(str(row[c]) for c in EXCLUDE_COLUMNS if row[c]).casefold()
+    return any(term in text for term in terms)
+
+
 def load_candidates(conn: sqlite3.Connection,
-                    sources: Mapping[str, int] | Sequence[str]) -> list[Candidate]:
-    """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all)."""
+                    sources: Mapping[str, int] | Sequence[str],
+                    exclude: Sequence[str] = (),
+                    offline: Collection[str] = ()) -> list[Candidate]:
+    """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
+
+    ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
+    sources that do not answer now; of these only pictures in the cache come. A picture of
+    a remote folder whose file was never read (``meta_rev`` 0) passes the rating filter
+    until its rating is known (ADR 0018)."""
     if not isinstance(sources, Mapping):
         sources = dict.fromkeys(sources, 0)
     if not sources:
         return []
     clauses = " OR ".join(
-        "source_id = ?" if stars <= 0 else "(source_id = ? AND COALESCE(rating, 0) >= ?)"
+        "source_id = ?" if stars <= 0 else
+        "(source_id = ? AND (COALESCE(rating, 0) >= ? OR (remote = 1 AND meta_rev = 0)))"
         for stars in sources.values())
     params: list[Any] = []
     for source_id, stars in sources.items():
         params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
-        f"SELECT id, taken_at, source_id, relpath FROM images "
-        f"WHERE status = 'ok' AND ({clauses})",
+        f"SELECT id, taken_at, source_id, remote, cached_at, {', '.join(EXCLUDE_COLUMNS)} "
+        f"FROM images WHERE status = 'ok' AND ({clauses})",
         params,
     ).fetchall()
     return [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"])
-            for r in rows]
+            for r in rows
+            if not excluded(r, exclude)
+            and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
 
 
 def _ordered(cands: list[Candidate], order: str) -> list[Candidate]:

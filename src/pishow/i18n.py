@@ -52,7 +52,10 @@ def pick_language(accept_language: str | None) -> str:
 
 
 def t(lang: str, key: str, **kwargs: Any) -> str:
+    """The text ``key``; with ``n=1`` the variant ``<key>_1`` if there is one."""
     lang = lang if lang in LANGS else DEFAULT_LANG
+    if kwargs.get("n") == 1 and f"{key}_1" in catalog(lang):
+        key = f"{key}_1"
     value = catalog(lang).get(key)
     if value is None:
         value = catalog(DEFAULT_LANG).get(key, key)
@@ -62,6 +65,12 @@ def t(lang: str, key: str, **kwargs: Any) -> str:
         except (KeyError, IndexError, ValueError):
             return value
     return value
+
+
+def number(lang: str, value: float, digits: int = 1) -> str:
+    """A number with a fixed count of decimals, with a decimal comma in German."""
+    text = f"{value:.{digits}f}"
+    return text.replace(".", ",") if lang == "de" else text
 
 
 def _parts(dt: date) -> dict[str, Any]:

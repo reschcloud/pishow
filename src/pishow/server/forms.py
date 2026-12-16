@@ -16,20 +16,20 @@ from starlette.datastructures import FormData
 
 from pishow import config as config_mod
 
-TEXTAREAS = {"template", "urls"}
+TEXTAREAS = {"template", "urls", "exclude"}
 SOURCE_FIELDS = {
     "local": ["name", "path", "min_rating", "enabled"],
-    "nextcloud_share": ["name", "url", "password", "path", "mode", "interval_min",
+    "nextcloud_share": ["name", "url", "password", "path", "interval_min",
                         "max_file_mb", "min_rating", "enabled"],
     "dropbox_link": ["name", "url", "mode", "interval_min", "max_file_mb", "min_rating",
                      "enabled"],
     "image_url": ["name", "urls", "user", "password", "interval_min", "keep", "max_age_min",
                   "max_file_mb", "enabled"],
-    "webdav": ["name", "url", "vendor", "user", "password", "path", "mode", "interval_min",
+    "webdav": ["name", "url", "vendor", "user", "password", "path", "interval_min",
                "max_file_mb", "min_rating", "enabled"],
-    "sftp": ["name", "host", "port", "user", "password", "key_file", "path", "mode",
-             "interval_min", "max_file_mb", "min_rating", "enabled"],
-    "smb": ["name", "host", "share", "path", "user", "password", "domain", "port", "mode",
+    "sftp": ["name", "host", "port", "user", "password", "key_file", "path", "interval_min",
+             "max_file_mb", "min_rating", "enabled"],
+    "smb": ["name", "host", "share", "path", "user", "password", "domain", "port",
             "interval_min", "max_file_mb", "min_rating", "enabled"],
 }
 
@@ -44,6 +44,10 @@ class Field:
     maximum: float | None = None
     step: str = "1"
     error: str = ""
+    unit: str = ""  # shown after a number: %, s, min, MB, GB
+
+
+UNITS = {"_pct": "%", "_s": "s", "_min": "min", "_mb": "MB", "_gb": "GB"}
 
 
 def _widget(f: Any) -> Field:
@@ -55,8 +59,9 @@ def _widget(f: Any) -> Field:
         return Field(f.name, "checkbox", None)
     if kind in ("int", "float"):
         lo, hi = meta.get("range", (None, None))
+        unit = next((u for suffix, u in UNITS.items() if f.name.endswith(suffix)), "")
         return Field(f.name, "number", None, minimum=lo, maximum=hi,
-                     step="1" if kind == "int" else "0.1")
+                     step="1" if kind == "int" else "0.1", unit=unit)
     if kind == "list[str]":
         return Field(f.name, "multi", None)
     if "pattern" in meta and meta["pattern"] is config_mod._TIME:

@@ -15,9 +15,9 @@
     {% for c in f.choices %}<option value="{{ c }}" {% if c == f.value %}selected{% endif %}>{{ t('o_' ~ f.name ~ '_' ~ c) }}</option>{% endfor %}
   </select>
   {% elif f.widget == 'number' %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="decimal" value="{{ f.value }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %}>
+  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ f.value }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} autocomplete="off">{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% elif f.widget == 'textarea' %}
-  <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false">{{ f.value }}</textarea>
+  <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" autocomplete="off">{{ f.value }}</textarea>
   {% elif f.widget == 'time' %}
   <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}">
   {% elif f.widget == 'password' %}

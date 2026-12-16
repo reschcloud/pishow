@@ -6,13 +6,19 @@
 {% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
 {{ m.error_summary(errors) }}
 <form method="post" class="card form">
-  {% for f in fields %}{% if f.name == 'position' and section == 'overlay' %}{% include '_overlay_diagram.html' %}{% endif %}{% if f.name == 'sources' and section == 'slideshow' %}{% include '_source_mix.html' %}{% else %}{{ m.field(f, section, sources=sources) }}{% endif %}{% endfor %}
-  {% if placeholders %}
-  <details class="help">
-    <summary>{{ t('placeholders') }}</summary>
-    <ul class="placeholders">{% for p in placeholders %}<li><code>{{ '{' ~ p ~ '}' }}</code> {{ t('p_' ~ p) }}</li>{% endfor %}</ul>
-  </details>
+  {% for f in fields %}
+  {% if f.name == 'position' and section == 'overlay' %}{% include '_overlay_diagram.html' %}{% endif %}
+  {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
+  {% if f.name == 'sources' and section == 'slideshow' %}{% include '_source_mix.html' %}
+  {% elif f.name.startswith('edge_') %}
+  {% else %}{{ m.field(f, section, sources=sources) }}{% endif %}
+  {% if f.name == 'template' and placeholders %}
+  <div class="placeholders" data-placeholders="f-template">
+    <p class="help">{{ t('placeholders_help') }}</p>
+    <ul>{% for p, example in placeholders %}<li><button type="button" class="chip" data-insert="{{ '{' ~ p ~ '}' }}" title="{{ t('p_' ~ p) }}"><code>{{ '{' ~ p ~ '}' }}</code><span>{{ t('p_' ~ p) }}{% if example %} · <span class="muted">{{ example }}</span>{% endif %}</span></button></li>{% endfor %}</ul>
+  </div>
   {% endif %}
+  {% endfor %}
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% endblock %}

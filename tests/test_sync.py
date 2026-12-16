@@ -16,7 +16,9 @@ from pishow.sources import rclone, sync
 
 from .conftest import make_jpeg
 
-SRC = config.Source(id="cloud", name="Cloud", type="webdav", url="https://example.invalid/dav")
+# a full copy (Dropbox link); remote folders use the cache (see test_cache.py)
+SRC = config.Source(id="cloud", name="Cloud", type="dropbox_link",
+                    url="https://www.dropbox.com/scl/fo/abc/xyz?rlkey=1")
 
 
 @pytest.fixture
