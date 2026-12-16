@@ -115,6 +115,8 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
         assert 'class="back" href="/settings"' in client.get(url).text, url
     assert 'class="back" href="/settings/sources"' in client.get("/settings/sources/local").text
     assert 'href="/settings/slideshow"' in client.get("/settings/sources").text
+    page = client.get("/settings/sources/new?type=webdav").text
+    assert "public.php/webdav" in page and '<details class="howto" open>' in page
     cfg = config.load(paths.config_file)
     cfg.slideshow.sources = ["ghost"]
     config.save(cfg, paths.config_file)

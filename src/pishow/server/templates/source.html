@@ -10,8 +10,15 @@
 {% endif %}
 {{ m.error_summary(fields | selectattr('error') | list) }}
 <form method="post" action="{{ '/settings/sources/new?type=' ~ src.type if is_new else '/settings/sources/' ~ src.id }}" class="card form">
+  {% if src.type == 'webdav' %}
+  <p class="help webdav-help">{{ t('h_webdav_nextcloud') }}</p>
+  <details class="howto"{% if is_new %} open{% endif %}>
+    <summary>{{ t('share_link_title') }}</summary>
+    <ol>{% for step in t('share_link_steps') %}<li>{{ step }}</li>{% endfor %}</ol>
+    <p class="help">{{ t('share_link_note') }}</p>
+  </details>
+  {% endif %}
   {% for f in fields %}{{ m.field(f, 'source', has_password=has_password) }}{% endfor %}
-  {% if src.type == 'webdav' %}<p class="help">{{ t('h_webdav_nextcloud') }}</p>{% endif %}
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% if not is_new %}

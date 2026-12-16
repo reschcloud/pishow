@@ -196,6 +196,10 @@ textarea { font-family: var(--mono); resize: vertical; }
 .form { max-width: 720px; }
 .placeholders { columns: 2; padding-left: 1.1rem; }
 details summary { cursor: pointer; color: var(--muted); margin: .5rem 0; }
+.howto { margin: 0 0 14px; }
+.webdav-help { margin: 0 0 8px; }
+.howto summary { color: var(--accent); font-weight: var(--fw); width: fit-content; }
+.howto ol { margin: 8px 0; padding-left: 1.4em; display: grid; gap: 4px; }
 .log { max-height: 320px; overflow: auto; background: var(--surface-2); padding: .75rem; border-radius: var(--radius-ctl); white-space: pre-wrap; font-size: .85em; }
 .runs { width: 100%; border-collapse: collapse; margin: 1rem 0 .5rem; }
 .runs th { text-align: left; color: var(--muted); font-weight: var(--fw); }
