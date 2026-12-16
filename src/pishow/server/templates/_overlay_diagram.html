@@ -1,0 +1,23 @@
+{# Schematic screen with the overlay box and its distances from the edges. Rendered for the
+   saved values; app.js moves it along while the fields change (data-overlay-diagram). #}
+{% set v = {} %}{% for f in fields %}{% set _ = v.update({f.name: f.value}) %}{% endfor %}
+{% set W, H, BW, BH = 160, 90, 52, 17 %}
+{% set mx = [[(v.margin_x_pct or 0) | float, 0] | max, 25] | min * W / 100 %}
+{% set my = [[(v.margin_y_pct or 0) | float, 0] | max, 25] | min * H / 100 %}
+{% set right = (v.position or '').endswith('right') %}{% set top = (v.position or '').startswith('top') %}
+{% set bx = W - mx - BW if right else mx %}{% set by = my if top else H - my - BH %}
+{% set ex = W if right else 0 %}{% set ey = 0 if top else H %}
+<figure class="diagram" data-overlay-diagram>
+  <svg viewBox="-4 -4 168 98" role="img" aria-label="{{ t('overlay_diagram') }}">
+    <rect class="screen" x="0" y="0" width="160" height="90" rx="3"/>
+    <path class="hills" d="M0 72 L38 44 L62 62 L98 30 L160 70 L160 90 L0 90 Z"/>
+    <g data-box="" transform="translate({{ bx | round(1) }} {{ by | round(1) }})">
+      <rect class="box" width="{{ BW }}" height="{{ BH }}" rx="2.5"/>
+      <rect class="text" x="5" y="4.5" width="30" height="3.2" rx="1"/>
+      <rect class="text faint" x="5" y="10" width="20" height="2.6" rx="1"/>
+    </g>
+    <line class="dim" data-dim-x="" x1="{{ ex }}" y1="{{ (by + BH / 2) | round(1) }}" x2="{{ (bx + BW if right else bx) | round(1) }}" y2="{{ (by + BH / 2) | round(1) }}"/>
+    <line class="dim" data-dim-y="" x1="{{ (bx + BW / 2) | round(1) }}" y1="{{ ey }}" x2="{{ (bx + BW / 2) | round(1) }}" y2="{{ (by if top else by + BH) | round(1) }}"/>
+  </svg>
+  <figcaption><span class="key x"></span>{{ t('overlay_diagram_x') }} <span class="key y"></span>{{ t('overlay_diagram_y') }}</figcaption>
+</figure>

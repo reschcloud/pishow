@@ -213,7 +213,8 @@ class DisplayApp:
                 source = self.cfg.source(row["source_id"])
                 values = overlay.values(dict(row), self.lang, source.name if source else "")
                 lines = overlay.render(ov.template, values)
-                box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background)
+                box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background,
+                                  (ov.margin_x_pct, ov.margin_y_pct))
             except Exception:  # the picture is fine; show it without text
                 log.exception("overlay of image %s", image_id)
         return Prepared(image_id, picture, box)

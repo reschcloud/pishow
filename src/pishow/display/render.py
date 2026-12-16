@@ -48,16 +48,21 @@ def logical_size(screen_size: tuple[int, int], rotation: int) -> tuple[int, int]
 
 
 def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
-                background: float) -> tuple[Image.Image, tuple[int, int]] | None:
-    """The overlay as a small RGBA image and where it goes on the picture."""
+                background: float, margin_pct: tuple[float, float] = (2.0, 3.0),
+                ) -> tuple[Image.Image, tuple[int, int]] | None:
+    """The overlay as a small RGBA image and where it goes on the picture.
+
+    ``margin_pct``: distance from the side edges in % of the width, from the top or
+    bottom edge in % of the height.
+    """
     if not lines:
         return None
     w, h = size
     px = max(12, round(h * size_pct / 100))
-    margin = round(h * 0.03)
+    margin_x, margin_y = round(w * margin_pct[0] / 100), round(h * margin_pct[1] / 100)
     pad_x, pad_y = round(px * 0.8), round(px * 0.5)
     fonts = [font(px)] + [font(max(10, round(px * 0.8)))] * (len(lines) - 1)
-    max_text_w = w - 2 * margin - 2 * pad_x
+    max_text_w = max(px, w - 2 * margin_x - 2 * pad_x)
     texts = []
     for line, f in zip(lines, fonts, strict=True):
         text = line
@@ -80,8 +85,8 @@ def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct
             draw.text((x + 2, y + 2), text, font=f, fill=(0, 0, 0, 200))
         draw.text((x, y), text, font=f, fill=WHITE if i == 0 else MUTED)
         y += lh
-    x = w - margin - box_w if right else margin
-    y = margin if position.startswith("top") else h - margin - box_h
+    x = w - margin_x - box_w if right else margin_x
+    y = margin_y if position.startswith("top") else h - margin_y - box_h
     return box, (x, y)
 
 

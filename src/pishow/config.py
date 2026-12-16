@@ -59,6 +59,8 @@ class Overlay:
     enabled: bool = True
     template: str = "{title}\n{date}"
     position: str = field(default="bottom-left", metadata=_choice(*POSITIONS))
+    margin_x_pct: float = field(default=2.0, metadata=_range(0, 25))  # of the screen width
+    margin_y_pct: float = field(default=3.0, metadata=_range(0, 25))  # of the screen height
     size_pct: float = field(default=3.0, metadata=_range(1, 10))
     background: float = field(default=0.45, metadata=_range(0, 1))
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time

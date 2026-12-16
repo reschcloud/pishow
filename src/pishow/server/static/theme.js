@@ -9,7 +9,7 @@
     var theme = pref === "auto" ? (media.matches ? "dark" : "light") : pref;
     document.documentElement.setAttribute("data-theme", theme);
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", theme === "dark" ? "#111318" : "#f4f5f8");
+    if (meta) meta.setAttribute("content", theme === "dark" ? "#111214" : "#eceef1");
   }
   apply();
   media.addEventListener("change", apply);

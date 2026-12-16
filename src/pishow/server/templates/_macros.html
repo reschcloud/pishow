@@ -4,7 +4,7 @@
 {% set help = t(help_key) %}
 <div class="field{% if f.error %} has-error{% endif %}">
   {% if f.widget == 'checkbox' %}
-  <label class="check"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}> {{ label }}</label>
+  <label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}><span class="switch-track"></span><span>{{ label }}</span></label>
   {% else %}
   <label for="f-{{ f.name }}">{{ label }}</label>
   {% if f.widget == 'select' %}
@@ -36,4 +36,5 @@
 {% if errors %}<p class="banner err">{{ icon('alert') }} {{ t('form_has_errors') }}</p>{% endif %}
 {% endmacro %}
 
+{% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}
 {% macro badge(kind, text) %}<span class="badge {{ kind }}"><span class="dot"></span>{{ text }}</span>{% endmacro %}

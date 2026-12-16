@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
 {% block content %}
+{{ m.back('/settings/sources', t('s_sources')) }}
 <h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}</h1>
 {% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
 {% if test is defined %}

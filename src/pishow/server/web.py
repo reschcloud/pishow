@@ -271,6 +271,7 @@ async def sources(request: Request) -> Response:
                      "broken": counts.get(f"{src.id}:broken", 0),
                      "last": c.sync.last_run(src.id), "syncing": c.sync.current == src.id})
     return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
+                  chosen=c.config().slideshow.sources,
                   saved=saved, rejected=rejected, max_files=MAX_UPLOAD_FILES,
                   status_code=422 if rejected and not saved else 200)
 

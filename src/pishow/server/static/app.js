@@ -42,13 +42,18 @@
   });
 
   // theme setting
-  var themeSelect = document.querySelector("[data-theme-select]");
-  if (themeSelect && window.pishowTheme) {
-    themeSelect.value = localStorage.getItem(window.pishowTheme.key) || "auto";
-    themeSelect.addEventListener("change", function () {
-      localStorage.setItem(window.pishowTheme.key, themeSelect.value);
-      window.pishowTheme.apply();
+  // theme setting: stored in the browser, so it needs JavaScript and is hidden without it
+  var themeChoice = document.querySelector("[data-theme-select]");
+  if (themeChoice && window.pishowTheme) {
+    var saved = localStorage.getItem(window.pishowTheme.key) || "auto";
+    themeChoice.querySelectorAll("input").forEach(function (input) {
+      input.checked = input.value === saved;
+      input.addEventListener("change", function () {
+        localStorage.setItem(window.pishowTheme.key, input.value);
+        window.pishowTheme.apply();
+      });
     });
+    themeChoice.hidden = false;
   }
 
   // pishow's own update: poll until it is done, then load the page again (GET, so that
@@ -110,6 +115,35 @@
     var d = new Date(el.getAttribute("data-local"));
     if (!isNaN(d)) el.textContent = d.toLocaleString(document.documentElement.lang);
   });
+
+  // overlay settings: the diagram follows position and distances while they change
+  var diagram = document.querySelector("[data-overlay-diagram]");
+  if (diagram) {
+    var W = 160, H = 90, BW = 52, BH = 17;
+    var field = function (name) { return document.getElementById("f-" + name); };
+    var pct = function (name) {
+      var n = parseFloat((field(name) || {}).value);
+      return isNaN(n) ? 0 : Math.min(25, Math.max(0, n));
+    };
+    var draw = function () {
+      var pos = (field("position") || {}).value || "bottom-left";
+      var right = /right$/.test(pos), top = /^top/.test(pos);
+      var mx = pct("margin_x_pct") * W / 100, my = pct("margin_y_pct") * H / 100;
+      var bx = right ? W - mx - BW : mx, by = top ? my : H - my - BH;
+      var set = function (el, attrs) {
+        Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+      };
+      set(diagram.querySelector("[data-box]"), { transform: "translate(" + bx + " " + by + ")" });
+      set(diagram.querySelector("[data-dim-x]"), {
+        x1: right ? W : 0, x2: right ? bx + BW : bx, y1: by + BH / 2, y2: by + BH / 2 });
+      set(diagram.querySelector("[data-dim-y]"), {
+        x1: bx + BW / 2, x2: bx + BW / 2, y1: top ? 0 : H, y2: top ? by : by + BH });
+    };
+    ["position", "margin_x_pct", "margin_y_pct"].forEach(function (name) {
+      var el = field(name);
+      if (el) { el.addEventListener("input", draw); el.addEventListener("change", draw); }
+    });
+  }
 
   // Esc closes the topmost open details element
   document.addEventListener("keydown", function (event) {

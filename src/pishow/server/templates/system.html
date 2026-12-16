@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
 {% block content %}
+{{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
 {% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}
 {{ m.error_summary(errors) }}

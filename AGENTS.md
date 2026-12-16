@@ -179,8 +179,8 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
   tracked files. Local notes go into `CLAUDE.local.md` (ignored by Git).
 - New shipped third-party code (vendored library, font, data set, icon) goes into
   `THIRD_PARTY_NOTICES.md` with version, license and location of the license text.
-- UI follows the shared design principles (ADR 0005); new colors need a token for both
-  themes.
+- UI follows the shared design principles (ADR 0005) with the accent British racing green
+  (ADR 0012); new colors need a token for both themes.
 - The browser loads nothing from third parties; the server fetches only what it needs and
   sends nothing that identifies the installation.
 - Never commit `.env` or other secrets (API keys, tokens, passwords, private keys,

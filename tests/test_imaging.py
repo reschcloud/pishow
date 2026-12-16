@@ -52,3 +52,12 @@ def test_auto_fills_with_landscape_and_blurs_portrait():
     assert out.getpixel((0, 90)) != (255, 0, 0)  # blurred, darkened background at the edge
     assert out.getpixel((160, 90)) == (255, 0, 0)
 
+
+
+def test_overlay_box_keeps_the_distances_from_the_edges():
+    from pishow.display.render import overlay_box
+
+    box, (x, y) = overlay_box(["Titel"], (1000, 500), "bottom-right", 4, 0.5, (5, 10))
+    assert (1000 - x - box.width, 500 - y - box.height) == (50, 50)
+    box, (x, y) = overlay_box(["Titel"], (1000, 500), "top-left", 4, 0.5, (0, 0))
+    assert (x, y) == (0, 0)

@@ -96,6 +96,32 @@ def test_settings_pages_render_and_save(client, paths):
     assert r.status_code == 422
 
 
+
+def test_overlay_settings_draw_the_distances(client, paths):
+    login(client)
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "position": "top-right", "margin_x_pct": "10",
+        "margin_y_pct": "0", "size_pct": "3", "background": "0.4", "duration_s": "0"})
+    assert r.status_code == 200
+    cfg = config.load(paths.config_file)
+    assert (cfg.overlay.margin_x_pct, cfg.overlay.margin_y_pct) == (10, 0)
+    # box at x = 160 - 16 - 52, y = 0; the side distance runs from the right edge
+    assert 'transform="translate(92.0 0.0)"' in r.text
+    assert 'data-dim-x="" x1="160" y1="8.5" x2="144.0"' in r.text
+
+def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, paths):
+    login(client)
+    for url in ("/settings/slideshow", "/settings/sources", "/settings/system"):
+        assert 'class="back" href="/settings"' in client.get(url).text, url
+    assert 'class="back" href="/settings/sources"' in client.get("/settings/sources/local").text
+    assert 'href="/settings/slideshow"' in client.get("/settings/sources").text
+    cfg = config.load(paths.config_file)
+    cfg.slideshow.sources = ["ghost"]
+    config.save(cfg, paths.config_file)
+    page = client.get("/settings/sources").text
+    assert "sources_slideshow_chosen" not in page and 'badge warn' in page
+
+
 def test_add_and_delete_source(client, paths, tmp_path):
     login(client)
     r = client.post("/settings/sources/new?type=local", headers=ORIGIN, follow_redirects=False,
