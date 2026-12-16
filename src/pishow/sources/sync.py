@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import sqlite3
 import subprocess
 import threading
@@ -30,6 +31,7 @@ log = logging.getLogger(__name__)
 LOCAL_RESCAN_S = 15 * 60
 TICK_S = 20
 SYNC_TIMEOUT_S = 6 * 3600
+INDEX_DURING_SYNC_S = 60  # a long first sync shows pictures while it copies
 LOG_LIMIT = 200_000
 RUNS_KEPT = 30
 
@@ -65,6 +67,8 @@ class SyncManager:
         self.credentials = credentials
         self.get_config = get_config
         self.requested: set[str] = set()
+        self.reset_ids: set[str] = set()  # copies to drop before the next sync
+        self._cancelled = False
         self.rescan_requested = False
         self.current: str | None = None
         self._process: subprocess.Popen[str] | None = None
@@ -97,7 +101,18 @@ class SyncManager:
     def cancel(self) -> None:
         process = self._process
         if process and process.poll() is None:
+            self._cancelled = True
             process.terminate()
+
+    def reset(self, source_id: str) -> None:
+        """The source points somewhere else now (server, folder, user): stop its running
+        sync and drop the old copy before the next one. Otherwise a mirror sync would
+        have to delete the whole old copy, which ``--max-delete`` refuses, and the old
+        pictures would stay on the frame."""
+        with self._lock:
+            self.reset_ids.add(source_id)
+        if self.current == source_id:
+            self.cancel()
 
     def write_rclone_config(self) -> None:
         cfg = self.get_config()
@@ -164,6 +179,12 @@ class SyncManager:
     def _sync(self, src: Source) -> None:
         cfg = self.get_config()
         dest = self.paths.library / src.id
+        with self._lock:
+            reset = src.id in self.reset_ids
+            self.reset_ids.discard(src.id)
+        if reset and dest.is_dir() and dest.resolve().parent == self.paths.library.resolve():
+            log.info("sync %s: the source moved, dropping the old copy", src.id)
+            shutil.rmtree(dest, ignore_errors=True)
         dest.mkdir(parents=True, exist_ok=True)
         local_count, _ = _folder_stats(dest)
         max_transfer = None
@@ -175,6 +196,7 @@ class SyncManager:
             "INSERT INTO sync_runs (source_id, started_at, status) VALUES (?, ?, 'running')",
             (src.id, _iso(started))).lastrowid
         self.current = src.id
+        self._cancelled = False
         log_path = self.paths.sync_logs / f"{src.id}.log"
         status, message = "ok", ""
         try:
@@ -190,12 +212,22 @@ class SyncManager:
                     cmd, stdout=log_file, stderr=subprocess.STDOUT, text=True,
                     preexec_fn=lambda: os.nice(10),  # noqa: PLW1509 – no threads in the child
                 )
-                try:
-                    code = self._process.wait(timeout=SYNC_TIMEOUT_S)
-                except subprocess.TimeoutExpired:
-                    self._process.kill()
-                    code = -1
-                    message = "timeout"
+                deadline = time.monotonic() + SYNC_TIMEOUT_S
+                while True:
+                    try:
+                        code = self._process.wait(timeout=INDEX_DURING_SYNC_S)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() > deadline:
+                            self._process.kill()
+                            self._process.wait()
+                            code, message = -1, "timeout"
+                            break
+                        # files still being written are left for the next scan
+                        self.indexer.scan(self.get_config(), only=src.id,
+                                          settle_s=INDEX_DURING_SYNC_S)
+            if self._cancelled:
+                code, message = -1, "cancelled"
             if code != 0:
                 status = "error"
                 message = message or self._last_error(log_path) or f"rclone exit {code}"
@@ -238,8 +270,6 @@ class SyncManager:
 
     def remove_source_files(self, source_id: str) -> None:
         """Delete the synchronized copy of a removed source."""
-        import shutil
-
         target = self.paths.library / source_id
         if target.is_dir() and target.resolve().parent == self.paths.library.resolve():
             shutil.rmtree(target, ignore_errors=True)

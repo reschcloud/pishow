@@ -234,3 +234,27 @@ def test_sleep_setting_only_where_supported(client, paths, monkeypatch):
     client.post("/settings/display", headers=ORIGIN, data={
         "rotation": "0", "on_time": "07:00", "off_time": "23:00", "startup_info_s": "15"})
     assert config.load(paths.config_file).display.sleep
+
+
+def test_moving_a_source_drops_its_copy(client, paths, monkeypatch):
+    login(client)
+    data = {"name": "Cloud", "url": "https://example.invalid/dav", "vendor": "nextcloud",
+            "user": "frame", "path": "Photo/2010-", "mode": "mirror", "interval_min": "60",
+            "max_file_mb": "30", "enabled": "on"}
+    r = client.post("/settings/sources/new?type=webdav", headers=ORIGIN, data=data,
+                    follow_redirects=False)
+    assert r.status_code == 303
+    sync = client.app.state.core.sync
+    resets, cancels = [], []
+    monkeypatch.setattr(sync, "reset", resets.append)
+    monkeypatch.setattr(sync, "cancel", lambda: cancels.append(1))
+    client.post("/settings/sources/cloud", headers=ORIGIN, data={**data, "max_file_mb": "40"})
+    assert resets == []  # same folder: the copy stays
+    sync.current = "cloud"
+    client.post("/settings/sources/cloud", headers=ORIGIN,
+                data={**data, "path": "Photo/2010-/2026/2026-09-11_Wien"})
+    assert resets == ["cloud"] and cancels == []
+    wien = {**data, "path": "Photo/2010-/2026/2026-09-11_Wien"}
+    client.post("/settings/sources/cloud", headers=ORIGIN, data={**wien, "max_file_mb": "50"})
+    assert resets == ["cloud"] and cancels == [1]  # a running sync restarts with the new settings
+    sync.current = None

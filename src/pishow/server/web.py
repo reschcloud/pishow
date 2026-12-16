@@ -269,6 +269,10 @@ async def sources(request: Request) -> Response:
     return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES)
 
 
+# where the pictures of a source come from; a change makes the local copy obsolete
+LOCATION_FIELDS = ("type", "url", "vendor", "host", "port", "user", "share", "domain", "path")
+
+
 async def source_edit(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
@@ -309,6 +313,11 @@ async def source_edit(request: Request) -> Response:
             if not source_id:
                 new_sources.append(updated)
             await run_in_threadpool(c.save_config, replace(cfg, sources=new_sources), True)
+            if source_id and any(getattr(src, f) != getattr(updated, f)
+                                 for f in LOCATION_FIELDS):
+                c.sync.reset(updated.id)  # another server or folder: start a fresh copy
+            elif c.sync.current == updated.id:
+                c.sync.cancel()  # restarts below with the new settings
             if updated.remote and updated.enabled:
                 c.sync.request(updated.id)
             return _redirect(f"/settings/sources/{updated.id}?saved=1")
@@ -363,6 +372,8 @@ async def source_action(request: Request) -> Response:
             c.save_config, replace(cfg, sources=[s for s in cfg.sources if s.id != src.id]), True)
         c.credentials.set_source_password(src.id, None)
         form = await request.form()
+        if c.sync.current == src.id:
+            c.sync.cancel()
         if src.remote and form.get("delete_files") == "on":
             await run_in_threadpool(c.sync.remove_source_files, src.id)
         return _redirect("/settings/sources")

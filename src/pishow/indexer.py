@@ -13,6 +13,7 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -116,19 +117,21 @@ class Indexer:
         self.last_result: ScanResult | None = None
         self.last_finished: str | None = None
 
-    def scan(self, cfg: Config, only: str | None = None) -> ScanResult:
-        """Scan all enabled sources (or just ``only``). Serialized; safe to call from threads."""
+    def scan(self, cfg: Config, only: str | None = None, settle_s: float = 0) -> ScanResult:
+        """Scan all enabled sources (or just ``only``). Serialized; safe to call from threads.
+        ``settle_s``: skip files changed within the last seconds (a sync is writing them)."""
         with self._lock:
             self.running = True
             try:
-                result = self._scan(cfg, only)
+                result = self._scan(cfg, only, settle_s)
             finally:
                 self.running = False
             self.last_result, self.last_finished = result, _now()
             return result
 
-    def _scan(self, cfg: Config, only: str | None) -> ScanResult:
+    def _scan(self, cfg: Config, only: str | None, settle_s: float = 0) -> ScanResult:
         result = ScanResult()
+        settled_before = time.time() - settle_s if settle_s else None
         conn = self.conn
         active = [s for s in cfg.sources if s.enabled]
         # rows of sources that were removed or disabled
@@ -154,8 +157,12 @@ class Indexer:
                 existing = conn.execute(
                     "SELECT id, size, mtime FROM images WHERE path = ?", (str(full),)
                 ).fetchone()
-                if existing and existing["size"] == st.st_size and existing["mtime"] == st.st_mtime:
+                unsettled = settled_before is not None and st.st_mtime > settled_before
+                if existing and (unsettled or (existing["size"] == st.st_size
+                                               and existing["mtime"] == st.st_mtime)):
                     conn.execute("UPDATE images SET scan = ? WHERE id = ?", (scan, existing["id"]))
+                    continue
+                if unsettled:
                     continue
                 outcome = _index_file(conn, src, root, full, st, scan, existing)
                 setattr(result, outcome, getattr(result, outcome) + 1)

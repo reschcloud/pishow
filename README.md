@@ -54,6 +54,16 @@ start; the result and the log are shown there. Settings and pictures stay.
 If a new version misbehaves later, `sudo sh install.sh --rollback` (see
 [Rollback](#rollback)) returns to the previous one.
 
+## Tested devices
+
+Devices pishow has been tested on, following [docs/hardware-test.md](docs/hardware-test.md).
+Other models from the list in the [Quickstart](#quickstart) should work but have not been
+tried yet.
+
+| Device | Raspberry Pi OS | pishow | Result |
+|---|---|---|---|
+| Raspberry Pi Zero 2 W Rev 1.0 | trixie, 64-bit | 0.0.5 | test running |
+
 ## Features
 
 - Runs without a desktop or browser: draws directly on the display (DRM/KMS), starts in
