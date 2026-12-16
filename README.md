@@ -32,7 +32,11 @@ curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install
 ```
 
 pishow checks once a day whether a new release exists and shows it next to the version
-number in the web interface (for signed-in admins). Settings and pictures stay. If the new
+number in the web interface (for signed-in admins). Instead of the command you can also
+click **Update now** under Settings › System › pishow updates, or let pishow install new
+releases by itself in a nightly time window (off until you switch it on). If a new
+version does not start, pishow returns to the previous one by itself. Settings and
+pictures stay. If the new
 version misbehaves, `sudo sh install.sh --rollback` (see [Rollback](#rollback)) returns to
 the previous one.
 
@@ -57,6 +61,8 @@ the previous one.
   ([docs/api.md](docs/api.md)).
 - Automatic security updates of the operating system (unattended-upgrades), switched on
   or off under Settings › System; off until you switch them on.
+- Updates itself from the web interface, by a click or automatically in a time window
+  (off until you switch it on), and rolls back if the new version does not start.
 - German and English, light and dark theme. Nothing is loaded from the internet except
   the optional daily update check.
 

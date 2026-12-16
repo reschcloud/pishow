@@ -9,9 +9,10 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted |
 | [0002](0002-license-eupl-1-2.md) | License under EUPL-1.2 | accepted |
 | [0003](0003-install-and-update.md) | Install and update with install.sh on Raspberry Pi OS | accepted |
-| [0004](0004-update-check.md) | Detect new releases and inform the user | accepted |
+| [0004](0004-update-check.md) | Detect new releases and inform the user | superseded by 0010 |
 | [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
 | [0006](0006-native-kms-display-no-docker.md) | Draw directly on DRM/KMS with pygame; native install with apt + pure-Python pip | accepted |
 | [0007](0007-remote-sources-with-rclone.md) | Synchronize remote sources with rclone into a local copy | accepted |
 | [0008](0008-two-processes-unix-socket.md) | Separate display and server processes, linked by a Unix socket | accepted |
 | [0009](0009-os-security-updates-unattended-upgrades.md) | Automatic OS security updates with unattended-upgrades, switched in the web interface | accepted |
+| [0010](0010-self-update-from-the-web-interface.md) | pishow updates itself from the web interface and, if switched on, in a time window | accepted |

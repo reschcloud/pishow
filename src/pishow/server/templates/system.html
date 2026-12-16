@@ -16,9 +16,30 @@
     {% if info.memory %}<dt>{{ t('memory') }}</dt><dd>{{ t('disk_free', free=(info.memory.MemAvailable / 1024**3) | round(2), total=(info.memory.MemTotal / 1024**3) | round(2)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
-  <form method="post" class="actions"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
-  {% if update_available %}<p>{{ t('update_available', version=update_available.version) }}: <code>{{ update_command }}</code></p>{% endif %}
 </section>
+<section class="card" id="update"{% if self_update.running or message == 'self_update_started' %} data-update-running="/api/v1/system/update"{% endif %}>
+  <h2>{{ t('self_update') }}</h2>
+  <dl class="meta">
+    <dt>{{ t('version') }}</dt><dd>pishow {{ version }}{% if update_available %} · {{ m.badge('warn', t('update_available', version=update_available.version)) }} <a href="{{ update_available.url }}" target="_blank" rel="noopener">{{ t('release_notes') }}</a>{% endif %}</dd>
+    {% if self_update.running %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('warn', t('self_update_running')) }}</dd>
+    {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
+  </dl>
+  {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
+  {% if self_update.log %}<details><summary>{{ t('self_update_log') }}</summary><pre class="log">{{ self_update.log | join('\n') }}</pre></details>{% endif %}
+  <div class="actions">
+    <form method="post"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
+    {% if update_available and self_update.available and not self_update.running %}
+    <form method="post" data-confirm="{{ t('self_update_confirm', version=update_available.version) }}"><input type="hidden" name="form" value="self_update"><button type="submit" class="primary">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
+    {% endif %}
+  </div>
+  {% if not self_update.available %}<p>{{ m.badge('warn', t('self_update_unavailable')) }}{% if update_available %} <code>{{ update_command }}</code>{% endif %}</p>{% endif %}
+</section>
+<form method="post" class="card form">
+  <h2>{{ t('self_update_settings') }}</h2>
+  <input type="hidden" name="form" value="updates">
+  {% for f in update_fields %}{{ m.field(f, 'system') }}{% endfor %}
+  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
 <form method="post" class="card form">
   <h2>{{ t('s_access') }}</h2>
   <input type="hidden" name="form" value="access">

@@ -51,6 +51,22 @@
     });
   }
 
+  // pishow's own update: poll until it is done, then load the page again (GET, so that
+  // the form is not sent twice). The server restarts meanwhile; failed requests retry.
+  var updating = document.querySelector("[data-update-running]");
+  if (updating) {
+    var poll = function () {
+      fetch(updating.getAttribute("data-update-running"), { headers: { "X-Requested-With": "fetch" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (s) {
+          if (s && !s.running) window.location.assign(window.location.pathname + "?updated=" + Date.now() + "#update");
+          else setTimeout(poll, 5000);
+        })
+        .catch(function () { setTimeout(poll, 5000); });
+    };
+    setTimeout(poll, 5000);
+  }
+
   // secrets are blurred until clicked
   document.querySelectorAll("[data-secret]").forEach(function (el) {
     el.addEventListener("click", function () { el.classList.add("shown"); });

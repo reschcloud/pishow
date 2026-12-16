@@ -1,6 +1,6 @@
 # 0004 – Detect new releases and inform the user
 
-- Status: accepted
+- Status: superseded by [0010](0010-self-update-from-the-web-interface.md)
 - Date: 2026-12-15
 
 ## Context

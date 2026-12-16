@@ -119,3 +119,89 @@ def test_set_auto_updates_uses_sudo_rule(monkeypatch):
                         or subprocess.CompletedProcess(args, 0, "", ""))
     assert system.set_auto_updates(True)
     assert calls == [["sudo", "-n", system.AUTO_UPDATES_HELPER, "on"]]
+
+
+def _updater(tmp_path, monkeypatch, **system_cfg):
+    from datetime import datetime
+
+    from pishow import config, selfupdate, updatecheck
+
+    cfg = config.Config(system=config.System(auto_update=True, **system_cfg))
+    monkeypatch.setattr(updatecheck, "available",
+                        lambda current: updatecheck.Release("9.9.9", "https://example.invalid"))
+    monkeypatch.setattr(updatecheck, "env_enabled", lambda: True)
+    monkeypatch.setattr(selfupdate.system, "time_synchronized", lambda: True)
+    monkeypatch.setattr(selfupdate, "available", lambda: True)
+    monkeypatch.setattr(selfupdate, "running", lambda: False)
+    started = []
+    monkeypatch.setattr(selfupdate, "start", lambda: started.append(1) or True)
+    updater = selfupdate.AutoUpdater(tmp_path, lambda: cfg, "1.0.0")
+    return updater, started, datetime
+
+
+def test_auto_update_only_in_window_and_once_per_version(tmp_path, monkeypatch):
+    updater, started, datetime = _updater(tmp_path, monkeypatch)
+    assert not updater.tick(datetime(2026, 12, 16, 12, 0))  # outside 03:00–05:00
+    assert updater.tick(datetime(2026, 12, 16, 3, 30))
+    assert started == [1]
+    assert updater.last_attempt()["version"] == "9.9.9"
+    # failed and rolled back: the same version is not tried again by itself
+    assert not updater.tick(datetime(2026, 12, 17, 3, 30))
+    assert started == [1]
+
+
+def test_auto_update_window_past_midnight_and_switches(tmp_path, monkeypatch):
+    from pishow import selfupdate, updatecheck
+
+    updater, started, datetime = _updater(tmp_path, monkeypatch, update_from="23:00",
+                                          update_until="01:00")
+    assert updater.due(datetime(2026, 12, 16, 0, 30)) is not None
+    assert updater.due(datetime(2026, 12, 16, 2, 0)) is None
+    monkeypatch.setattr(selfupdate, "running", lambda: True)
+    assert updater.due(datetime(2026, 12, 16, 0, 30)) is None
+    monkeypatch.setattr(selfupdate, "running", lambda: False)
+    monkeypatch.setattr(updatecheck, "env_enabled", lambda: False)  # no check, no update
+    assert updater.due(datetime(2026, 12, 16, 0, 30)) is None
+
+
+def test_auto_update_off_by_default(tmp_path, monkeypatch):
+    from pishow import config, selfupdate
+
+    updater, started, datetime = _updater(tmp_path, monkeypatch)
+    updater.config = lambda: config.Config()
+    assert updater.due(datetime(2026, 12, 16, 4, 0)) is None
+    assert selfupdate.AutoUpdater(tmp_path, config.Config, "1.0.0").last_attempt() is None
+
+
+def test_self_update_state_reads_the_log(tmp_path, monkeypatch):
+    import subprocess
+
+    from pishow import selfupdate
+
+    log = tmp_path / "update.log"
+    log.write_text("pishow-self-update: started\n==> Installing pishow\n"
+                   "pishow-self-update: rolled back\n")
+    helper = tmp_path / "helper"
+    helper.write_text("")
+    monkeypatch.setattr(selfupdate, "LOG", log)
+    monkeypatch.setattr(selfupdate, "HELPER", str(helper))
+    monkeypatch.setattr(selfupdate.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+
+    def fake_run(args, timeout=10):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 3, "inactive\n", "")
+
+    monkeypatch.setattr(selfupdate, "_run", fake_run)
+    state = selfupdate.state()
+    assert state["available"] and not state["running"]
+    assert state["last_result"] == "rolled back" and len(state["log"]) == 3
+    assert ["systemctl", "is-active", selfupdate.UNIT] in calls
+    log.write_text("pishow-self-update: failed (1)\n")
+    assert selfupdate.state()["last_result"] == "failed"
+    calls.clear()
+    monkeypatch.setattr(selfupdate, "_run", lambda args, timeout=10: calls.append(args)
+                        or subprocess.CompletedProcess(args, 0, "", ""))
+    assert selfupdate.start()
+    assert calls == [["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block",
+                      selfupdate.UNIT]]

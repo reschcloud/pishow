@@ -162,3 +162,56 @@ def test_auto_updates(client, paths, monkeypatch):
     assert client.get("/api/v1/system", headers=headers).json()["auto_updates"]["enabled"] is False
     client.post("/logout", headers=ORIGIN)
     assert client.post("/api/v1/system/auto-updates/on", headers=ORIGIN).status_code == 401
+
+
+def test_self_update(client, paths, monkeypatch):
+    from pishow import selfupdate, updatecheck
+
+    running = {"now": False}
+    started = []
+    monkeypatch.setattr(selfupdate, "available", lambda: True)
+    monkeypatch.setattr(selfupdate, "running", lambda: running["now"])
+    monkeypatch.setattr(selfupdate, "start", lambda: started.append(1) or True)
+    monkeypatch.setattr(selfupdate, "LOG", paths.data_dir / "missing.log")
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    # nothing newer known
+    monkeypatch.setattr(updatecheck, "available", lambda current: None)
+    assert client.post("/api/v1/system/update", headers=headers).status_code == 409
+    release = updatecheck.Release("9.9.9", "https://example.invalid/notes")
+    monkeypatch.setattr(updatecheck, "available", lambda current: release)
+    login(client)
+    page = client.get("/settings/system").text
+    assert "9.9.9" in page and 'value="self_update"' in page
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "self_update"})
+    assert r.status_code == 200 and started == [1] and "data-update-running" in r.text
+    running["now"] = True
+    state = client.get("/api/v1/system/update", headers=headers).json()
+    assert state["running"] and state["latest"] == "9.9.9"
+    assert state["last_attempt"]["trigger"] == "manual"
+    assert client.post("/api/v1/system/update", headers=headers).status_code == 409
+    running["now"] = False
+    assert client.post("/api/v1/system/update", headers=headers).status_code == 202
+    assert client.get("/api/v1/system", headers=headers).json()["self_update"]["available"]
+    # window settings
+    r = client.post("/settings/system", headers=ORIGIN, data={
+        "form": "updates", "update_check": "on", "auto_update": "on",
+        "update_from": "02:00", "update_until": "04:30"})
+    assert r.status_code == 200
+    saved = config.load(paths.config_file).system
+    assert saved.auto_update and saved.update_from == "02:00" and saved.update_until == "04:30"
+    r = client.post("/settings/system", headers=ORIGIN, data={
+        "form": "updates", "update_from": "25:00", "update_until": "04:30"})
+    assert r.status_code == 422
+    client.post("/logout", headers=ORIGIN)
+    assert client.post("/api/v1/system/update", headers=ORIGIN).status_code == 401
+
+
+def test_self_update_result_shown(client, monkeypatch):
+    from pishow import selfupdate
+
+    monkeypatch.setattr(selfupdate, "state", lambda: {
+        "available": True, "running": False, "last_result": "rolled back",
+        "last_run": "2026-12-16T03:05:00+00:00", "log": ["==> Rolling back: a → b"]})
+    login(client)
+    page = client.get("/settings/system", headers={"accept-language": "en"}).text
+    assert "previous version restored" in page and "Rolling back: a → b" in page

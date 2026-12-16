@@ -20,7 +20,7 @@ from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
 from pishow import config as config_mod
-from pishow import i18n, overlay, system, updatecheck
+from pishow import i18n, overlay, selfupdate, system, updatecheck
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
 from pishow.server import forms
@@ -367,6 +367,9 @@ async def source_action(request: Request) -> Response:
     raise HTTPException(404)
 
 
+UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
+
+
 async def system_page(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
@@ -380,7 +383,7 @@ async def system_page(request: Request) -> Response:
             companion, errors = forms.parse(form, config_mod.Companion,
                                             ["public", "recent_count"], cfg.companion)
             system_cfg, errors2 = forms.parse(form, config_mod.System,
-                                              ["update_check", "max_library_gb"], cfg.system)
+                                              ["max_library_gb"], cfg.system)
             errors.update(errors2)
             if not errors:
                 cfg = replace(cfg, companion=companion, system=system_cfg)
@@ -401,6 +404,15 @@ async def system_page(request: Request) -> Response:
         elif what == "token":
             c.credentials.update(api_token=new_token())
             message = "token_renewed"
+        elif what == "updates":
+            system_cfg, errors = forms.parse(form, config_mod.System, UPDATE_FIELDS, cfg.system)
+            if not errors:
+                cfg = replace(cfg, system=system_cfg)
+                c.save_config(cfg)
+                message = "saved"
+        elif what == "self_update":
+            outcome = await run_in_threadpool(c.updater.install_now)
+            message = "self_update_" + ("failed" if outcome == "unavailable" else outcome)
         elif what == "check_update":
             await run_in_threadpool(updatecheck.check_now, VERSION)
             message = "update_checked"
@@ -413,15 +425,18 @@ async def system_page(request: Request) -> Response:
             message = ("auto_updates_on" if on else "auto_updates_off") if ok else \
                 "auto_updates_failed"
     fields_ = forms.section_fields(cfg.companion, ["public", "recent_count"]) + \
-        forms.section_fields(cfg.system, ["update_check", "max_library_gb"])
-    for f in fields_:
+        forms.section_fields(cfg.system, ["max_library_gb"])
+    update_fields = forms.section_fields(cfg.system, UPDATE_FIELDS)
+    for f in fields_ + update_fields:
         f.error = errors.get(f.name, "")
     info = await run_in_threadpool(system.info, c.paths.data_dir)
     display = await run_in_threadpool(c.display, "status")
     auto_updates = await run_in_threadpool(system.auto_updates)
+    self_update = await run_in_threadpool(selfupdate.state)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
                   info=info, display=display, token=c.credentials.load().api_token,
-                  auto_updates=auto_updates,
+                  auto_updates=auto_updates, self_update=self_update,
+                  update_fields=update_fields,
                   update_available=updatecheck.available(VERSION),
                   update_command=updatecheck.UPDATE_COMMAND,
                   status_code=422 if errors else 200)

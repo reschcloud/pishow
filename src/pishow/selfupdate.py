@@ -1,0 +1,171 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""pishow updates itself: by a button in the web interface or by itself in a time window
+(ADR 0010).
+
+The server never installs anything. It asks systemd (through one fixed sudoers rule) to
+start ``pishow-update.service``, a root oneshot unit from install.sh that downloads the
+latest ``install.sh`` and runs it with ``--unattended``. The unit runs outside the
+server's cgroup, so it survives the restart of pishow-server that the update causes, and
+writes its output to ``/var/log/pishow-update.log`` (root:pishow, 0640). Its last line
+says how it ended (``pishow-self-update: ok|failed|rolled back``).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import shutil
+import threading
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from pishow import schedule, system, updatecheck
+from pishow.config import Config
+from pishow.system import _run
+
+log = logging.getLogger(__name__)
+
+HELPER = "/usr/local/sbin/pishow-self-update"
+UNIT = "pishow-update.service"
+LOG = Path("/var/log/pishow-update.log")
+RESULT_PREFIX = "pishow-self-update: "
+RESULTS = ("ok", "failed", "rolled back")
+LOG_LINES = 40
+TICK_S = 5 * 60
+
+
+def available() -> bool:
+    """Installed by install.sh (helper, unit and sudoers rule exist)."""
+    return Path(HELPER).exists() and shutil.which("systemctl") is not None
+
+
+def running() -> bool:
+    result = _run(["systemctl", "is-active", UNIT], timeout=5)
+    return result is not None and result.stdout.strip() in ("activating", "active", "reloading")
+
+
+def start() -> bool:
+    """Start the update unit through the sudoers rule; returns at once (``--no-block``)."""
+    result = _run(["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT], timeout=15)
+    if result is None or result.returncode != 0:
+        log.error("self-update: %s", result.stderr.strip() if result else "")
+        return False
+    return True
+
+
+def _log_tail() -> tuple[list[str], str | None]:
+    try:
+        lines = LOG.read_text(errors="replace").splitlines()
+        finished = datetime.fromtimestamp(LOG.stat().st_mtime, UTC).isoformat(timespec="seconds")
+    except OSError:
+        return [], None
+    return lines[-LOG_LINES:], finished
+
+
+def state() -> dict[str, Any]:
+    """What the web interface and the API show about self-updates."""
+    lines, finished = _log_tail()
+    result = None
+    for line in reversed(lines):
+        if line.startswith(RESULT_PREFIX):
+            word = line[len(RESULT_PREFIX):].split(" (")[0].strip()
+            if word in RESULTS:
+                result = word
+                break
+    is_running = running() if available() else False
+    return {
+        "available": available(),
+        "running": is_running,
+        "last_result": None if is_running else result,
+        "last_run": finished if lines else None,
+        "log": lines,
+    }
+
+
+def in_window(now: datetime, start_time: str, end_time: str) -> bool:
+    """Whether ``now`` lies in the update window; windows across midnight work, equal
+    times mean any time."""
+    return schedule.wanted_on(now.time(), start_time, end_time)
+
+
+class AutoUpdater:
+    """Starts the update by itself when a newer release is known and the clock is in the
+    window. Never tries the same version twice by itself: after a failed update (rolled
+    back) it waits for the next release or a click on "Update now"."""
+
+    def __init__(self, data_dir: Path, config: Callable[[], Config], current: str) -> None:
+        self.attempts_file = data_dir / "self-update.json"
+        self.config = config
+        self.current = current
+        self._stop = threading.Event()
+
+    def last_attempt(self) -> dict[str, Any] | None:
+        with contextlib.suppress(OSError, ValueError):
+            data = json.loads(self.attempts_file.read_text())
+            if isinstance(data, dict):
+                return data
+        return None
+
+    def record(self, version: str, trigger: str) -> None:
+        data = {"version": version, "trigger": trigger,
+                "at": datetime.now(UTC).isoformat(timespec="seconds")}
+        tmp = self.attempts_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(self.attempts_file)
+
+    def due(self, now: datetime) -> updatecheck.Release | None:
+        """The release to install now, or None. ``now`` is local time."""
+        cfg = self.config().system
+        if not (cfg.auto_update and cfg.update_check and updatecheck.env_enabled()):
+            return None
+        release = updatecheck.available(self.current)
+        if release is None or not in_window(now, cfg.update_from, cfg.update_until):
+            return None
+        last = self.last_attempt()
+        if last and last.get("version") == release.version:
+            return None
+        if not system.time_synchronized() or not available() or running():
+            return None
+        return release
+
+    def install_now(self) -> str:
+        """"Update now": install the newer release found by the update check. Returns
+        ``started``, ``none`` (no newer release known), ``running``, ``unavailable`` (not
+        installed with install.sh) or ``failed``."""
+        release = updatecheck.available(self.current)
+        if release is None:
+            return "none"
+        if not available():
+            return "unavailable"
+        if running():
+            return "running"
+        log.info("self-update: installing pishow %s (by hand)", release.version)
+        self.record(release.version, "manual")
+        return "started" if start() else "failed"
+
+    def tick(self, now: datetime | None = None) -> bool:
+        release = self.due(now or datetime.now())
+        if release is None:
+            return False
+        log.info("self-update: installing pishow %s (time window)", release.version)
+        self.record(release.version, "auto")
+        return start()
+
+    def start(self) -> threading.Thread:
+        def loop() -> None:
+            while not self._stop.wait(TICK_S):
+                try:
+                    self.tick()
+                except Exception:  # never let the scheduler die
+                    log.exception("self-update check failed")
+
+        thread = threading.Thread(target=loop, name="self-update", daemon=True)
+        thread.start()
+        return thread
+
+    def stop(self) -> None:
+        self._stop.set()

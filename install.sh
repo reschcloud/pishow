@@ -11,7 +11,9 @@
 #   sudo sh install.sh --source DIR       install from a checkout (development, tests)
 #   sudo sh install.sh --rollback         back to the previously installed version
 #   sudo sh install.sh --uninstall        remove pishow; asks before deleting pictures/settings
-#   options: --yes (no questions), --no-start, --port N
+#   options: --yes (no questions), --no-start, --port N,
+#            --unattended (for updates started by pishow itself: answers every question
+#            with no and returns to the previous version if the new one does not start)
 #
 # Layout: /opt/pishow/releases/<version>/ (one venv each), /opt/pishow/current → active,
 # /etc/pishow (settings, secrets), /var/lib/pishow (index, thumbnails, synced pictures).
@@ -24,8 +26,9 @@ CONF=/etc/pishow
 DATA=/var/lib/pishow
 USER_NAME=pishow
 KEEP_RELEASES=3
+UPDATE_LOG=/var/log/pishow-update.log
 
-YES=""; NO_START=""; SOURCE=""; VERSION=""; ACTION=install; PORT=""
+YES=""; NO_START=""; SOURCE=""; VERSION=""; ACTION=install; PORT=""; UNATTENDED=""
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
@@ -33,6 +36,7 @@ warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 ask() {  # ask "question" → 0 for yes
+  [ -n "$UNATTENDED" ] && return 1
   [ -n "$YES" ] && return 0
   if [ -r /dev/tty ]; then
     printf '%s [y/N] ' "$1" >/dev/tty
@@ -47,12 +51,13 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --yes|-y) YES=1 ;;
     --no-start) NO_START=1 ;;
+    --unattended) UNATTENDED=1 ;;
     --source) SOURCE="$2"; shift ;;
     --version) VERSION="${2#v}"; shift ;;
     --port) PORT="$2"; shift ;;
     --rollback) ACTION=rollback ;;
     --uninstall) ACTION=uninstall ;;
-    -h|--help) sed -n '5,18s/^# \{0,1\}//p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '5,20s/^# \{0,1\}//p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
   shift
@@ -126,7 +131,58 @@ PrivateTmp=yes
 [Install]
 WantedBy=multi-user.target
 EOF
+  # started by the web interface (sudoers rule) or by its update window; runs outside
+  # pishow-server's cgroup, so the restart of the server does not stop it (ADR 0010)
+  cat >/etc/systemd/system/pishow-update.service <<EOF
+[Unit]
+Description=pishow: install the latest release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pishow-self-update
+StandardOutput=truncate:$UPDATE_LOG
+StandardError=inherit
+TimeoutStartSec=1h
+PrivateTmp=yes
+EOF
   systemctl daemon-reload
+}
+
+self_update_script() {
+  install -d -m 0755 /usr/local/sbin
+  # a new file instead of overwriting: this script may be running right now (sh reads
+  # scripts while it executes them)
+  cat >/usr/local/sbin/pishow-self-update.new <<SCRIPT
+#!/bin/sh
+# pishow: install the latest release with install.sh --unattended. Run by
+# pishow-update.service only; takes no arguments. The last line of the output says how it
+# ended (the web interface reads it): ok, rolled back, failed.
+set -u
+echo "pishow-self-update: started \$(date '+%Y-%m-%d %H:%M:%S %Z')"
+dir=\$(mktemp -d) || exit 1
+trap 'rm -r -f -- "\$dir"' EXIT
+if ! curl -fsSL --max-time 120 -o "\$dir/install.sh" "https://github.com/$REPO/releases/latest/download/install.sh"; then
+  echo "pishow-self-update: failed (download)"
+  exit 1
+fi
+sh "\$dir/install.sh" --unattended
+rc=\$?
+case \$rc in
+  0) echo "pishow-self-update: ok" ;;
+  3) echo "pishow-self-update: rolled back" ;;
+  *) echo "pishow-self-update: failed (\$rc)" ;;
+esac
+exit \$rc
+SCRIPT
+  chmod 0755 /usr/local/sbin/pishow-self-update.new
+  mv /usr/local/sbin/pishow-self-update.new /usr/local/sbin/pishow-self-update
+  # readable for the web interface (group pishow), written by root through systemd only;
+  # never truncated here: an update may be writing to it right now
+  [ -e "$UPDATE_LOG" ] || install -m 0640 /dev/null "$UPDATE_LOG"
+  chown root:"$USER_NAME" "$UPDATE_LOG"
+  chmod 0640 "$UPDATE_LOG"
 }
 
 reset_script() {
@@ -209,7 +265,8 @@ if [ "$ACTION" = uninstall ]; then
   systemctl disable --quiet pishow-display.service pishow-server.service pishow-reset-password.service 2>/dev/null || true
   rm -f /etc/systemd/system/pishow-display.service /etc/systemd/system/pishow-server.service \
     /etc/systemd/system/pishow-reset-password.service /usr/local/sbin/pishow-reset-password \
-    /usr/local/sbin/pishow-auto-updates
+    /usr/local/sbin/pishow-auto-updates /etc/systemd/system/pishow-update.service \
+    /usr/local/sbin/pishow-self-update "$UPDATE_LOG"
   systemctl daemon-reload
   rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
   rm -rf "$PREFIX"
@@ -296,7 +353,8 @@ if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
   echo "unattended-upgrades unattended-upgrades/enable_auto_updates boolean false" |
     debconf-set-selections
 fi
-apt-get install -y -q --no-install-recommends \
+# wait instead of failing while unattended-upgrades holds the dpkg lock
+apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 \
   python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
   fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades
 
@@ -373,9 +431,9 @@ exec $PREFIX/current/bin/pishow "\$@"
 EOF
 chmod 0755 /usr/local/bin/pishow
 cat >/etc/sudoers.d/pishow <<EOF
-# pishow may shut down and restart the Pi and switch automatic security updates
-# (web interface and API)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off
+# pishow may shut down and restart the Pi, switch automatic security updates and start
+# its own update (web interface and API)
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service
 EOF
 chmod 0440 /etc/sudoers.d/pishow
 visudo -cf /etc/sudoers.d/pishow >/dev/null || { rm -f /etc/sudoers.d/pishow; warn "sudoers rule invalid; shutdown from the web interface will not work"; }
@@ -387,26 +445,44 @@ udevadm control --reload 2>/dev/null || true
 udevadm trigger --subsystem-match=graphics 2>/dev/null || true
 reset_script
 auto_updates_script
+self_update_script
 systemd_units
 
 stop_services
+OLD_TARGET=$(readlink "$PREFIX/current" 2>/dev/null || true)
 ln -sfn "$TARGET" "$PREFIX/current"
-# keep the newest releases for --rollback
-ls -1dt "$PREFIX"/releases/* 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r old; do rm -rf "$old"; done
+# keep the newest releases for --rollback, and always the one we come from
+ls -1dt "$PREFIX"/releases/* 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r old; do
+  [ "$old" = "$OLD_TARGET" ] || rm -rf "$old"
+done
 
-PASSWORD=$(runuser -u "$USER_NAME" -- env PISHOW_CONFIG_DIR="$CONF" PISHOW_DATA_DIR="$DATA" \
-  "$PREFIX/current/bin/pishow" passwd --generate --if-unset)
+PASSWORD=""
+if [ -z "$UNATTENDED" ]; then
+  # not for self-updates: nobody would see it; /setup asks for a password instead
+  PASSWORD=$(runuser -u "$USER_NAME" -- env PISHOW_CONFIG_DIR="$CONF" PISHOW_DATA_DIR="$DATA" \
+    "$PREFIX/current/bin/pishow" passwd --generate --if-unset)
+fi
 
 if [ -n "$NO_START" ]; then
   systemctl enable --quiet pishow-reset-password.service pishow-display.service pishow-server.service
   say "Installed; not started (--no-start). Start: sudo systemctl start pishow-server pishow-display"
 else
   step "Starting"
-  start_services
+  start_services || warn "the services did not start"
   if wait_healthy; then
     say "pishow $(current_version) is running."
   else
     warn "the server did not answer within a minute: journalctl -u pishow-server -n 50"
+    if [ -n "$UNATTENDED" ] && [ -n "$OLD_TARGET" ] && [ -d "$OLD_TARGET" ]; then
+      step "Rolling back: $(basename "$TARGET") → $(basename "$OLD_TARGET")"
+      ln -sfn "$OLD_TARGET" "$PREFIX/current"
+      touch "$OLD_TARGET"  # newest mtime = most recently active
+      start_services || true
+      if wait_healthy; then say "pishow $(current_version) is running again."
+      else warn "the previous version does not answer either: journalctl -u pishow-server -n 50"; fi
+      exit 3
+    fi
+    [ -z "$UNATTENDED" ] || exit 1
     [ -n "$OLD_VERSION" ] && say "Back to the previous version: sudo sh install.sh --rollback"
   fi
 fi

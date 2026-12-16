@@ -58,8 +58,10 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | GET | `/sources` | admin | sources with picture counts and the last sync |
 | POST | `/sources/{id}/sync` | admin | synchronize (remote) or re-read (local) now |
 | POST | `/index/rescan` | admin | re-read all sources |
-| GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state, `auto_updates` (`available`, `enabled`, `last_run`) |
+| GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state, `auto_updates` (`available`, `enabled`, `last_run`), `self_update` (as below) |
 | POST | `/system/auto-updates/on` · `/system/auto-updates/off` | admin | switch the automatic security updates of the OS (unattended-upgrades); answers the new state, `503` if not installed with install.sh |
+| GET | `/system/update` | admin | pishow's own update: `version`, `latest` (newer release or `null`), `available` (installed with install.sh), `running`, `last_result` (`ok`, `rolled back`, `failed`), `last_run`, `log` (last lines), `last_attempt` |
+| POST | `/system/update` | admin | install the newer release now (ADR 0010); `202` started, `409` none known or already running, `503` not installed with install.sh. The server restarts during the update: poll `GET /system/update` until `running` is false |
 | POST | `/system/reboot` · `/system/poweroff` | admin | restart / shut down the Pi |
 
 ## Examples

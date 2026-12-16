@@ -80,8 +80,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   shows every image once per round.
 - **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
-  rule for poweroff/reboot and for `/usr/local/sbin/pishow-auto-updates on|off`
-  (unattended-upgrades, ADR 0009), udev rule for fb blanking, and the boot-time password
+  rule for poweroff/reboot, for `/usr/local/sbin/pishow-auto-updates on|off`
+  (unattended-upgrades, ADR 0009) and for starting `pishow-update.service` (self-update:
+  `/usr/local/sbin/pishow-self-update` runs the latest `install.sh --unattended`, which
+  rolls back if the new version does not answer; `selfupdate.py` starts it by hand or in
+  the time window, ADR 0010), udev rule for fb blanking, and the boot-time password
   reset from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
 
 ## Invariants and pitfalls
@@ -102,7 +105,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   or an emptied remote folder cannot wipe the frame.
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
-  poweroff|reboot`, `pishow-auto-updates on|off`); never let the pishow user write files
+  poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block
+  pishow-update.service`); never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Companion access without sign-in follows
@@ -134,6 +138,9 @@ HDMI-CEC, DPMS, rclone against real servers, `install.sh` (test it on a Pi with
   `pishow-X.Y.Z-py3-none-any.whl` (install.sh builds that name from the version).
 - Changes to the units, the env file or the sudoers/udev rules that need action from
   operators go into the upgrade notes.
+- Older installations update themselves by running the newest `install.sh
+  --unattended` (ADR 0010): keep that option working (no questions, exit 3 after a
+  rollback, nonzero on failure) and keep the installer able to update every older release.
 
 ## Architecture decisions
 

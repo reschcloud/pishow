@@ -18,7 +18,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 
 from pishow import config as config_mod
-from pishow import system
+from pishow import selfupdate, system, updatecheck
 from pishow.indexer import preview_path
 from pishow.server.common import core, require
 from pishow.version import VERSION
@@ -246,7 +246,27 @@ async def system_info(request: Request) -> Response:
     c = core(request)
     info = await run_in_threadpool(system.info, c.paths.data_dir)
     auto_updates = await run_in_threadpool(system.auto_updates)
-    return JSONResponse({"version": VERSION, **info, "auto_updates": auto_updates})
+    return JSONResponse({"version": VERSION, **info, "auto_updates": auto_updates,
+                         "self_update": await run_in_threadpool(_self_update_state, c)})
+
+
+def _self_update_state(c: Any) -> dict[str, Any]:
+    release = updatecheck.available(VERSION)
+    return {"version": VERSION, "latest": release.version if release else None,
+            **selfupdate.state(), "last_attempt": c.updater.last_attempt()}
+
+
+async def self_update(request: Request) -> Response:
+    """GET: state of pishow's own update (also for polling while it runs).
+    POST: install the newer release now (ADR 0010)."""
+    require(request, "admin")
+    c = core(request)
+    if request.method == "GET":
+        return JSONResponse(await run_in_threadpool(_self_update_state, c))
+    outcome = await run_in_threadpool(c.updater.install_now)
+    codes = {"started": 202, "none": 409, "running": 409, "unavailable": 503, "failed": 503}
+    return JSONResponse({"ok": outcome == "started", "result": outcome},
+                        status_code=codes[outcome])
 
 
 async def auto_updates(request: Request) -> Response:
@@ -299,5 +319,6 @@ routes = [
     Route("/api/v1/config", put_config, methods=["PUT"]),
     Route("/api/v1/system", system_info),
     Route("/api/v1/system/auto-updates/{state}", auto_updates, methods=["POST"]),
+    Route("/api/v1/system/update", self_update, methods=["GET", "POST"]),
     Route("/api/v1/system/{action}", system_power, methods=["POST"]),
 ]

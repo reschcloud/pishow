@@ -84,6 +84,9 @@ class Companion:
 @dataclass
 class System:
     update_check: bool = True
+    auto_update: bool = False  # install new pishow releases by itself (ADR 0010)
+    update_from: str = field(default="03:00", metadata={"pattern": _TIME})
+    update_until: str = field(default="05:00", metadata={"pattern": _TIME})
     max_library_gb: float = field(default=0, metadata=_range(0, 100000))  # 0: no limit
 
 

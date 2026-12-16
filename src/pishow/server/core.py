@@ -11,12 +11,13 @@ import time
 from typing import Any
 
 from pishow import config as config_mod
-from pishow import db, ipc
+from pishow import db, ipc, selfupdate
 from pishow.config import Config
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
 from pishow.paths import Paths
 from pishow.sources.sync import SyncManager
+from pishow.version import VERSION
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ class Core:
         self.indexer = Indexer(paths, db.connect(paths.database))
         self.sync = SyncManager(paths, db.connect(paths.database), self.indexer,
                                 self.credentials, self.config)
+        self.updater = selfupdate.AutoUpdater(paths.data_dir, self.config, VERSION)
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
 

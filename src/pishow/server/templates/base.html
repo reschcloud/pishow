@@ -36,6 +36,7 @@
   <span class="update-hint" data-update="{{ update.version }}">
     <a href="{{ update.url }}" target="_blank" rel="noopener">{{ t('update_available', version=update.version) }}</a>
     <code>{{ update.command }}</code>
+    <a href="/settings/system#update">{{ t('update_install') }}</a>
     <button type="button" class="ghost icon-only" data-dismiss-update="{{ update.version }}" aria-label="{{ t('dismiss') }}" title="{{ t('dismiss') }}">{{ icon('close') }}</button>
   </span>
   {% endif %}
