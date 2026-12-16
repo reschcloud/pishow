@@ -302,7 +302,7 @@ if [ "$ACTION" = uninstall ]; then
   rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
   rm -rf "$PREFIX"
   say "Program, services and system rules removed."
-  if [ -z "$YES" ] && ask "Also delete settings ($CONF) and data ($DATA: index, thumbnails, synchronized copies)? Your own picture folders are not touched."; then
+  if [ -z "$YES" ] && ask "Also delete settings ($CONF) and data ($DATA: index, thumbnails, synchronized copies and the pictures uploaded in the web interface)? Your own picture folders are not touched."; then
     rm -rf "$CONF" "$DATA"
     userdel "$USER_NAME" 2>/dev/null || true
     say "Settings and data deleted."

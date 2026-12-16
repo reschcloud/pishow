@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Example pictures at the first start, and uploads."""
+
+import io
+
+from pishow import config, examples, uploads
+
+from .conftest import make_jpeg
+from .test_server import ORIGIN, client, login, token  # noqa: F401 – fixture
+
+
+def jpeg_bytes(tmp_path, name="p.jpg"):
+    return make_jpeg(tmp_path / "src" / name).read_bytes()
+
+
+def test_safe_name():
+    assert uploads.safe_name("../../etc/Ürlaub 2024 (1).JPG") == "Urlaub_2024_1.jpg"
+    assert uploads.safe_name("C:\\Users\\x\\bild.heic") == "bild.heic"
+    assert uploads.safe_name(".jpg") == "picture.jpg"
+
+
+def test_examples_seeded_once(paths, tmp_path, monkeypatch):
+    shipped = [make_jpeg(tmp_path / "ship" / f"e{i}.jpg") for i in range(3)]
+    monkeypatch.setattr(examples, "shipped", lambda: shipped)
+    examples.seed(paths)
+    cfg = config.load(paths.config_file)
+    assert cfg.source("examples").enabled
+    assert sorted(p.name for p in (paths.data_dir / "examples").iterdir()) == [
+        "e0.jpg", "e1.jpg", "e2.jpg"]
+    cfg.sources.clear()  # the user removed everything: no second seeding
+    config.save(cfg, paths.config_file)
+    examples.seed(paths)
+    assert config.load(paths.config_file).sources == []
+
+
+def test_no_examples_shipped(paths, monkeypatch):
+    monkeypatch.setattr(examples, "shipped", lambda: [])
+    examples.seed(paths)
+    assert not paths.config_file.exists()
+
+
+def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
+    cfg = config.load(paths.config_file)
+    cfg.sources.append(config.Source(id="examples", name="Beispiele", path=str(tmp_path)))
+    config.save(cfg, paths.config_file)
+    login(client)
+    files = [("files", ("Urlaub 1.jpg", jpeg_bytes(tmp_path), "image/jpeg")),
+             ("files", ("Urlaub 1.jpg", jpeg_bytes(tmp_path), "image/jpeg")),
+             ("files", ("notes.txt", b"hello", "text/plain")),
+             ("files", ("fake.jpg", b"\xff\xd8 not really", "image/jpeg"))]
+    r = client.post("/settings/sources", headers=ORIGIN, files=files)
+    assert r.status_code == 200
+    assert "2" in r.text and "notes.txt" in r.text and "fake.jpg" in r.text
+    stored = sorted(p.name for p in uploads.folder(paths).iterdir())
+    assert stored == ["Urlaub_1-2.jpg", "Urlaub_1.jpg"]  # no temporary files left
+    cfg = config.load(paths.config_file)
+    assert cfg.source("uploads").enabled and not cfg.source("examples").enabled
+    core = client.app.state.core
+    assert core.counts().get("uploads") == 2
+
+
+def test_upload_by_api(client, paths, tmp_path):  # noqa: F811
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    r = client.post("/api/v1/images", headers=headers,
+                    files=[("files", ("a.png", b"png?", "image/png"))])
+    assert r.status_code == 422 and r.json()["rejected"][0]["error"] == "not_image"
+    r = client.post("/api/v1/images", headers=headers,
+                    files=[("files", ("a.jpg", jpeg_bytes(tmp_path), "image/jpeg"))])
+    assert r.status_code == 200 and r.json()["saved"] == ["a.jpg"]
+    assert client.post("/api/v1/images", headers=ORIGIN, files=[
+        ("files", ("b.jpg", io.BytesIO(b""), "image/jpeg"))]).status_code == 401
+
+
+def test_new_source_switches_examples_off(client, paths, tmp_path):  # noqa: F811
+    cfg = config.load(paths.config_file)
+    cfg.sources.append(config.Source(id="examples", name="Beispiele", path=str(tmp_path)))
+    config.save(cfg, paths.config_file)
+    login(client)
+    r = client.post("/settings/sources/new?type=local", headers=ORIGIN, data={
+        "name": "Fotos 2", "path": str(tmp_path), "enabled": "on"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert not config.load(paths.config_file).source("examples").enabled

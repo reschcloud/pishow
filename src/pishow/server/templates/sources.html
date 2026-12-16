@@ -2,6 +2,8 @@
 {% import "_macros.html" as m with context %}
 {% block content %}
 <h1>{{ t('s_sources') }}</h1>
+{% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('msg_uploaded', n=saved | length) }}</p>{% endif %}
+{% if rejected %}<div class="banner err">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
 {% if rows %}
 <ul class="menu card">
   {% for r in rows %}
@@ -20,6 +22,12 @@
 {% else %}
 <p class="muted">{{ t('no_sources') }}</p>
 {% endif %}
+<form method="post" action="/settings/sources" enctype="multipart/form-data" class="card form" data-dropzone>
+  <h2>{{ t('upload') }}</h2>
+  <p class="help">{{ t('upload_help', n=max_files) }}</p>
+  <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required></div>
+  <div class="actions"><button type="submit" class="primary">{{ icon('add') }}<span>{{ t('upload_button') }}</span></button></div>
+</form>
 <section class="card">
   <h2>{{ t('add_source') }}</h2>
   <div class="actions">

@@ -35,7 +35,7 @@ Pictures on the Pi itself or on a USB disk: see [Local pictures](#local-pictures
 **Update** – run the same command again (details: [Update](#update)).
 
 **Uninstall** – `curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh -s -- --uninstall`.
-It removes the program and asks before it deletes settings and synchronized pictures;
+It removes the program and asks before it deletes settings, synchronized and uploaded pictures;
 your own picture folders are never touched.
 
 ## Update
@@ -69,6 +69,9 @@ tried yet.
 - Runs without a desktop or browser: draws directly on the display (DRM/KMS), starts in
   seconds, works on a Pi Zero 2 W. Picks up the resolution of whatever is connected and
   notices when a display is plugged in later.
+- Upload pictures in the web interface (several at once, drag and drop) or through the
+  API. A new frame starts with three example pictures; the first own source or upload
+  switches them off.
 - Sources: folders on the Pi or a USB disk; Nextcloud/ownCloud/WebDAV, SFTP and Windows
   shares (SMB), synchronized at an interval into a local copy – the frame keeps running
   when the network is down.
@@ -142,6 +145,10 @@ The API token is in the same file; `sudo pishow token --renew` replaces it.
 
 ### Local pictures
 
+The simplest way: **Settings › Picture sources › Upload pictures** (several at once, or
+drag them onto the box). They are stored in `/var/lib/pishow/uploads` and shown at once.
+For many pictures, a folder or a USB disk is better:
+
 The services run as the user `pishow`, which needs read access to the folder.
 
 - **On the SD card:** `sudo mkdir -p /srv/pictures`, copy the pictures there (e.g.
@@ -186,11 +193,13 @@ window. Older Pis do not offer the setting.
 | `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords, `pishow.env` service settings |
 | `/var/lib/pishow/pishow.db` | picture index and history |
 | `/var/lib/pishow/library/` | synchronized copies of remote sources |
+| `/var/lib/pishow/uploads/` | pictures uploaded in the web interface (back them up!) |
+| `/var/lib/pishow/examples/` | the example pictures |
 | `/var/lib/pishow/cache/` | thumbnails (can be deleted) |
 | `/opt/pishow/` | the program (one folder per installed version) |
 
-A backup of `/etc/pishow` is enough to set up a frame again; remote sources synchronize
-themselves.
+A backup of `/etc/pishow` and `/var/lib/pishow/uploads` is enough to set up a frame
+again; remote sources synchronize themselves.
 
 ### Rollback
 

@@ -18,7 +18,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 
 from pishow import config as config_mod
-from pishow import selfupdate, system, updatecheck
+from pishow import selfupdate, system, updatecheck, uploads
 from pishow.indexer import preview_path
 from pishow.server.common import core, require
 from pishow.version import VERSION
@@ -298,6 +298,44 @@ async def system_power(request: Request) -> Response:
     return JSONResponse({"ok": True}, status_code=202)
 
 
+MAX_UPLOAD_FILES = 200
+
+
+async def receive_uploads(request: Request) -> tuple[list[str], list[dict[str, str]]]:
+    """Store the files of a multipart request (field ``files``) as uploads, then add the
+    uploads source and index it. Returns (stored names, rejected [{name, error}])."""
+    c = core(request)
+    length = int(request.headers.get("content-length") or 0)
+    if length and not await run_in_threadpool(uploads.room_for, c.paths, length):
+        return [], [{"name": "", "error": "disk_full"}]
+    saved: list[str] = []
+    rejected: list[dict[str, str]] = []
+    async with request.form(max_files=MAX_UPLOAD_FILES, max_fields=20) as form:
+        for item in form.getlist("files"):
+            if isinstance(item, str) or not item.filename:
+                continue
+            name, error = await run_in_threadpool(
+                uploads.store, c.paths, item.filename, item.file, item.size or 0)
+            if error:
+                rejected.append({"name": name, "error": error})
+            else:
+                saved.append(name)
+    if saved:
+        cfg = c.config()
+        new = uploads.with_source(cfg, c.paths)
+        if new != cfg:
+            await run_in_threadpool(c.save_config, new, True)
+        await run_in_threadpool(c.indexer.scan, c.config(), uploads.SOURCE_ID)
+    return saved, rejected
+
+
+async def upload(request: Request) -> Response:
+    require(request, "admin")
+    saved, rejected = await receive_uploads(request)
+    return JSONResponse({"ok": bool(saved), "saved": saved, "rejected": rejected},
+                        status_code=200 if saved or not rejected else 422)
+
+
 async def healthz(request: Request) -> Response:
     return JSONResponse({"ok": True})
 
@@ -309,6 +347,7 @@ routes = [
     Route("/api/v1/slideshow/show", show, methods=["POST"]),
     Route("/api/v1/slideshow/{action}", control, methods=["POST"]),
     Route("/api/v1/display/{state}", display_power, methods=["POST"]),
+    Route("/api/v1/images", upload, methods=["POST"]),
     Route("/api/v1/images/recent", recent),
     Route("/api/v1/images/{image_id}", image),
     Route("/api/v1/images/{image_id}/{kind}", image_file),

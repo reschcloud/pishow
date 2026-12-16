@@ -25,7 +25,7 @@ from typing import Any
 from PIL import Image
 
 from pishow import config as config_mod
-from pishow import db, i18n, imaging, ipc, overlay, schedule, system
+from pishow import db, examples, i18n, imaging, ipc, overlay, schedule, system
 from pishow.paths import Paths
 from pishow.playlist import Playlist, load_candidates
 
@@ -55,6 +55,7 @@ class DisplayApp:
     def __init__(self, paths: Paths) -> None:
         self.paths = paths
         paths.ensure()
+        examples.seed(paths)
         self.cfg = config_mod.load(paths.config_file)
         self.conn = db.open_db(paths.database)
         self.reader = db.connect(paths.database)  # for the worker thread

@@ -20,11 +20,11 @@ from starlette.responses import RedirectResponse, Response
 from starlette.routing import Route
 
 from pishow import config as config_mod
-from pishow import i18n, overlay, selfupdate, system, updatecheck
+from pishow import examples, i18n, overlay, selfupdate, system, updatecheck
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
 from pishow.server import forms
-from pishow.server.api import status_data
+from pishow.server.api import MAX_UPLOAD_FILES, receive_uploads, status_data
 from pishow.server.common import (
     LANG_COOKIE,
     LEVELS,
@@ -260,13 +260,19 @@ async def sources(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
     c = core(request)
+    saved: list[str] = []
+    rejected: list[dict[str, str]] = []
+    if request.method == "POST":
+        saved, rejected = await receive_uploads(request)
     counts = c.counts()
     rows = []
     for src in c.config().sources:
         rows.append({"src": src, "images": counts.get(src.id, 0),
                      "broken": counts.get(f"{src.id}:broken", 0),
                      "last": c.sync.last_run(src.id), "syncing": c.sync.current == src.id})
-    return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES)
+    return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
+                  saved=saved, rejected=rejected, max_files=MAX_UPLOAD_FILES,
+                  status_code=422 if rejected and not saved else 200)
 
 
 # where the pictures of a source come from; a change makes the local copy obsolete
@@ -310,9 +316,10 @@ async def source_edit(request: Request) -> Response:
             if password:
                 c.credentials.set_source_password(updated.id, password)
             new_sources = [updated if s.id == src.id else s for s in cfg.sources]
+            new_cfg = replace(cfg, sources=new_sources)
             if not source_id:
-                new_sources.append(updated)
-            await run_in_threadpool(c.save_config, replace(cfg, sources=new_sources), True)
+                new_cfg = examples.retire(replace(cfg, sources=[*new_sources, updated]))
+            await run_in_threadpool(c.save_config, new_cfg, True)
             if source_id and any(getattr(src, f) != getattr(updated, f)
                                  for f in LOCATION_FIELDS):
                 c.sync.reset(updated.id)  # another server or folder: start a fresh copy
@@ -464,7 +471,7 @@ routes = [
     Route("/setup", setup, methods=["GET", "POST"]),
     Route("/language", set_language, methods=["POST"]),
     Route("/settings", settings),
-    Route("/settings/sources", sources),
+    Route("/settings/sources", sources, methods=["GET", "POST"]),
     Route("/settings/sources/new", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/{source_id}", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),

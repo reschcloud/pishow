@@ -300,5 +300,15 @@
   "msg_self_update_running": "Es läuft bereits ein Update.",
   "msg_self_update_failed": "Update konnte nicht gestartet werden – wurde pishow mit install.sh installiert?",
   "f_display_sleep": "Pi schlafen legen, solange die Anzeige aus ist",
-  "h_display_sleep": "Raspberry Pi 5: legt den ganzen Pi schlafen (etwa 0,15 W) und weckt ihn zur Einschaltzeit. Im Schlaf sind Weboberfläche, Synchronisation und API nicht erreichbar; wer ihn wach halten will, schaltet die Anzeige von Hand ein. Der Power-Knopf weckt ihn für 10 Minuten."
+  "h_display_sleep": "Raspberry Pi 5: legt den ganzen Pi schlafen (etwa 0,15 W) und weckt ihn zur Einschaltzeit. Im Schlaf sind Weboberfläche, Synchronisation und API nicht erreichbar; wer ihn wach halten will, schaltet die Anzeige von Hand ein. Der Power-Knopf weckt ihn für 10 Minuten.",
+  "upload": "Bilder hochladen",
+  "upload_help": "Bis zu {n} Bilder auf einmal (JPEG, PNG, WebP, HEIC …, je höchstens 100 MB); du kannst sie auch hierher ziehen. Sie landen in der Quelle „Hochgeladen“; die Beispielbilder werden ausgeschaltet.",
+  "upload_files": "Bilder",
+  "upload_button": "Hochladen",
+  "msg_uploaded": "{n} Bilder hochgeladen.",
+  "msg_upload_rejected": "{n} Dateien wurden nicht übernommen:",
+  "upload_err_type": "kein Bildtyp, den der Rahmen zeigt",
+  "upload_err_too_big": "größer als 100 MB",
+  "upload_err_disk_full": "nicht genug Platz auf der SD-Karte",
+  "upload_err_not_image": "kein lesbares Bild"
 }

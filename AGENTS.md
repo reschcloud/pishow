@@ -73,6 +73,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `credentials.toml` (`credentials.py`, mode 0600) in `/etc/pishow`; SQLite
   (`db.py`: `images`, `history`, `sync_runs`), thumbnails, synchronized copies and the
   generated `rclone.conf` in `/var/lib/pishow`.
+- **Pictures without a source**: `examples.py` copies the shipped example pictures
+  (`src/pishow/examples/`) and sets up the source `examples` at the very first start (both
+  processes call it before reading the config); `uploads.py` stores uploads in
+  `/var/lib/pishow/uploads` (source `uploads`). The first own source or upload switches
+  the examples off.
 - **Sources** (`sources/`): local folders are indexed in place; remote ones are copied
   by rclone into `library/<source id>/` and indexed there (ADR 0007). `sync.py` runs one
   job at a time in a thread, then re-indexes; the display notices index changes itself

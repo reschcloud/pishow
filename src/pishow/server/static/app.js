@@ -67,6 +67,27 @@
     setTimeout(poll, 5000);
   }
 
+  // upload: pictures dropped anywhere on the form go into its file field
+  document.querySelectorAll("[data-dropzone]").forEach(function (form) {
+    var input = form.querySelector("input[type=file]");
+    if (!input || !window.DataTransfer) return;
+    ["dragenter", "dragover"].forEach(function (name) {
+      form.addEventListener(name, function (event) {
+        event.preventDefault();
+        form.classList.add("dropping");
+      });
+    });
+    ["dragleave", "drop"].forEach(function (name) {
+      form.addEventListener(name, function () { form.classList.remove("dropping"); });
+    });
+    form.addEventListener("drop", function (event) {
+      event.preventDefault();
+      if (!event.dataTransfer || !event.dataTransfer.files.length) return;
+      input.files = event.dataTransfer.files;
+      form.submit();
+    });
+  });
+
   // secrets are blurred until clicked
   document.querySelectorAll("[data-secret]").forEach(function (el) {
     el.addEventListener("click", function () { el.classList.add("shown"); });

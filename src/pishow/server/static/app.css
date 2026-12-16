@@ -138,3 +138,4 @@ details summary { cursor: pointer; color: var(--muted); margin: .5rem 0; }
   button, .button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+[data-dropzone].dropping { outline: 2px dashed var(--accent); outline-offset: -6px; }

@@ -11,7 +11,7 @@ import time
 from typing import Any
 
 from pishow import config as config_mod
-from pishow import db, ipc, selfupdate
+from pishow import db, examples, ipc, selfupdate
 from pishow.config import Config
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
@@ -30,6 +30,7 @@ class Core:
         self.credentials.ensure()
         self.conn = db.open_db(paths.database)  # event loop thread only
         self._cfg_lock = threading.Lock()
+        examples.seed(paths)
         self._cfg = config_mod.load(paths.config_file)
         self._cfg_mtime = self._mtime()
         self.indexer = Indexer(paths, db.connect(paths.database))

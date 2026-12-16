@@ -13,8 +13,8 @@ go into an ADR.
 
 ## Later
 
-- [ ] Upload pictures in the web interface (drag and drop, several files; into a local
-      "uploads" source, size/type checks, re-index afterwards).
+- [ ] Delete single uploaded pictures in the web interface (today: delete the whole
+      "Uploads" source, or the files in `/var/lib/pishow/uploads`).
 - [ ] Mix sources with weights: today all selected sources form one pool, so a large
       source drowns a small one. Weight per source (e.g. 50/30/20) or round robin.
 - [ ] Measure SD card wear: bytes written per day (`/proc/diskstats`, `iotop`) with

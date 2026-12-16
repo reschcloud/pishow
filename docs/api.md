@@ -58,6 +58,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | GET | `/sources` | admin | sources with picture counts and the last sync |
 | POST | `/sources/{id}/sync` | admin | synchronize (remote) or re-read (local) now |
 | POST | `/index/rescan` | admin | re-read all sources |
+| POST | `/images` | admin | upload pictures: `multipart/form-data`, field `files` (repeatable, up to 200); answers `saved` (stored names) and `rejected` (`name`, `error`: `type`, `too_big`, `disk_full`, `not_image`); `422` if nothing was kept. They go into the source `uploads`, which is created and switched on; the example pictures are switched off |
 | GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state, `auto_updates` (`available`, `enabled`, `last_run`), `self_update` (as below) |
 | POST | `/system/auto-updates/on` · `/system/auto-updates/off` | admin | switch the automatic security updates of the OS (unattended-upgrades); answers the new state, `503` if not installed with install.sh |
 | GET | `/system/update` | admin | pishow's own update: `version`, `latest` (newer release or `null`), `available` (installed with install.sh), `running`, `last_result` (`ok`, `rolled back`, `failed`), `last_run`, `log` (last lines), `last_attempt` |

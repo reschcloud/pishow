@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+"""Pictures uploaded in the web interface or through the API.
+
+They go into ``<data>/uploads``, which is the folder of the local source "uploads"
+(created with the first upload). Each file is checked before it is kept: a known picture
+type, a size limit, enough free space left on the SD card, and Pillow must be able to read
+it.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import unicodedata
+from dataclasses import replace
+from pathlib import Path
+from typing import BinaryIO
+
+from PIL import Image
+
+from pishow import examples, imaging
+from pishow.config import Config, Source
+from pishow.paths import Paths
+
+SOURCE_ID = "uploads"
+MAX_FILE_BYTES = 100 * 1024**2
+KEEP_FREE_BYTES = 500 * 1024**2  # the frame, its index and the OS need room too
+
+
+def folder(paths: Paths) -> Path:
+    return paths.data_dir / "uploads"
+
+
+def safe_name(name: str) -> str:
+    """A plain file name from whatever the browser sent (no folders, no odd characters)."""
+    name = name.replace("\\", "/").rsplit("/", 1)[-1]
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    stem = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode()
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_.")[:80] or "picture"
+    return f"{stem}.{ext.lower()}" if ext else stem
+
+
+def room_for(paths: Paths, size: int) -> bool:
+    target = folder(paths)
+    target.mkdir(parents=True, exist_ok=True)
+    return shutil.disk_usage(target).free - size >= KEEP_FREE_BYTES
+
+
+def store(paths: Paths, filename: str, data: BinaryIO, size: int) -> tuple[str, str]:
+    """Keep one uploaded file. Returns (stored name, "") or (sent name, error code):
+    ``type``, ``too_big``, ``disk_full``, ``not_image``."""
+    name = safe_name(filename)
+    if not imaging.is_image(name):
+        return filename, "type"
+    if size > MAX_FILE_BYTES:
+        return filename, "too_big"
+    if not room_for(paths, size):
+        return filename, "disk_full"
+    target = folder(paths)
+    tmp = target / f".upload-{os.getpid()}-{id(data)}"
+    try:
+        with tmp.open("wb") as out:
+            shutil.copyfileobj(data, out, 1024 * 1024)
+        try:
+            with Image.open(tmp) as img:
+                img.verify()
+        except Exception:
+            return filename, "not_image"
+        final = target / name
+        stem, ext = final.stem, final.suffix
+        n = 2
+        while final.exists():
+            final = target / f"{stem}-{n}{ext}"
+            n += 1
+        tmp.replace(final)
+        return final.name, ""
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def with_source(cfg: Config, paths: Paths) -> Config:
+    """The configuration with the uploads source present and on, and the examples off."""
+    src = cfg.source(SOURCE_ID)
+    if src is None:
+        name = "Hochgeladen" if os.environ.get("LANG", "").startswith("de") else "Uploads"
+        cfg = replace(cfg, sources=[*cfg.sources, Source(
+            id=SOURCE_ID, name=name, type="local", path=str(folder(paths)))])
+    elif not src.enabled:
+        cfg = replace(cfg, sources=[replace(s, enabled=True) if s.id == SOURCE_ID else s
+                                    for s in cfg.sources])
+    return examples.retire(cfg)
