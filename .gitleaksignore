@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+# False positives of the secret scan (gitleaks fingerprints: commit:file:rule:line).
+# Made-up WLAN password of the setup network in the display test.
+6ab96575b24671e213ee5c94c18c2de782bcf33c:tests/test_display.py:generic-api-key:151
