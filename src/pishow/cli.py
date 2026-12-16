@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import glob
 import logging
 import os
 import secrets
@@ -83,20 +82,28 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     import shutil
 
     from pishow import imaging, system
-    from pishow.display.screen import connected_outputs
+    from pishow.display import screen
 
-    outputs = connected_outputs()
+    outputs = screen.connected_outputs()
     print(f"pishow {VERSION}")
     print(f"model:      {system.info(default_paths().data_dir)['model'] or 'unknown'}")
     out = ", ".join(f"card{o.card} {o.connector} {o.mode}" for o in outputs)
     print(f"outputs:    {out or 'none connected'}")
     dri = ", ".join(sorted(os.listdir("/dev/dri"))) if os.path.isdir("/dev/dri") else ""
     print(f"dri:        {dri or 'missing (KMS driver not active?)'}")
-    # SDL's kmsdrm driver needs Mesa's EGL and a DRI driver (vc4/v3d) even without a desktop
-    egl = (glob.glob("/usr/lib/*/libEGL_mesa.so.0") and glob.glob("/usr/lib/*/dri/*_dri.so")
-           and glob.glob("/usr/lib/*/libGL.so.1"))
-    fix = "missing (sudo apt install libgl1-mesa-dri libegl-mesa0 libgbm1 libgl1 libopengl0)"
-    print(f"egl:        {'yes' if egl else fix}")
+    # SDL's kmsdrm driver needs Mesa's EGL, libGL and a DRI driver even without a desktop
+    drivers = screen.drm_drivers()
+    problems = screen.gl_problems(drivers)
+    gl = f"missing {', '.join(problems)} (sudo apt install {screen.GL_PACKAGES})"
+    print(f"gpu:        {', '.join(sorted(drivers)) or 'none'}"
+          + (f", max {screen.max_texture(drivers)} px" if screen.max_texture(drivers) else ""))
+    print(f"gl:         {gl if problems else 'yes'}")
+    for o in outputs:
+        w, _, h = o.mode.partition("x")
+        limit = screen.max_texture(drivers)
+        if limit and w.isdigit() and h.isdigit() and max(int(w), int(h.split("i")[0])) > limit:
+            print(f"warning:    {o.connector} prefers {o.mode}, more than the GPU can draw; "
+                  "pishow picks a smaller mode")
     print(f"cec:        {'yes' if system.cec_available() else 'no'}")
     print(f"rclone:     {shutil.which('rclone') or 'missing'}")
     print(f"heif:       {'yes' if imaging.HEIF else 'no'}")

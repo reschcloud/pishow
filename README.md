@@ -121,7 +121,7 @@ address `https://<server>/remote.php/dav/files/<user>/`, the folder as path.
 ### Commands
 
 ```sh
-pishow doctor                       # display outputs, KMS, CEC, rclone, HEIC
+pishow doctor                       # display outputs, KMS, GPU/OpenGL, CEC, rclone, HEIC
 sudo pishow passwd                  # set a new admin password
 sudo pishow token                   # show the API token (--renew for a new one)
 sudo pishow scan                    # read all sources now
@@ -273,6 +273,9 @@ Notes:
   `egl: missing`). Install them with
   `sudo apt install libgl1-mesa-dri libegl-mesa0 libgbm1 libegl1 libgles2 libgl1 libopengl0` and run
   `sudo systemctl restart pishow-display`; installs from 0.0.7 on include them.
+- **Monitor above 2048 pixels on a Pi 1–3 or Zero:** their GPU draws at most 2048×2048
+  pixels (Pi 4/5: 4096), so pishow picks the largest mode of the monitor that fits (e.g.
+  1920×1080 instead of 2560×1440) and says so in the log and in `pishow doctor`.
 - **A desktop is running:** the frame needs the console; `sudo raspi-config` › System ›
   Boot › Console, or let the installer switch it.
 - **TV does not switch off:** not every TV supports HDMI-CEC; enable it in the TV's

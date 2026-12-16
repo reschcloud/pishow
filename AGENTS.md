@@ -109,6 +109,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   display are skipped, not marked broken. Only decode errors mark an image `broken`.
 - Mirror syncs pass `--max-delete` (half the local files, at least 20) so that a wrong path
   or an emptied remote folder cannot wipe the frame.
+- SDL's kmsdrm driver needs Mesa EGL/GBM, `libGL.so.1` (its default renderer) and the
+  vc4/v3d DRI driver; Pi OS Lite has none of them, so `install.sh` installs them and
+  `screen.gl_problems` reports what is missing. Without them the screen stays black or on
+  the console. The whole screen is one GPU texture: modes above 2048 px (vc4 alone,
+  Pi 1–3/Zero) or 4096 px (v3d, Pi 4/5) are replaced by a smaller one (`fit_mode`).
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
   poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block

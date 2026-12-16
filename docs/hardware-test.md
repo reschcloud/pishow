@@ -11,7 +11,9 @@ Note model, OS, display and the result of each step; `pishow doctor` and
       address and password; no warnings except the expected ones.
 - [ ] The frame shows the start info (address) and then "no pictures yet".
 - [ ] `http://<hostname>.local/` opens; sign in with the shown password.
-- [ ] `pishow doctor` lists the connected output, KMS, CEC (TV), rclone, HEIC (64-bit: yes).
+- [ ] `pishow doctor` lists the connected output, KMS, `gl: yes`, CEC (TV), rclone, HEIC
+  (64-bit: yes), and no `warning:` line.
+- [ ] The screen shows a picture (not black, not the console) within a minute of the start.
 - [ ] `sudo pishow passwd` sets a new password; `sudo pishow token` shows the token.
 - [ ] Install on an image with desktop: the installer offers to switch to the console.
 

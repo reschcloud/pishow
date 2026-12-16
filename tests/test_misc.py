@@ -244,3 +244,31 @@ def test_suspend_available_and_helper_call(monkeypatch, tmp_path):
                         or subprocess.CompletedProcess(args, 0, "", ""))
     assert system.suspend_for(3600)
     assert calls == [["sudo", "-n", str(helper), "3600"]]
+
+
+def test_texture_limit_and_fit_mode(tmp_path):
+    from pishow.display import screen
+
+    for card, driver in (("card0", "v3d"), ("card1", "vc4")):
+        (tmp_path / "drivers" / driver).mkdir(parents=True)
+        (tmp_path / card / "device").mkdir(parents=True)
+        (tmp_path / card / "device" / "driver").symlink_to(tmp_path / "drivers" / driver)
+    assert screen.drm_drivers(tmp_path) == {"v3d", "vc4"}
+    assert screen.max_texture({"v3d", "vc4"}) == 4096
+    assert screen.max_texture({"vc4"}) == 2048
+    assert screen.max_texture({"i915"}) is None
+    modes = [(2560, 1440), (1920, 1200), (1920, 1080), (1280, 720)]
+    assert screen.fit_mode((2560, 1440), modes, 2048) == (1920, 1200)
+    assert screen.fit_mode((1920, 1080), modes, 2048) == (1920, 1080)
+    assert screen.fit_mode((3840, 2160), modes, 4096) == (3840, 2160)
+    assert screen.fit_mode((2560, 1440), modes, None) == (2560, 1440)
+    assert screen.fit_mode((2560, 1440), [(2560, 1440)], 2048) == (2560, 1440)
+
+
+def test_gl_problems_names_missing_dri_driver(monkeypatch):
+    from pishow.display import screen
+
+    monkeypatch.setattr(screen.ctypes.util, "find_library", lambda name: None)
+    monkeypatch.setattr(screen.glob, "glob", lambda pattern: [])
+    problems = screen.gl_problems({"vc4"})
+    assert "libGL" in problems and "vc4_dri.so" in problems
