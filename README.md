@@ -62,7 +62,7 @@ tried yet.
 
 | Device | Raspberry Pi OS | pishow | Result |
 |---|---|---|---|
-| Raspberry Pi Zero 2 W Rev 1.0 | trixie, 64-bit | 0.0.5 | test running |
+| Raspberry Pi Zero 2 W Rev 1.0 | trixie, 64-bit | 0.0.7 | works (from 0.0.7: before, Pi OS Lite lacked the OpenGL libraries) |
 
 ## Features
 
@@ -268,9 +268,10 @@ Notes:
 - **Black screen, frame not shown:** `pishow doctor` must list a connected output. A TV that
   is off at boot may not report itself; pishow retries every few seconds. To force a mode,
   add e.g. `video=HDMI-A-1:1920x1080@60D` to `/boot/firmware/cmdline.txt` and reboot.
-- **The screen shows the console, the log says "EGL not initialized":** Mesa's EGL/GBM
-  libraries are missing (`pishow doctor` shows `egl: missing`). Install them with
-  `sudo apt install libgl1-mesa-dri libegl-mesa0 libgbm1 libegl1 libgles2` and run
+- **The screen shows the console, the log says "EGL not initialized", or the screen stays
+  black:** Mesa's EGL/GBM or OpenGL libraries are missing (`pishow doctor` shows
+  `egl: missing`). Install them with
+  `sudo apt install libgl1-mesa-dri libegl-mesa0 libgbm1 libegl1 libgles2 libgl1 libopengl0` and run
   `sudo systemctl restart pishow-display`; installs from 0.0.7 on include them.
 - **A desktop is running:** the frame needs the console; `sudo raspi-config` › System ›
   Boot › Console, or let the installer switch it.

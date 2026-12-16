@@ -385,13 +385,13 @@ if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then
     debconf-set-selections
 fi
 # SDL's kmsdrm driver needs EGL and GBM from Mesa with the vc4/v3d driver even without a
-# desktop; with --no-install-recommends, Raspberry Pi OS Lite lacks them ("EGL not
-# initialized").
+# desktop, and its default renderer loads libGL.so.1 (without it the screen stays black);
+# with --no-install-recommends, Raspberry Pi OS Lite lacks them ("EGL not initialized").
 # wait instead of failing while unattended-upgrades holds the dpkg lock
 apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 \
   python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
   fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades \
-  libgl1-mesa-dri libegl-mesa0 libegl1 libgbm1 libgles2
+  libgl1-mesa-dri libegl-mesa0 libegl1 libgbm1 libgles2 libgl1 libopengl0
 
 step "User and folders"
 if ! id "$USER_NAME" >/dev/null 2>&1; then

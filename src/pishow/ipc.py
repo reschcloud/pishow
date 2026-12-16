@@ -59,7 +59,11 @@ class _RequestHandler(socketserver.StreamRequestHandler):
         except Exception as exc:
             log.warning("ipc: %s", exc)
             answer = {"ok": False, "error": str(exc)}
-        self.wfile.write(json.dumps(answer).encode() + b"\n")
+        try:
+            self.wfile.write(json.dumps(answer).encode() + b"\n")
+        except OSError:
+            # the server gave up waiting (the display was busy, e.g. opening the screen)
+            log.debug("ipc: client gone before the answer")
 
 
 class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):

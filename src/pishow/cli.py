@@ -93,8 +93,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     dri = ", ".join(sorted(os.listdir("/dev/dri"))) if os.path.isdir("/dev/dri") else ""
     print(f"dri:        {dri or 'missing (KMS driver not active?)'}")
     # SDL's kmsdrm driver needs Mesa's EGL and a DRI driver (vc4/v3d) even without a desktop
-    egl = glob.glob("/usr/lib/*/libEGL_mesa.so.0") and glob.glob("/usr/lib/*/dri/*_dri.so")
-    fix = "missing (sudo apt install libgl1-mesa-dri libegl-mesa0 libgbm1)"
+    egl = (glob.glob("/usr/lib/*/libEGL_mesa.so.0") and glob.glob("/usr/lib/*/dri/*_dri.so")
+           and glob.glob("/usr/lib/*/libGL.so.1"))
+    fix = "missing (sudo apt install libgl1-mesa-dri libegl-mesa0 libgbm1 libgl1 libopengl0)"
     print(f"egl:        {'yes' if egl else fix}")
     print(f"cec:        {'yes' if system.cec_available() else 'no'}")
     print(f"rclone:     {shutil.which('rclone') or 'missing'}")
