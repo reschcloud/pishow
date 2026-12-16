@@ -125,7 +125,10 @@ RestartSec=3
 TimeoutStopSec=10
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ProtectSystem=full
-ReadWritePaths=$CONF $DATA
+# /etc is read-only for every process of this unit, also for the root helper that sudo
+# starts; pishow-auto-updates writes 20auto-upgrades there (the pishow user itself has no
+# write permission in that folder)
+ReadWritePaths=$CONF $DATA -/etc/apt/apt.conf.d
 PrivateTmp=yes
 
 [Install]
