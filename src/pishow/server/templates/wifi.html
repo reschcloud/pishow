@@ -22,8 +22,9 @@
   <p class="help">{{ t('wifi_saved_help', n=max_networks) }}</p>
   {% if st.saved %}
   <ol class="saved">
+    {% set seen = {} %}{% for n in st.networks %}{% set _ = seen.update({n.ssid: n.signal}) %}{% endfor %}
     {% for name in st.saved %}
-    <li><span><span class="muted">{{ loop.index }}.</span> {{ name }}{% if name == st.connected_ssid %} {{ m.badge('ok', t('wifi_badge_connected')) }}{% endif %}</span>
+    <li><span><span class="muted">{{ loop.index }}.</span> {{ name }}{% if name == st.connected_ssid %} {{ m.badge('ok', t('wifi_badge_connected')) }}{% elif name in seen %} <span class="muted">· {{ seen[name] }} %</span>{% elif st.networks %} <span class="muted">· {{ t('wifi_out_of_range') }}</span>{% endif %}</span>
       <span class="actions">
         {% if not loop.first %}<form method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost icon-only" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}">{{ icon('up') }}</button></form>{% endif %}
         <form method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost">{{ icon('delete') }}<span>{{ t('wifi_forget') }}</span></button></form>
@@ -33,17 +34,23 @@
   {% else %}<p class="muted">{{ t('wifi_none_saved') }}</p>{% endif %}
 </section>
 {% set full = st.saved | length >= max_networks %}
+<form method="post" id="wifi-scan" hidden><input type="hidden" name="form" value="scan"></form>
 <form method="post" class="card form" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
   <h2>{{ t('wifi_add') }}</h2>
   {% if full %}<p class="banner info">{{ icon('info') }} <span>{{ t('wifi_full', n=max_networks) }}</span></p>{% endif %}
   <div class="field">
     <label for="ssid">{{ t('wifi_network') }}</label>
+    <span class="with-button">
     <select id="ssid" name="ssid">
-      {% for n in st.networks %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
+      {% for n in st.networks if n.ssid not in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
       <option value="">{{ t('wifi_other') }}</option>
+      {% for n in st.networks if n.ssid in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} % · {{ t('wifi_is_saved') }}</option>{% endfor %}
     </select>
+    <button type="submit" form="wifi-scan" class="icon-only" title="{{ t('wifi_scan') }}" aria-label="{{ t('wifi_scan') }}">{{ icon('sync') }}</button>
+    </span>
+    {% if st.ap.active %}<p class="help">{{ t('wifi_scan_ap_help') }}</p>{% endif %}
   </div>
-  <div class="field">
+  <div class="field" data-show-when="ssid=">
     <label for="ssid_other">{{ t('wifi_other_name') }}</label>
     <input id="ssid_other" name="ssid_other" type="text" maxlength="32" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true">
     <p class="help">{{ t('wifi_other_help') }}</p>
@@ -53,17 +60,11 @@
     <input id="wifi_password" name="password" type="password" maxlength="64" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true">
     <p class="help">{{ t('wifi_password_help') }}</p>
   </div>
-  <label class="switch"><input type="checkbox" name="hidden"><span class="switch-track"></span><span>{{ t('wifi_hidden') }}</span></label>
-  <p class="help">{{ t('wifi_connect_help') }}</p>
+  <div class="field" data-show-when="ssid="><label class="switch"><input type="checkbox" name="hidden"><span class="switch-track"></span><span>{{ t('wifi_hidden') }}</span></label></div>
   <div class="actions">
     <button type="submit" name="form" value="add" class="primary"{% if full %} disabled{% endif %}>{{ icon('add') }}<span>{{ t('wifi_add_button') }}</span></button>
     <button type="submit" name="form" value="connect" data-confirm-button="{{ t('wifi_connect_confirm') }}">{{ icon('wifi') }}<span>{{ t('wifi_connect_button') }}</span></button>
   </div>
-</form>
-<form method="post" class="card">
-  <input type="hidden" name="form" value="scan">
-  <div class="actions"><button type="submit">{{ icon('sync') }}<span>{{ t('wifi_scan') }}</span></button></div>
-  {% if st.ap.active %}<p class="help">{{ t('wifi_scan_ap_help') }}</p>{% endif %}
 </form>
 <form method="post" class="card form">
   <h2>{{ t('wifi_setup_network') }}</h2>

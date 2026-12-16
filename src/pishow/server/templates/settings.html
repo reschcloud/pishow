@@ -7,7 +7,6 @@
   <li><a href="/settings/display">{{ icon('display_on') }}<span><strong>{{ t('s_display') }}</strong><span class="muted">{{ t('s_display_text') }}</span></span></a></li>
   <li><a href="/settings/sources">{{ icon('folder') }}<span><strong>{{ t('s_sources') }}</strong><span class="muted">{{ t('s_sources_text') }}</span></span></a></li>
   <li><a href="/settings/wifi">{{ icon('wifi') }}<span><strong>{{ t('s_wifi') }}</strong><span class="muted">{{ t('s_wifi_text') }}</span></span></a></li>
-  <li><a href="/settings/api">{{ icon('key') }}<span><strong>{{ t('s_api') }}</strong><span class="muted">{{ t('s_api_text') }}</span></span></a></li>
   <li><a href="/settings/system">{{ icon('server') }}<span><strong>{{ t('s_system') }}</strong><span class="muted">{{ t('s_system_text') }}</span></span></a></li>
 </ul>
 {% set lang_pref = request.cookies.get('pishow_lang') if request.cookies.get('pishow_lang') in ('de', 'en') else 'auto' %}

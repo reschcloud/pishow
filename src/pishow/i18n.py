@@ -73,6 +73,13 @@ def number(lang: str, value: float, digits: int = 1) -> str:
     return text.replace(".", ",") if lang == "de" else text
 
 
+def size(lang: str, value: int) -> str:
+    """Bytes as MB below 1 GB, else GB with 1 decimal."""
+    if value < 1024**3:
+        return f"{round(value / 1024**2)} MB"
+    return f"{number(lang, value / 1024**3)} GB"
+
+
 def _parts(dt: date) -> dict[str, Any]:
     parts: dict[str, Any] = {
         "day": dt.day, "d": dt.day, "dd": f"{dt.day:02d}", "m": dt.month,

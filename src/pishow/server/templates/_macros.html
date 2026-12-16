@@ -1,11 +1,12 @@
-{% macro field(f, section, has_password=False, sources=[], variant='') %}
+{% macro field(f, section, has_password=False, sources=[], variant='', show_when='', options=[]) %}
+{# show_when "name=value&name2=a|b": app.js hides the field unless the form has these values #}
 {# variant (e.g. a source type) may have its own label and help: f_<section>_<field>__<variant> #}
 {% set label_key = 'f_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
 {% set label = t(label_key) if variant and t(label_key) != label_key else t('f_' ~ section ~ '_' ~ f.name) %}
 {% set help_key = 'h_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
 {% if not variant or t(help_key) == help_key %}{% set help_key = 'h_' ~ section ~ '_' ~ f.name %}{% endif %}
 {% set help = t(help_key) %}
-<div class="field{% if f.error %} has-error{% endif %}">
+<div class="field{% if f.error %} has-error{% endif %}"{% if show_when %} data-show-when="{{ show_when }}"{% endif %}>
   {% if f.widget == 'checkbox' %}
   <label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}><span class="switch-track"></span><span>{{ label }}</span></label>
   {% else %}
@@ -15,7 +16,8 @@
     {% for c in f.choices %}<option value="{{ c }}" {% if c == f.value %}selected{% endif %}>{{ t('o_' ~ f.name ~ '_' ~ c) }}</option>{% endfor %}
   </select>
   {% elif f.widget == 'number' %}
-  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ f.value }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} autocomplete="off">{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+  {% set nv = f.value | int if f.value is number and f.value == f.value | int else f.value %}
+  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ nv }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} autocomplete="off">{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% elif f.widget == 'textarea' %}
   <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" autocomplete="off">{{ f.value }}</textarea>
   {% elif f.widget == 'time' %}
@@ -27,7 +29,8 @@
     {% for s in sources %}<label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ s.id }}" {% if s.id in f.value %}checked{% endif %}> {{ s.name }}</label>{% else %}<span class="muted">{{ t('no_sources') }}</span>{% endfor %}
   </div>
   {% else %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" autocomplete="off">
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" autocomplete="off"{% if options %} list="l-{{ f.name }}"{% endif %}>
+  {% if options %}<datalist id="l-{{ f.name }}">{% for o in options %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
   {% endif %}
   {% if help != help_key %}<p class="help">{{ help }}</p>{% endif %}

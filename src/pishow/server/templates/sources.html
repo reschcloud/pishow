@@ -5,11 +5,12 @@
 <h1>{{ t('s_sources') }}</h1>
 {% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('msg_uploaded', n=saved | length) }}</p>{% endif %}
 {% if rejected %}<div class="banner err">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
-<p class="banner info">{{ icon('info') }} <span>{{ t('sources_slideshow_chosen' if chosen else 'sources_slideshow_all') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>
+{% if chosen %}<p class="banner info">{{ icon('info') }} <span>{{ t('sources_slideshow_chosen') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
+{% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam'} %}
 {% if rows %}
 <ul class="menu card">
   {% for r in rows %}
-  <li><a href="/settings/sources/{{ r.src.id }}">{{ icon('folder' if r.src.type == 'local' else 'cloud') }}
+  <li><a href="/settings/sources/{{ r.src.id }}">{{ icon(type_icon.get(r.src.type, 'folder')) }}
     <span><strong>{{ r.src.name }}</strong>
       <span class="muted">{{ t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
     <span class="end">
@@ -33,8 +34,15 @@
 </form>
 <section class="card">
   <h2>{{ t('add_source') }}</h2>
-  <div class="actions">
-    {% for ty in types %}<a class="button" href="/settings/sources/new?type={{ ty }}">{{ icon('add') }}<span>{{ t('o_type_' ~ ty) }}</span></a>{% endfor %}
-  </div>
+  {% set main = ['local', 'nextcloud_share', 'dropbox_link', 'smb'] %}
+  <ul class="menu">
+    {% for ty in types if ty in main %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
+  </ul>
+  <details class="more">
+    <summary>{{ t('more_types') }}</summary>
+    <ul class="menu">
+      {% for ty in types if ty not in main %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
+    </ul>
+  </details>
 </section>
 {% endblock %}

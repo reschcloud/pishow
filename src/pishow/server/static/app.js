@@ -244,6 +244,33 @@
     });
   });
 
+  // fields that only matter for some choices: data-show-when="name=value&other=a|b".
+  // Without JavaScript all fields stay visible and the server ignores what does not apply.
+  function valueOf(form, name) {
+    var els = form.querySelectorAll("[name='" + name + "']");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.type === "checkbox") { if (el.checked) return el.value || "on"; continue; }
+      if (el.type === "radio") { if (el.checked) return el.value; continue; }
+      if (el.type !== "hidden" || els.length === 1) return el.value;
+    }
+    return "";
+  }
+  function applyShowWhen(form) {
+    form.querySelectorAll("[data-show-when]").forEach(function (el) {
+      var show = el.getAttribute("data-show-when").split("&").every(function (cond) {
+        var parts = cond.split("=");
+        return parts[1].split("|").indexOf(valueOf(form, parts[0])) >= 0;
+      });
+      el.hidden = !show;
+    });
+  }
+  document.querySelectorAll("form").forEach(function (form) {
+    if (!form.querySelector("[data-show-when]")) return;
+    applyShowWhen(form);
+    form.addEventListener("change", function () { applyShowWhen(form); });
+  });
+
   // language select submits itself
   document.querySelectorAll("[data-autosubmit]").forEach(function (el) {
     el.addEventListener("change", function () { el.form.submit(); });
@@ -360,6 +387,9 @@
       var enabled = switchEl ? switchEl.checked : true;
       var right = /right$/.test(pos), top = /^top/.test(pos);
       var fs = Math.max(3.6, H * num("size_pct", 1, 10, 3) / 100), fs2 = fs * 0.8;
+      var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
+      var reserve = qpos === pos ? Q * 1.1 : 0;  // the box moves beside the QR code
+      var maxW = Math.max(10, W - 2 * mx - reserve - 1.6 * fs);  // as on the frame: cut with …
       box.querySelectorAll("text").forEach(function (t) { t.remove(); });
       var y = fs * 0.5, width = 0, texts = [];
       lines.forEach(function (line, i) {
@@ -372,6 +402,12 @@
         box.appendChild(t);
         texts.push(t);
         var w = t.getComputedTextLength ? t.getComputedTextLength() : 0;
+        var cut = line;
+        while (w > maxW && cut.length > 1) {
+          cut = cut.slice(0, -1);
+          t.textContent = cut.replace(/\s+$/, "") + "…";
+          w = t.getComputedTextLength();
+        }
         width = Math.max(width, w || line.length * size * 0.55);
         y += size * 1.38;
       });
@@ -380,8 +416,6 @@
         t.setAttribute("x", (right ? BW - 0.8 * fs : 0.8 * fs).toFixed(1));
         if (right) t.setAttribute("text-anchor", "end"); else t.removeAttribute("text-anchor");
       });
-      var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
-      var reserve = qpos === pos ? Q * 1.1 : 0;  // the box moves beside the QR code
       var bx = right ? W - mx - reserve - BW : mx + reserve, by = top ? my : H - my - BH;
       var nearX = reserve ? (right ? W - mx : mx) : (right ? bx + BW : bx);
       box.hidden = !lines.length || !enabled;
@@ -446,22 +480,42 @@
     var update = function () {
       var v = {};
       sides.forEach(function (s) { v[s] = value(s); });
-      var rect = edges.querySelector("[data-edges-visible]");
-      rect.setAttribute("x", (160 * v.left / 100).toFixed(1));
-      rect.setAttribute("y", (90 * v.top / 100).toFixed(1));
-      rect.setAttribute("width", (160 * (100 - v.left - v.right) / 100).toFixed(1));
-      rect.setAttribute("height", (90 * (100 - v.top - v.bottom) / 100).toFixed(1));
+      edges.querySelectorAll("[data-edges-visible]").forEach(function (rect) {
+        rect.setAttribute("x", (160 * v.left / 100).toFixed(1));
+        rect.setAttribute("y", (90 * v.top / 100).toFixed(1));
+        rect.setAttribute("width", (160 * (100 - v.left - v.right) / 100).toFixed(1));
+        rect.setAttribute("height", (90 * (100 - v.top - v.bottom) / 100).toFixed(1));
+      });
       clearTimeout(pending);
       pending = setTimeout(function () {
         var body = new FormData();
         sides.forEach(function (s) { body.append("edge_" + s + "_pct", v[s]); });
         fetch(edges.getAttribute("data-edges"), {
           method: "POST", body: body, headers: { "X-Requested-With": "fetch" } })
-          .then(function (r) { edges.querySelector("[data-edges-live]").hidden = !r.ok; })
+          .then(function (r) {
+            var hint = edges.querySelector("[data-edges-live]");
+            hint.hidden = !r.ok;
+            clearTimeout(hintTimer);  // the frame ends its test picture after 2 minutes
+            hintTimer = setTimeout(function () { hint.hidden = true; }, 120000);
+          })
           .catch(function () {});
       }, 200);
     };
+    var hintTimer = null;
     edges.addEventListener("input", update);
+    // − and + beside each field: typing numbers on a phone is slow
+    edges.querySelectorAll(".unit-input").forEach(function (wrap) {
+      var input = wrap.querySelector("input");
+      var step = function (d) {
+        var n = (parseInt(input.value, 10) || 0) + d;
+        input.value = Math.min(+input.max || 20, Math.max(+input.min || 0, n));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      wrap.querySelectorAll("[data-step]").forEach(function (button) {
+        button.hidden = false;
+        button.addEventListener("click", function () { step(+button.getAttribute("data-step")); });
+      });
+    });
   }
 
   // Settings › Slideshow: share of each source while weights and selection change

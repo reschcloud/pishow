@@ -135,7 +135,7 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
     for url in ("/settings/slideshow", "/settings/sources", "/settings/system"):
         assert 'class="back" href="/settings"' in client.get(url).text, url
     assert 'class="back" href="/settings/sources"' in client.get("/settings/sources/local").text
-    assert 'href="/settings/slideshow"' in client.get("/settings/sources").text
+    assert 'href="/settings/slideshow"' not in client.get("/settings/sources").text  # all shown
     page = client.get("/settings/sources/new?type=webdav").text
     assert "/settings/sources/new?type=nextcloud_share" in page
     page = client.get("/settings/sources/new?type=nextcloud_share").text
@@ -145,6 +145,7 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
     config.save(cfg, paths.config_file)
     page = client.get("/settings/sources").text
     assert "sources_slideshow_chosen" not in page and 'badge warn' in page
+    assert 'href="/settings/slideshow"' in page  # only some sources: the banner explains it
 
 
 def test_add_and_delete_source(client, paths, tmp_path):
@@ -555,3 +556,23 @@ def test_a_broken_certificate_pair_is_replaced_at_start(paths, tmp_path):
     key.write_bytes(b"")  # a power loss between the two renames
     assert tls.ensure(paths) == (cert, key)
     assert not tls.is_custom(paths) and tls._pair_ok(cert, key)
+
+
+def test_system_page_groups_and_automatic_cache_size(client, paths):
+    login(client)
+    page = client.get("/settings/system").text
+    assert '<details class="card advanced"' in page and 'href="/settings/api"' in page
+    assert 'data-show-when="cache=on&amp;cache_size=custom"' in page
+    assert 'href="/settings/api"' not in client.get("/settings").text  # not a main topic
+    client.post("/settings/system", headers=ORIGIN, data={
+        "form": "cache", "cache": "on", "cache_size": "custom", "cache_gb": "3"})
+    assert config.load(paths.config_file).system.cache_gb == 3
+    client.post("/settings/system", headers=ORIGIN, data={
+        "form": "cache", "cache": "on", "cache_size": "auto", "cache_gb": "3"})
+    assert config.load(paths.config_file).system.cache_gb == 0
+
+
+def test_help_puts_expert_topics_last(client):
+    page = client.get("/help", headers={"accept-language": "en"}).text
+    assert page.index('class="group"') < page.index('id="security"') < page.index('id="api"')
+    assert page.index('id="trouble"') < page.index('class="group"')

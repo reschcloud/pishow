@@ -100,7 +100,7 @@
   "s_sources": "Picture sources",
   "s_sources_text": "Folders, cloud, network, webcams, upload",
   "s_system": "System",
-  "s_system_text": "Updates, password, restart, cache",
+  "s_system_text": "Updates, cache, password, restart",
   "s_appearance": "Appearance",
   "s_status": "Status",
   "s_access": "Access",
@@ -248,7 +248,6 @@
   "n_broken": "{n} unreadable",
   "disabled": "Off",
   "not_in_slideshow": "Not in the slideshow",
-  "sources_slideshow_all": "The slideshow shows all picture sources that are on. To limit it to some picture sources: Settings › Slideshow.",
   "sources_slideshow_chosen": "The slideshow shows only the picture sources that are selected under Settings › Slideshow. Select a new picture source there first.",
   "to_slideshow_settings": "Go to the slideshow settings",
   "sync_failed": "Error",
@@ -303,7 +302,7 @@
   "folder_missing": "Folder not found. Check the path. Is the USB stick connected?",
   "folder_unreadable": "The frame does not have permission to read this folder. Use another folder, for example on a USB stick. Instructions: Help › If something does not work.",
   "auto_updates": "Automatic security updates",
-  "auto_updates_help": "The operating system installs the Debian security updates every day. The frame does not restart for them. Updates of pishow itself: “pishow updates” above.",
+  "auto_updates_help": "The operating system installs its security updates every day. The frame does not restart for them.",
   "auto_updates_state_on": "On",
   "auto_updates_state_off": "Off",
   "auto_updates_last_run": "last run:",
@@ -352,7 +351,6 @@
   "tls_fingerprint": "Fingerprint",
   "tls_fingerprint_help": "At the first visit, the browser warns. This is normal for this frame: select “Advanced” and then “Continue to …”. If the fingerprint in the warning is the same, it is surely this frame.",
   "s_api": "API",
-  "s_api_text": "Commands for scripts and home automation",
   "api_intro": "With these commands, scripts and home automation (for example Home Assistant) control the frame. The lines are ready for this frame: copy them and run them in a terminal.",
   "api_token_where": "Commands with a token need the API token. It is under",
   "api_open_control": "Without sign-in, viewing and control are allowed: these commands need no token. Change this under",
@@ -405,7 +403,6 @@
   "wifi_password": "Password",
   "wifi_password_help": "Leave empty for an open network.",
   "wifi_hidden": "Hidden network",
-  "wifi_connect_help": "“Save and connect now” changes the network immediately. If the phone is in the setup network, this connection stops. Then connect the phone to your own Wi-Fi again. If the connection does not work, the setup network starts again after about 1 minute.",
   "wifi_connect_button": "Save and connect now",
   "wifi_connect_confirm": "Change the Wi-Fi now? The connection to this page can stop.",
   "wifi_connecting": "The frame connects to {ssid}. Load this page again after 1 minute.",
@@ -454,7 +451,7 @@
   "mix_disabled": "off",
   "mix_weight": "Weight",
   "mix_every": "Newest picture every N pictures",
-  "mix_help": "On the right is the approximate share of the pictures shown. The weight applies only with “Random” and “By weight”: “often” = 3 × “normal”, “rarely” = ⅓. “Newest picture every N pictures” shows the newest picture of the source regularly, for example for webcams. 0: off.",
+  "mix_help": "On the right is the approximate share of the pictures shown. “Newest picture every N pictures”: 0 = off.",
   "p_age": "e.g. “5 min ago”, “yesterday” (for webcams)",
   "age_now": "just now",
   "age_minutes": "{n} min ago",
@@ -479,7 +476,7 @@
   "err_cert_invalid": "The certificate is not readable.",
   "err_key_mismatch": "The key does not belong to this certificate.",
   "err_cert_expired": "The certificate has expired.",
-  "placeholders_help": "Click to put the detail into the text. If a picture does not have a detail, the frame leaves it out.",
+  "placeholders_help": "Click to put the detail at the cursor. If a picture does not have a detail, the frame leaves it out.",
   "f_slideshow_exclude": "Hide pictures with these words",
   "h_slideshow_exclude": "One word or expression per line; capital letters do not matter. The frame does not load or show a picture whose file name, folder or picture info contains it. For picture sources in the network, the frame knows title and keywords only after it loaded the picture one time.",
   "h_overlay_margin_x_pct": "Percent of the screen width.",
@@ -501,8 +498,8 @@
   "f_display_edge_right_pct": "Right",
   "f_system_cache": "Keep loaded pictures",
   "h_system_cache": "For picture sources in the network and in the cloud. On: the frame loads a picture only one time and shows it also without network. Off: it loads each picture again every time.",
-  "f_system_cache_gb": "Cache size",
-  "h_system_cache_gb": "0: automatic (half of the SD card or less; 1 GB stays free). When the cache is full, the frame deletes the pictures that it loaded first.",
+  "f_system_cache_gb": "Own size",
+  "h_system_cache_gb": "When the cache is full, the frame deletes the pictures that it loaded first. 1 GB on the drive always stays free.",
   "f_system_cache_dir": "Storage place",
   "h_system_cache_dir": "A USB stick protects the SD card and often has more space. The list shows the connected drives. If the stick is missing, the frame uses the SD card until the stick is back.",
   "cache_on_card": "SD card",
@@ -539,7 +536,7 @@
   "wifi_up": "Try earlier",
   "wifi_none_saved": "No network saved yet.",
   "wifi_add": "Add a network",
-  "wifi_add_button": "Save",
+  "wifi_add_button": "Save for later",
   "wifi_full": "{n} networks are saved. Remove one network first.",
   "wifi_added": "Network {ssid} saved.",
   "wifi_order_saved": "Order saved.",
@@ -673,35 +670,6 @@
       ]
     },
     {
-      "id": "security",
-      "title": "Sign-in, HTTPS and certificate",
-      "text": [
-        "All pages use HTTPS. A visit to http:// goes to https:// automatically. The frame makes its certificate itself. Browsers do not know it, so they warn one time on each device.",
-        "To be sure that it is your frame: compare the fingerprint under Settings › System with the fingerprint in the warning of the browser.",
-        "Without warning: upload your own certificate under Settings › System, for example from your own certificate authority for the name of the frame."
-      ],
-      "links": [
-        [
-          "System",
-          "/settings/system"
-        ]
-      ]
-    },
-    {
-      "id": "api",
-      "title": "API and home automation",
-      "text": [
-        "With the REST API, scripts and home automation control the frame: next, back, pause, screen on and off, read again, restart, shut down. Settings › API shows the most important commands to copy.",
-        "With the API token (Settings › System), everything is allowed. The API uses only HTTPS. With the certificate of the frame, curl needs -k for this."
-      ],
-      "links": [
-        [
-          "API",
-          "/settings/api"
-        ]
-      ]
-    },
-    {
       "id": "updates",
       "title": "Updates and backup",
       "items": [
@@ -735,6 +703,37 @@
         "Webcam missing in the slideshow: “Stop showing after” is set. The picture did not change for this time.",
         "TV does not switch: switch on HDMI-CEC in the menu of the TV. Other names for it: Anynet+, Bravia Sync, SimpLink."
       ]
+    },
+    {
+      "id": "security",
+      "title": "Sign-in, HTTPS and certificate",
+      "text": [
+        "All pages use HTTPS. A visit to http:// goes to https:// automatically. The frame makes its certificate itself. Browsers do not know it, so they warn one time on each device.",
+        "To be sure that it is your frame: compare the fingerprint under Settings › System with the fingerprint in the warning of the browser.",
+        "Without warning: upload your own certificate under Settings › System, for example from your own certificate authority for the name of the frame."
+      ],
+      "links": [
+        [
+          "System",
+          "/settings/system"
+        ]
+      ],
+      "expert": true
+    },
+    {
+      "id": "api",
+      "title": "API and home automation",
+      "text": [
+        "With the REST API, scripts and home automation control the frame: next, back, pause, screen on and off, read again, restart, shut down. Settings › System › For experts shows the most important commands to copy.",
+        "With the API token (Settings › System), everything is allowed. The API uses only HTTPS. With the certificate of the frame, curl needs -k for this."
+      ],
+      "links": [
+        [
+          "API",
+          "/settings/api"
+        ]
+      ],
+      "expert": true
     }
   ],
   "h_source_path__local": "The full path, for example /media/usb/photos.",
@@ -751,5 +750,27 @@
   "wifi_badge_connected": "Connected",
   "examples_hint": "The frame shows example pictures.",
   "examples_upload": "Upload pictures",
-  "examples_connect": "Connect a picture source"
+  "examples_connect": "Connect a picture source",
+  "updates_title": "Updates",
+  "security_title": "Access and password",
+  "advanced": "For experts",
+  "api_link": "Commands for scripts and home automation",
+  "f_system_cache_size": "Size",
+  "o_cache_size_auto": "Automatic (now {size})",
+  "o_cache_size_custom": "Own size",
+  "cache_no_drive": "Connect a USB stick to select it here.",
+  "more_types": "More picture sources",
+  "d_type_local": "Pictures on a USB stick or on the SD card",
+  "d_type_nextcloud_share": "A folder from Nextcloud, shared with a link",
+  "d_type_dropbox_link": "A folder from Dropbox, shared with a link",
+  "d_type_smb": "A shared folder in your network, for example on a router or a NAS",
+  "d_type_webdav": "Nextcloud or WebDAV with user and app password",
+  "d_type_sftp": "A folder on a server with SSH access",
+  "d_type_image_url": "One picture from the internet, for example a webcam",
+  "drives_found": "Connected USB drives:",
+  "placeholders_title": "Add details",
+  "wifi_out_of_range": "not in range",
+  "wifi_is_saved": "saved",
+  "less": "Less",
+  "more": "More"
 }

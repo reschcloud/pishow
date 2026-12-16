@@ -10,7 +10,7 @@
       <span class="muted">{{ t('mix_pictures', n=r.count) }}{% if not r.src.enabled %} · {{ t('mix_disabled') }}{% endif %}</span>
       <output class="share" data-share>{{ r.share }}</output>
       <span class="mix-controls">
-        <label>{{ t('mix_weight') }}
+        <label data-show-when="order=shuffle&mix=weights">{{ t('mix_weight') }}
           <select name="weight_{{ r.src.id }}" data-weight>
             {% for w in weights %}<option value="{{ w }}" data-value="{{ weight_values[w] }}" {% if w == r.src.weight %}selected{% endif %}>{{ t('o_weight_' ~ w) }}</option>{% endfor %}
           </select>

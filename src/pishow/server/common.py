@@ -111,6 +111,7 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "lang": lang,
         "t": t,
         "num": lambda value, digits=1: i18n.number(lang, float(value), digits),
+        "size": lambda value: i18n.size(lang, int(value)),
         "access": access(request),
         "is_admin": access(request) == "admin",
         "can_control": allowed(request, "control"),

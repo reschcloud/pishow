@@ -219,17 +219,21 @@ textarea { font-family: var(--mono); resize: vertical; }
 .edges { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .edges legend { font-weight: var(--fw); padding: 0; margin-bottom: 4px; }
 .edges-grid {
-  display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) minmax(0, 9rem);
+  display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr) minmax(0, 11rem);
   grid-template-areas: ". top ." "left screen right" ". bottom ."; gap: 8px 12px;
-  align-items: center; max-width: 620px; margin-top: 10px;
+  align-items: center; max-width: 720px; margin-top: 10px;
 }
 .edges-grid .field { margin: 0; }
 .edge-top { grid-area: top; } .edge-bottom { grid-area: bottom; }
 .edge-left { grid-area: left; } .edge-right { grid-area: right; }
-.edge-top, .edge-bottom { justify-self: center; width: 9rem; }
+.edge-top, .edge-bottom { justify-self: center; width: 11rem; }
 .edges-screen { grid-area: screen; width: 100%; height: auto; }
 .edges-hidden { fill: #000; stroke: var(--line); }
-.edges-visible { fill: var(--surface-3); stroke: var(--accent); stroke-width: 1; }
+.edges-visible { fill: none; stroke: var(--accent); stroke-width: 1; }
+.edges-screen .sky-1 { stop-color: var(--sky-1); } .edges-screen .sky-2 { stop-color: var(--sky-2); }
+.edges-screen .sun { fill: var(--sun); } .edges-screen .hills { fill: var(--land); }
+.edges .unit-input { gap: 4px; }
+.edges .unit-input input { min-width: 0; width: 100%; text-align: center; }
 details summary { cursor: pointer; color: var(--muted); margin: .5rem 0; }
 .howto { margin: 0 0 14px; }
 .webdav-help { margin: 0 0 8px; }
@@ -340,3 +344,26 @@ button.power .count:empty { display: none; }
 button.power.busy::after { display: none; }
 button.power:disabled { opacity: .8; }
 .banner .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* parts inside one card (system page): a line between them, a smaller heading */
+.card .sub { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
+.card h3 { font-size: var(--fs); font-weight: var(--fw); margin: 0 0 10px; }
+details.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; min-height: 44px; }
+details.advanced > summary::-webkit-details-marker { display: none; }
+details.advanced > summary h2 { margin: 0; }
+details.advanced > summary::after { content: "+"; margin-left: auto; color: var(--muted); font-size: 1.4rem; }
+details.advanced[open] > summary::after { content: "–"; }
+/* cache: used space as a meter, the empty button on the same line */
+.used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
+.used meter { flex: 1 1 160px; height: 8px; }
+details.more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
+/* picture info: the drawing beside the fields on wide screens and stays in view */
+.form.with-preview { max-width: 1100px; }
+@media (min-width: 900px) {
+  .form.with-preview { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 0 28px; align-items: start; }
+  .form.with-preview .preview { grid-column: 2; grid-row: 1; position: sticky; top: 76px; }
+  .form.with-preview .fields { grid-column: 1; grid-row: 1; }
+}
+.with-button { display: flex; gap: 8px; align-items: center; }
+.with-button select, .with-button input { flex: 1 1 auto; min-width: 0; }
+.help-topic + h2.group, h2.group { margin: 1.75rem 0 .75rem; color: var(--muted); }

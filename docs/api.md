@@ -2,7 +2,7 @@
 
 Base: `https://<pi>/api/v1` (over HTTP, GET answers 308 to HTTPS and other methods 403;
 ADR 0019). All
-answers are JSON unless noted. Settings › API lists the most used commands ready to copy.
+answers are JSON unless noted. Settings › System › For experts › Commands lists the most used commands ready to copy.
 
 ## Authentication
 

@@ -100,7 +100,7 @@
   "s_sources": "Bildquellen",
   "s_sources_text": "Ordner, Cloud, Netzwerk, Webcams, Hochladen",
   "s_system": "System",
-  "s_system_text": "Updates, Passwort, Neustart, Zwischenspeicher",
+  "s_system_text": "Updates, Zwischenspeicher, Passwort, Neustart",
   "s_appearance": "Darstellung",
   "s_status": "Status",
   "s_access": "Zugriff",
@@ -248,7 +248,6 @@
   "n_broken": "{n} nicht lesbar",
   "disabled": "Ausgeschaltet",
   "not_in_slideshow": "Nicht in der Diashow",
-  "sources_slideshow_all": "Die Diashow zeigt alle eingeschalteten Bildquellen. Um sie auf einzelne Bildquellen zu begrenzen: Einstellungen › Diashow.",
   "sources_slideshow_chosen": "Die Diashow zeigt nur die Bildquellen, die unter Einstellungen › Diashow ausgewählt sind. Eine neue Bildquelle dort zuerst auswählen.",
   "to_slideshow_settings": "Zu den Diashow-Einstellungen",
   "sync_failed": "Fehler",
@@ -303,7 +302,7 @@
   "folder_missing": "Ordner nicht gefunden. Den Pfad prüfen. Ist der USB-Stick eingesteckt?",
   "folder_unreadable": "Der Bilderrahmen darf diesen Ordner nicht lesen. Einen anderen Ordner verwenden, z. B. auf einem USB-Stick. Anleitung: Hilfe › Wenn etwas nicht funktioniert.",
   "auto_updates": "Automatische Sicherheitsupdates",
-  "auto_updates_help": "Das Betriebssystem installiert jeden Tag die Sicherheitsupdates von Debian. Der Bilderrahmen startet dafür nicht neu. Updates von pishow selbst: „pishow-Updates“ weiter oben.",
+  "auto_updates_help": "Das Betriebssystem installiert jeden Tag seine Sicherheitsupdates. Der Bilderrahmen startet dafür nicht neu.",
   "auto_updates_state_on": "Ein",
   "auto_updates_state_off": "Aus",
   "auto_updates_last_run": "zuletzt:",
@@ -352,7 +351,6 @@
   "tls_fingerprint": "Fingerabdruck",
   "tls_fingerprint_help": "Beim ersten Aufruf warnt der Browser. Das ist bei diesem Bilderrahmen normal: „Erweitert“ und dann „Weiter zu …“ wählen. Ist der Fingerabdruck in der Warnung gleich, ist es sicher dieser Bilderrahmen.",
   "s_api": "API",
-  "s_api_text": "Befehle für Skripte und Hausautomation",
   "api_intro": "Mit diesen Befehlen steuern Skripte und Hausautomation (z. B. Home Assistant) den Bilderrahmen. Die Zeilen passen für diesen Bilderrahmen: kopieren und im Terminal ausführen.",
   "api_token_where": "Befehle mit Token brauchen das API-Token. Es steht unter",
   "api_open_control": "Ohne Anmeldung sind Ansehen und Steuern erlaubt: Diese Befehle brauchen kein Token. Ändern unter",
@@ -405,7 +403,6 @@
   "wifi_password": "Passwort",
   "wifi_password_help": "Leer lassen für ein offenes Netz.",
   "wifi_hidden": "Verborgenes Netz",
-  "wifi_connect_help": "„Speichern und jetzt verbinden“ wechselt sofort das Netz. Ist das Handy im Einrichtungsnetz, endet diese Verbindung. Danach das Handy wieder mit dem eigenen WLAN verbinden. Wenn die Verbindung nicht funktioniert, startet das Einrichtungsnetz nach etwa 1 Minute wieder.",
   "wifi_connect_button": "Speichern und jetzt verbinden",
   "wifi_connect_confirm": "Jetzt das WLAN wechseln? Die Verbindung zu dieser Seite kann abbrechen.",
   "wifi_connecting": "Der Bilderrahmen verbindet sich mit {ssid}. Diese Seite nach 1 Minute neu laden.",
@@ -454,7 +451,7 @@
   "mix_disabled": "ausgeschaltet",
   "mix_weight": "Gewicht",
   "mix_every": "Neuestes Bild alle N Bilder",
-  "mix_help": "Rechts steht der ungefähre Anteil an den gezeigten Bildern. Das Gewicht gilt nur bei „Zufällig“ mit „Nach Gewicht“: „oft“ = 3 × „normal“, „selten“ = ⅓. „Neuestes Bild alle N Bilder“ zeigt das neueste Bild der Quelle regelmäßig, z. B. für Webcams. 0: aus.",
+  "mix_help": "Rechts steht der ungefähre Anteil an den gezeigten Bildern. „Neuestes Bild alle N Bilder“: 0 = aus.",
   "p_age": "z. B. „vor 5 Min.“, „gestern“ (für Webcams)",
   "age_now": "gerade eben",
   "age_minutes": "vor {n} Min.",
@@ -479,7 +476,7 @@
   "err_cert_invalid": "Das Zertifikat ist nicht lesbar.",
   "err_key_mismatch": "Der Schlüssel gehört nicht zu diesem Zertifikat.",
   "err_cert_expired": "Das Zertifikat ist abgelaufen.",
-  "placeholders_help": "Anklicken, um die Angabe in den Text einzufügen. Fehlt eine Angabe bei einem Bild, lässt der Bilderrahmen sie weg.",
+  "placeholders_help": "Anklicken, um die Angabe an der Stelle des Cursors einzufügen. Fehlt eine Angabe bei einem Bild, lässt der Bilderrahmen sie weg.",
   "f_slideshow_exclude": "Bilder mit diesen Wörtern ausblenden",
   "h_slideshow_exclude": "Ein Ausdruck pro Zeile, Groß- und Kleinschreibung egal. Der Bilderrahmen lädt und zeigt kein Bild, dessen Dateiname, Ordner oder Bildinfo den Ausdruck enthält. Bei Bildquellen im Netz kennt er Titel und Schlagwörter erst nach dem ersten Laden.",
   "h_overlay_margin_x_pct": "In Prozent der Bildschirmbreite.",
@@ -501,8 +498,8 @@
   "f_display_edge_right_pct": "Rechts",
   "f_system_cache": "Geladene Bilder behalten",
   "h_system_cache": "Für Bildquellen im Netz und in der Cloud. Ein: Der Bilderrahmen lädt ein Bild nur einmal und zeigt es auch ohne Netz. Aus: Er lädt jedes Bild jedes Mal neu.",
-  "f_system_cache_gb": "Größe des Zwischenspeichers",
-  "h_system_cache_gb": "0: automatisch (höchstens die Hälfte der SD-Karte, 1 GB bleibt frei). Ist der Zwischenspeicher voll, löscht der Bilderrahmen zuerst die Bilder, die er zuerst geladen hat.",
+  "f_system_cache_gb": "Eigene Größe",
+  "h_system_cache_gb": "Ist der Zwischenspeicher voll, löscht der Bilderrahmen zuerst die Bilder, die er zuerst geladen hat. 1 GB auf dem Laufwerk bleibt immer frei.",
   "f_system_cache_dir": "Speicherort",
   "h_system_cache_dir": "Ein USB-Stick schont die SD-Karte und hat oft mehr Platz. Die Liste zeigt die angeschlossenen Laufwerke. Fehlt der Stick, verwendet der Bilderrahmen die SD-Karte, bis der Stick wieder da ist.",
   "cache_on_card": "SD-Karte",
@@ -539,7 +536,7 @@
   "wifi_up": "Früher versuchen",
   "wifi_none_saved": "Noch kein Netz gespeichert.",
   "wifi_add": "Netz hinzufügen",
-  "wifi_add_button": "Speichern",
+  "wifi_add_button": "Für später speichern",
   "wifi_full": "{n} Netze sind gespeichert. Zuerst ein Netz entfernen.",
   "wifi_added": "Netz {ssid} gespeichert.",
   "wifi_order_saved": "Reihenfolge gespeichert.",
@@ -673,35 +670,6 @@
       ]
     },
     {
-      "id": "security",
-      "title": "Anmeldung, HTTPS und Zertifikat",
-      "text": [
-        "Alle Seiten laufen über HTTPS. Ein Aufruf über http:// geht automatisch zu https://. Der Bilderrahmen erstellt sein Zertifikat selbst. Browser kennen es nicht und warnen darum einmal pro Gerät.",
-        "Um sicher zu sein, dass es der eigene Bilderrahmen ist: den Fingerabdruck unter Einstellungen › System mit dem Fingerabdruck in der Warnung des Browsers vergleichen.",
-        "Ohne Warnung: Unter Einstellungen › System ein eigenes Zertifikat hochladen, z. B. von einer eigenen Zertifizierungsstelle für den Namen des Bilderrahmens."
-      ],
-      "links": [
-        [
-          "System",
-          "/settings/system"
-        ]
-      ]
-    },
-    {
-      "id": "api",
-      "title": "API und Hausautomation",
-      "text": [
-        "Mit der REST-API steuern Skripte und Hausautomation den Bilderrahmen: weiter, zurück, Pause, Bildschirm ein und aus, neu lesen, neu starten, ausschalten. Einstellungen › API zeigt die wichtigsten Befehle zum Kopieren.",
-        "Mit dem API-Token (Einstellungen › System) ist alles erlaubt. Die API läuft nur über HTTPS. Mit dem eigenen Zertifikat des Bilderrahmens braucht curl -k."
-      ],
-      "links": [
-        [
-          "API",
-          "/settings/api"
-        ]
-      ]
-    },
-    {
       "id": "updates",
       "title": "Updates und Sicherung",
       "items": [
@@ -735,6 +703,37 @@
         "Webcam fehlt in der Diashow: „Nicht mehr zeigen nach“ ist eingestellt. Das Bild hat sich so lange nicht geändert.",
         "Fernseher schaltet nicht: HDMI-CEC im Menü des Fernsehers einschalten. Andere Namen dafür: Anynet+, Bravia Sync, SimpLink."
       ]
+    },
+    {
+      "id": "security",
+      "title": "Anmeldung, HTTPS und Zertifikat",
+      "text": [
+        "Alle Seiten laufen über HTTPS. Ein Aufruf über http:// geht automatisch zu https://. Der Bilderrahmen erstellt sein Zertifikat selbst. Browser kennen es nicht und warnen darum einmal pro Gerät.",
+        "Um sicher zu sein, dass es der eigene Bilderrahmen ist: den Fingerabdruck unter Einstellungen › System mit dem Fingerabdruck in der Warnung des Browsers vergleichen.",
+        "Ohne Warnung: Unter Einstellungen › System ein eigenes Zertifikat hochladen, z. B. von einer eigenen Zertifizierungsstelle für den Namen des Bilderrahmens."
+      ],
+      "links": [
+        [
+          "System",
+          "/settings/system"
+        ]
+      ],
+      "expert": true
+    },
+    {
+      "id": "api",
+      "title": "API und Hausautomation",
+      "text": [
+        "Mit der REST-API steuern Skripte und Hausautomation den Bilderrahmen: weiter, zurück, Pause, Bildschirm ein und aus, neu lesen, neu starten, ausschalten. Einstellungen › System › Für Fortgeschrittene zeigt die wichtigsten Befehle zum Kopieren.",
+        "Mit dem API-Token (Einstellungen › System) ist alles erlaubt. Die API läuft nur über HTTPS. Mit dem eigenen Zertifikat des Bilderrahmens braucht curl -k."
+      ],
+      "links": [
+        [
+          "API",
+          "/settings/api"
+        ]
+      ],
+      "expert": true
     }
   ],
   "h_source_path__local": "Vollständiger Pfad, z. B. /media/usb/fotos.",
@@ -751,5 +750,27 @@
   "wifi_badge_connected": "Verbunden",
   "examples_hint": "Der Bilderrahmen zeigt Beispielbilder.",
   "examples_upload": "Bilder hochladen",
-  "examples_connect": "Bildquelle verbinden"
+  "examples_connect": "Bildquelle verbinden",
+  "updates_title": "Updates",
+  "security_title": "Zugang und Passwort",
+  "advanced": "Für Fortgeschrittene",
+  "api_link": "Befehle für Skripte und Hausautomation",
+  "f_system_cache_size": "Größe",
+  "o_cache_size_auto": "Automatisch (jetzt {size})",
+  "o_cache_size_custom": "Eigene Größe",
+  "cache_no_drive": "Einen USB-Stick anschließen, um ihn hier auszuwählen.",
+  "more_types": "Weitere Bildquellen",
+  "d_type_local": "Bilder auf einem USB-Stick oder auf der SD-Karte",
+  "d_type_nextcloud_share": "Ordner aus Nextcloud, mit einem Link geteilt",
+  "d_type_dropbox_link": "Ordner aus Dropbox, mit einem Link geteilt",
+  "d_type_smb": "Freigegebener Ordner im eigenen Netz, z. B. auf einer FRITZ!Box oder einem NAS",
+  "d_type_webdav": "Nextcloud oder WebDAV mit Benutzer und App-Passwort",
+  "d_type_sftp": "Ordner auf einem Server mit SSH-Zugang",
+  "d_type_image_url": "Einzelnes Bild aus dem Internet, z. B. eine Webcam",
+  "drives_found": "Angeschlossene USB-Laufwerke:",
+  "placeholders_title": "Angaben einfügen",
+  "wifi_out_of_range": "nicht in Reichweite",
+  "wifi_is_saved": "gespeichert",
+  "less": "Weniger",
+  "more": "Mehr"
 }

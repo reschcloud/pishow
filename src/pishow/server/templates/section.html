@@ -5,20 +5,23 @@
 <h1>{{ t('s_' ~ section) }}</h1>
 {% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
 {{ m.error_summary(errors) }}
-<form method="post" class="card form">
+<form method="post" class="card form{% if section == 'overlay' %} with-preview{% endif %}">
+  {% if section == 'overlay' %}<div class="preview">{% include '_overlay_diagram.html' %}</div>
+  <div class="fields">{% endif %}
   {% for f in fields %}
-  {% if f.name == 'position' and section == 'overlay' %}{% include '_overlay_diagram.html' %}{% endif %}
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
   {% if f.name == 'sources' and section == 'slideshow' %}{% include '_source_mix.html' %}
   {% elif f.name.startswith('edge_') %}
-  {% else %}{{ m.field(f, section, sources=sources) }}{% endif %}
+  {% else %}{{ m.field(f, section, sources=sources, show_when='order=shuffle' if section == 'slideshow' and f.name == 'mix' else '') }}{% endif %}
   {% if f.name == 'template' and placeholders %}
-  <div class="placeholders" data-placeholders="f-template">
+  <details class="placeholders more" data-placeholders="f-template" open>
+    <summary>{{ t('placeholders_title') }}</summary>
     <p class="help">{{ t('placeholders_help') }}</p>
-    <ul>{% for p, example in placeholders %}<li><button type="button" class="chip" data-insert="{{ '{' ~ p ~ '}' }}" title="{{ t('p_' ~ p) }}"><code>{{ '{' ~ p ~ '}' }}</code><span>{{ t('p_' ~ p) }}{% if example %} · <span class="muted">{{ example }}</span>{% endif %}</span></button></li>{% endfor %}</ul>
-  </div>
+    <ul>{% for p, example in placeholders %}<li><button type="button" class="chip" data-insert="{{ '{' ~ p ~ '}' }}" title="{{ '{' ~ p ~ '}' }}{% if example %} · {{ example }}{% endif %}">{{ icon('add') }}<span>{{ t('p_' ~ p) }}</span></button></li>{% endfor %}</ul>
+  </details>
   {% endif %}
   {% endfor %}
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  {% if section == 'overlay' %}</div>{% endif %}
 </form>
 {% endblock %}

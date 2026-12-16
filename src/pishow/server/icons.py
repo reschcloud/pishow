@@ -51,6 +51,11 @@ ICONS = {
     "storage": "sd",
     "hide": "eye-off-outline",
     "up": "arrow-up",
+    "code": "code-tags",
+    "minus": "minus",
+    "usb": "usb-flash-drive-outline",
+    "webcam": "webcam",
+    "nas": "nas",
 }
 
 

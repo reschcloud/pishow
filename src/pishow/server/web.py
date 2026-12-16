@@ -438,6 +438,7 @@ async def source_edit(request: Request) -> Response:
     has_password = src.id in c.credentials.load().source_passwords if src.id else False
     runs = c.sync.runs(src.id) if source_id else []
     return render(request, "source.html", src=src, fields=fields_, is_new=not source_id,
+                  drives=cache.drives(),
                   saved=request.query_params.get("saved") == "1", has_password=has_password,
                   runs=runs, message=message, log=c.sync.log_text(src.id) if source_id else "",
                   syncing=c.sync.current == src.id, status_code=422 if errors else 200)
@@ -471,6 +472,7 @@ async def source_action(request: Request) -> Response:
             result = await run_in_threadpool(rclone.run_test, src, c.paths.rclone_config)
         names = forms.SOURCE_FIELDS[src.type]
         return render(request, "source.html", src=src, fields=forms.section_fields(src, names),
+                      drives=cache.drives(),
                       is_new=False, saved=False, test=result, runs=c.sync.runs(src.id),
                       has_password=src.id in c.credentials.load().source_passwords,
                       log=c.sync.log_text(src.id), syncing=c.sync.current == src.id,
@@ -501,8 +503,10 @@ def _cache_info(c: Any) -> dict[str, Any]:
     choices = cache.drives()
     if current and current not in choices:
         choices.append(current)
+    auto = replace(cfg, system=replace(cfg.system, cache=True, cache_gb=0))
     return {"count": count, "used": used,
             "limit": cache.limit_bytes(cfg, c.paths, c.conn),
+            "auto_limit": cache.limit_bytes(auto, c.paths, c.conn),
             "remote": any(cache.is_cached_source(s) for s in cfg.sources),
             "dir": current, "drives": choices,
             "problem": cache.drive_problem(cfg, c.paths)}
@@ -535,6 +539,8 @@ async def system_page(request: Request) -> Response:
                 message = "saved"
         elif what == "cache":
             system_cfg, errors = forms.parse(form, config_mod.System, CACHE_FIELDS, cfg.system)
+            if form.get("cache_size") == "auto":
+                system_cfg = replace(system_cfg, cache_gb=0)
             folder = str(form.get("cache_dir", "")).strip()
             if folder and not folder.startswith("/"):
                 errors["cache_dir"] = "absolute_path"

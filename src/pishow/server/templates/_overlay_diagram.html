@@ -28,7 +28,7 @@
     <circle class="sun" cx="112" cy="50" r="9"/>
     <path class="hills" d="M0 70 L30 52 L55 64 L85 45 L120 66 L160 54 L160 90 L0 90 Z"/>
     <g data-box="" transform="translate({{ bx | round(1) }} {{ by | round(1) }})" data-right="{{ 1 if right else 0 }}"{% if not lines or not v.enabled %} hidden{% endif %}>
-      <rect class="box" data-box-bg="" width="{{ BW | round(1) }}" height="{{ BH | round(1) }}" rx="{{ (fs * 0.6) | round(1) }}" fill-opacity="{{ ((v.background_pct or 0) / 100) | round(2) }}"/>
+      <rect class="box" data-box-bg="" width="{{ BW | round(1) }}" height="{{ BH | round(1) }}" rx="{{ (fs * 0.6) | round(1) }}" fill-opacity="{{ ((v.background_pct if v.background_pct is not none else 45) / 100) | round(2) }}"/>
       {% set ns = namespace(y=fs * 0.5) %}
       {% for line in lines %}{% set size = fs if loop.first else fs2 %}
       <text class="{{ 'first' if loop.first else 'more' }}" x="{{ (BW - 0.8 * fs) | round(1) if right else (0.8 * fs) | round(1) }}" y="{{ (ns.y + size) | round(1) }}" font-size="{{ size | round(2) }}"{% if right %} text-anchor="end"{% endif %}>{{ line }}</text>
