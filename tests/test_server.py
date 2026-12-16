@@ -116,7 +116,9 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
     assert 'class="back" href="/settings/sources"' in client.get("/settings/sources/local").text
     assert 'href="/settings/slideshow"' in client.get("/settings/sources").text
     page = client.get("/settings/sources/new?type=webdav").text
-    assert "public.php/webdav" in page and '<details class="howto" open>' in page
+    assert "/settings/sources/new?type=nextcloud_share" in page
+    page = client.get("/settings/sources/new?type=nextcloud_share").text
+    assert '<details class="howto" open>' in page and "Share link" in page
     cfg = config.load(paths.config_file)
     cfg.slideshow.sources = ["ghost"]
     config.save(cfg, paths.config_file)
@@ -152,6 +154,7 @@ def test_images(client, paths):
     assert client.get("/api/v1/images/999").status_code == 404
     page = client.get("/").text
     assert f"/api/v1/images/{image_id}/thumb" in page
+    assert 'class="history card"' in page and "1 August 2022" in page and "Fotos" in page
 
 
 def test_security_headers(client):

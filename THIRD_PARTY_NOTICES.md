@@ -13,7 +13,7 @@ Libraries that are installed as dependencies on the Pi are not shipped with pish
 - pip, pure Python, exact versions in [`deploy/requirements.txt`](deploy/requirements.txt):
   Starlette (BSD-3-Clause), uvicorn (BSD-3-Clause), AnyIO (MIT), h11 (MIT), click
   (BSD-3-Clause), idna (BSD-3-Clause), itsdangerous (BSD-3-Clause), python-multipart
-  (Apache-2.0), tomli-w (MIT), typing_extensions (PSF-2.0); optional pillow-heif
+  (Apache-2.0), segno (BSD-3-Clause), tomli-w (MIT), typing_extensions (PSF-2.0); optional pillow-heif
   (BSD-3-Clause, bundles libheif under LGPL-3.0).
 - apt (Raspberry Pi OS): Python, Pillow, pygame (LGPL-2.1) with SDL2, Jinja2, rclone (MIT),
   v4l-utils (`cec-ctl`), DejaVu fonts.

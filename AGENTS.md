@@ -79,7 +79,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `/var/lib/pishow/uploads` (source `uploads`). The first own source or upload switches
   the examples off.
 - **Sources** (`sources/`): local folders are indexed in place; remote ones are copied
-  by rclone into `library/<source id>/` and indexed there (ADR 0007). `sync.py` runs one
+  by rclone into `library/<source id>/` and indexed there (ADR 0007). A Nextcloud share
+  link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
+  as user (ADR 0013). `min_rating` per source filters the slideshow (`load_candidates`). `sync.py` runs one
   job at a time in a thread, then re-indexes; the display notices index changes itself
   (polls a count/max signature every 30 s).
 - **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
@@ -107,6 +109,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   only the API/forms use `strict=True`.
 - A missing source folder (unmounted disk) keeps its rows; files that vanish *during*
   display are skipped, not marked broken. Only decode errors mark an image `broken`.
+- Sources are read only: rclone gets only `sync`/`copy` from the remote to the Pi and
+  `lsf`; never a command that writes to the remote.
+- `indexer.META_REV`: raise it when `read_metadata` learns a new field; rows with an older
+  revision are read again at the next scan without dropping their previews.
 - Mirror syncs pass `--max-delete` (half the local files, at least 20) so that a wrong path
   or an emptied remote folder cannot wipe the frame.
 - SDL's kmsdrm driver needs Mesa EGL/GBM, `libGL.so.1` (its default renderer) and the

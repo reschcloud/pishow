@@ -58,6 +58,11 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX sync_runs_source ON sync_runs(source_id, id);
     """,
+    # 2: place names from XMP/IPTC; rows with an older meta_rev are read again (indexer)
+    """
+    ALTER TABLE images ADD COLUMN place TEXT;
+    ALTER TABLE images ADD COLUMN meta_rev INTEGER NOT NULL DEFAULT 0
+    """,
 ]
 
 

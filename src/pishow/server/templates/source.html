@@ -12,13 +12,15 @@
 <form method="post" action="{{ '/settings/sources/new?type=' ~ src.type if is_new else '/settings/sources/' ~ src.id }}" class="card form">
   {% if src.type == 'webdav' %}
   <p class="help webdav-help">{{ t('h_webdav_nextcloud') }}</p>
+  <p class="banner info">{{ icon('info') }} <span>{{ t('webdav_share_hint') }} <a href="/settings/sources/new?type=nextcloud_share">{{ t('o_type_nextcloud_share') }}</a></span></p>
+  {% elif src.type == 'nextcloud_share' %}
   <details class="howto"{% if is_new %} open{% endif %}>
     <summary>{{ t('share_link_title') }}</summary>
     <ol>{% for step in t('share_link_steps') %}<li>{{ step }}</li>{% endfor %}</ol>
     <p class="help">{{ t('share_link_note') }}</p>
   </details>
   {% endif %}
-  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password) }}{% endfor %}
+  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password, variant=src.type) }}{% endfor %}
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% if not is_new %}

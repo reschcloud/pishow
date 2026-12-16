@@ -18,13 +18,15 @@ from pishow import config as config_mod
 
 TEXTAREAS = {"template"}
 SOURCE_FIELDS = {
-    "local": ["name", "path", "enabled"],
+    "local": ["name", "path", "min_rating", "enabled"],
+    "nextcloud_share": ["name", "url", "password", "path", "mode", "interval_min",
+                        "max_file_mb", "min_rating", "enabled"],
     "webdav": ["name", "url", "vendor", "user", "password", "path", "mode", "interval_min",
-               "max_file_mb", "enabled"],
+               "max_file_mb", "min_rating", "enabled"],
     "sftp": ["name", "host", "port", "user", "password", "key_file", "path", "mode",
-             "interval_min", "max_file_mb", "enabled"],
+             "interval_min", "max_file_mb", "min_rating", "enabled"],
     "smb": ["name", "host", "share", "path", "user", "password", "domain", "port", "mode",
-            "interval_min", "max_file_mb", "enabled"],
+            "interval_min", "max_file_mb", "min_rating", "enabled"],
 }
 
 
@@ -85,6 +87,8 @@ def parse(form: FormData, cls: type, names: list[str], base: Any) -> tuple[Any, 
             data[name] = form.get(name) == "on"
         elif kind == "list[str]":
             data[name] = form.getlist(name)
+        elif name not in form:
+            continue  # not sent at all (older page or script): keep the current value
         else:
             data[name] = str(form.get(name, "")).strip() if f.name not in TEXTAREAS else str(
                 form.get(name, ""))

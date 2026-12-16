@@ -26,7 +26,7 @@ from pishow.version import VERSION
 IMAGE_FIELDS = (
     "id", "source_id", "relpath", "taken_at", "width", "height", "camera", "lens",
     "exposure_time", "f_number", "iso", "focal_length", "gps_lat", "gps_lon", "title",
-    "description", "keywords", "rating",
+    "description", "keywords", "rating", "place",
 )
 
 

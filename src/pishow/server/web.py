@@ -68,11 +68,34 @@ async def home(request: Request) -> Response:
     if (r := _need(request, "view")) is not None:
         return r
     c = core(request)
+    cfg = c.config()
     status = await status_data(request)
-    recent = c.recent(c.config().companion.recent_count)
+    recent = [_summary(request, row) for row in c.recent(cfg.companion.recent_count)]
+    display = status["display"]
+    screen = display.get("screen") or {}
+    portrait = (screen.get("width") or 16) < (screen.get("height") or 9)
+    if cfg.display.rotation in (90, 270):
+        portrait = not portrait
+    next_id = display.get("next_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
-    return render(request, template, status=status, recent=recent,
-                  meta=_meta_rows(request, status["image"]) if status["image"] else [])
+    return render(request, template, status=status, recent=recent, portrait=portrait,
+                  current=_summary(request, status["image"]) if status["image"] else None,
+                  next_url=f"/api/v1/images/{next_id}/preview" if next_id else "")
+
+
+def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
+    """Title and the same four facts for every picture, so that the layout keeps still."""
+    lang = language(request)
+    row = dict(image)
+    if isinstance(row.get("keywords"), list):
+        row["keywords"] = ", ".join(row["keywords"])
+    src = core(request).config().source(row.get("source_id", ""))
+    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""))
+    taken = " ".join(v for v in (vals["date"], vals["time"]) if v)
+    facts = [("meta_date_taken", taken), ("meta_place", vals["place"]),
+             ("meta_camera", vals["camera"]), ("meta_source", vals["source"])]
+    return {"id": row["id"], "title": vals["title"] or vals["filename"],
+            "facts": [(i18n.t(lang, key), value) for key, value in facts]}
 
 
 def _meta_rows(request: Request, image: dict[str, Any] | Any) -> list[tuple[str, str]]:
@@ -84,7 +107,7 @@ def _meta_rows(request: Request, image: dict[str, Any] | Any) -> list[tuple[str,
     src = core(request).config().source(row.get("source_id", ""))
     vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""))
     out = []
-    for key in ("title", "description", "date", "time", "camera", "lens", "exposure",
+    for key in ("title", "description", "date", "time", "place", "camera", "lens", "exposure",
                 "keywords", "rating", "folder", "filename", "source"):
         if vals.get(key):
             out.append((i18n.t(lang, f"meta_{key}"), vals[key]))

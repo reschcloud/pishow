@@ -89,19 +89,22 @@ class DisplayApp:
         self._timers: dict[str, float] = {}
         self.awake_until = time.time() + AWAKE_GRACE_S  # wall clock
         self.suspend_offset = _suspend_offset()
+        self._web_url_cache = ""
+        self._web_url_at = -1e9
 
     # ------------------------------------------------------------------ helpers
     @property
     def lang(self) -> str:
         return self.cfg.display.language or i18n.system_language()
 
-    def _source_ids(self) -> list[str]:
-        enabled = [s.id for s in self.cfg.sources if s.enabled]
+    def _sources(self) -> dict[str, int]:
+        """Source id -> minimum rating, for the enabled sources the slideshow shows."""
         chosen = self.cfg.slideshow.sources
-        return [s for s in enabled if s in chosen] if chosen else enabled
+        return {s.id: s.min_rating for s in self.cfg.sources
+                if s.enabled and (not chosen or s.id in chosen)}
 
     def _candidates(self) -> list[Any]:
-        return load_candidates(self.conn, self._source_ids())
+        return load_candidates(self.conn, self._sources())
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()
@@ -140,6 +143,8 @@ class DisplayApp:
             "interval_s": self.cfg.slideshow.interval_s,
             "image_count": len(self.playlist),
             "can_go_back": self.playlist.cursor > 0,
+            # prepared already: the web interface loads its preview ahead of the change
+            "next_image_id": next(iter(self.prefetched), None),
             "screen": {
                 "width": self.screen.size[0], "height": self.screen.size[1],
                 "driver": self.screen.driver,
@@ -208,13 +213,20 @@ class DisplayApp:
             return Prepared(image_id, None, error=str(exc) or exc.__class__.__name__)
         box = None
         ov = self.cfg.overlay
+        qr_width = 0
+        if ov.qr_position != "off":
+            try:
+                qr_width = self._paste_qr(picture, ov)
+            except Exception:  # the picture is fine; show it without the code
+                log.exception("QR code")
         if ov.enabled:
             try:
                 source = self.cfg.source(row["source_id"])
                 values = overlay.values(dict(row), self.lang, source.name if source else "")
                 lines = overlay.render(ov.template, values)
+                reserve = qr_width if ov.qr_position == ov.position else 0
                 box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background,
-                                  (ov.margin_x_pct, ov.margin_y_pct))
+                                  (ov.margin_x_pct, ov.margin_y_pct), reserve)
             except Exception:  # the picture is fine; show it without text
                 log.exception("overlay of image %s", image_id)
         return Prepared(image_id, picture, box)
@@ -373,6 +385,30 @@ class DisplayApp:
         if self.history_inserts % 200 == 0:
             self.conn.execute("DELETE FROM history WHERE id < (SELECT MAX(id) FROM history) - ?",
                               (HISTORY_KEEP,))
+
+    def _paste_qr(self, picture: Image.Image, ov: Any) -> int:
+        """Worker thread: the QR code of the web address into a corner; returns the room
+        it takes at the side edge (0 if there is no address)."""
+        from .render import corner, margins, qr_image
+
+        url = self._web_url()
+        if not url:
+            return 0
+        qr = qr_image(url, round(min(picture.size) * 0.14))
+        if qr is None:
+            return 0
+        margin_px = margins(picture.size, (ov.margin_x_pct, ov.margin_y_pct))
+        picture.paste(qr, corner(picture.size, qr.size, ov.qr_position, margin_px))
+        return qr.width + round(qr.width * 0.1)
+
+    def _web_url(self) -> str:
+        """The address of the web interface, looked up at most once a minute."""
+        now = time.monotonic()
+        if now - self._web_url_at > 60:
+            urls = self._urls()
+            self._web_url_cache = urls[0] if urls else ""  # an IP address if there is one
+            self._web_url_at = now
+        return self._web_url_cache
 
     # ------------------------------------------------------------------ info screen
     def _urls(self) -> list[str]:

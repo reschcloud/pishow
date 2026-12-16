@@ -110,7 +110,7 @@ button:active:not(:disabled), .button:active { transform: translateY(1px); }
   button.primary:hover:not(:disabled), .button.primary:hover { background: var(--accent-hover); color: var(--on-accent); }
   button.ghost:hover:not(:disabled), .button.ghost:hover { background: var(--surface-2); color: var(--text); }
   button.danger:hover:not(:disabled) { background: var(--err); color: #fff; filter: brightness(1.08); }
-  .menu a:hover { background: var(--surface-2); color: var(--text); }
+  .menu a:hover, .history a:hover { background: var(--surface-2); color: var(--text); }
 }
 input[type=text], input[type=password], input[type=number], input[type=time], select, textarea {
   width: 100%; min-height: var(--ctl-h); padding: 8px 12px; border: 0;
@@ -175,17 +175,26 @@ textarea { font-family: var(--mono); resize: vertical; }
 
 /* companion */
 .now { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
-.now-img img, .detail-img img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: var(--radius-ctl); background: #000; }
-.now-img.empty { aspect-ratio: 16 / 9; display: grid; place-items: center; background: var(--surface-2); border-radius: var(--radius-ctl); color: var(--muted); }
-.now-img.empty .icon { width: 3rem; height: 3rem; }
+.detail-img img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: var(--radius-ctl); background: #000; }
+/* the picture area has the shape of the frame's screen and never changes size */
+.frame { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-ctl); background: #000; overflow: hidden; }
+.frame.portrait { aspect-ratio: 9 / 16; width: auto; height: min(70vh, 720px); max-width: 100%; margin: 0 auto; }
+.frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.frame.empty { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.frame.empty .icon { width: 3rem; height: 3rem; }
+.now-side .state { margin: 0 0 .75rem; min-height: 1.8rem; }
+.now-title { margin: 0 0 .25rem; overflow-wrap: anywhere; }
 .controls { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
 .controls form { margin: 0; }
 .controls button { width: 3.2rem; height: 3.2rem; padding: 0; }
 .meta { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .5rem 0; }
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
-.grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .5rem; }
-.grid img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-ctl); background: var(--surface-2); }
+.history { list-style: none; padding: .35rem; margin: 0; }
+.history a { display: flex; align-items: center; gap: .9rem; padding: .5rem; border-radius: var(--radius-ctl); color: var(--text); }
+.history img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
+.history a > span { display: flex; flex-direction: column; min-width: 0; }
+.history strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail .meta { margin: 1rem 0; }
 
 /* settings */

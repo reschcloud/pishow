@@ -51,3 +51,17 @@ def test_helpers():
     assert parse_exif_datetime("2020:02:03 04:05:06") == "2020-02-03T04:05:06"
     assert format_exposure(2) == "2"
     assert format_exposure((1, 60)) == "1/60"
+
+
+def test_place_from_xmp(tmp_path):
+    xmp = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+           'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           '<rdf:Description xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" '
+           'xmlns:Iptc4xmpCore="http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/" '
+           'Iptc4xmpCore:Location="Stephansplatz" photoshop:City="Wien" '
+           'photoshop:Country="Österreich"/>'
+           '</rdf:RDF></x:xmpmeta>').encode()
+    path = tmp_path / "d.jpg"
+    Image.new("RGB", (10, 10)).save(path, "JPEG", xmp=xmp)
+    with Image.open(path) as img:
+        assert read_metadata(img).place == "Stephansplatz, Wien, Österreich"

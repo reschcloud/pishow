@@ -47,19 +47,51 @@ def logical_size(screen_size: tuple[int, int], rotation: int) -> tuple[int, int]
     return (h, w) if rotation in (90, 270) else (w, h)
 
 
+def margins(size: tuple[int, int], margin_pct: tuple[float, float]) -> tuple[int, int]:
+    """Distance from the side edges (% of the width) and top/bottom (% of the height)."""
+    return round(size[0] * margin_pct[0] / 100), round(size[1] * margin_pct[1] / 100)
+
+
+def corner(size: tuple[int, int], item: tuple[int, int], position: str,
+           margin_px: tuple[int, int]) -> tuple[int, int]:
+    """Top-left point of an item of size ``item`` in a corner of ``size``."""
+    x = size[0] - margin_px[0] - item[0] if position.endswith("right") else margin_px[0]
+    y = margin_px[1] if position.startswith("top") else size[1] - margin_px[1] - item[1]
+    return x, y
+
+
+def qr_image(text: str, side: int) -> Image.Image | None:
+    """A QR code of ``text`` on white, about ``side`` pixels square (None without segno)."""
+    try:
+        import segno
+    except ImportError:
+        return None
+    matrix = segno.make(text, error="m", micro=False).matrix
+    quiet = 2  # modules of white around the code; the white box itself adds no more
+    modules = len(matrix) + 2 * quiet
+    scale = max(2, side // modules)
+    img = Image.new("L", (modules, modules), 255)
+    img.putdata([0 if (0 <= r - quiet < len(matrix) and 0 <= c - quiet < len(matrix)
+                       and matrix[r - quiet][c - quiet]) else 255
+                 for r in range(modules) for c in range(modules)])
+    return img.resize((modules * scale, modules * scale), Image.Resampling.NEAREST).convert("RGB")
+
+
 def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
                 background: float, margin_pct: tuple[float, float] = (2.0, 3.0),
-                ) -> tuple[Image.Image, tuple[int, int]] | None:
+                reserve_x: int = 0) -> tuple[Image.Image, tuple[int, int]] | None:
     """The overlay as a small RGBA image and where it goes on the picture.
 
     ``margin_pct``: distance from the side edges in % of the width, from the top or
-    bottom edge in % of the height.
+    bottom edge in % of the height. ``reserve_x``: room kept free at the side edge (the
+    QR code in the same corner).
     """
     if not lines:
         return None
     w, h = size
     px = max(12, round(h * size_pct / 100))
-    margin_x, margin_y = round(w * margin_pct[0] / 100), round(h * margin_pct[1] / 100)
+    margin_x, margin_y = margins(size, margin_pct)
+    margin_x += reserve_x
     pad_x, pad_y = round(px * 0.8), round(px * 0.5)
     fonts = [font(px)] + [font(max(10, round(px * 0.8)))] * (len(lines) - 1)
     max_text_w = max(px, w - 2 * margin_x - 2 * pad_x)

@@ -5,13 +5,50 @@
 (function () {
   "use strict";
 
-  // live companion view: reload the live part when the frame reports a change
+  // live companion view: reload the live part when the frame reports a change. The new
+  // picture is loaded and decoded first and the part is swapped in one step, so there is
+  // no empty frame in between; the frame's next picture is loaded ahead of time.
   var live = document.querySelector("[data-live]");
+  var ahead = null;  // keeps the preloaded next picture in the browser's memory
+  var generation = 0;
+  function loaded(url) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      var done = function () { resolve(); };
+      img.onload = function () { if (img.decode) img.decode().then(done, done); else done(); };
+      img.onerror = done;
+      setTimeout(done, 8000);  // a slow network must not freeze the view
+      img.src = url;
+    });
+  }
+  function preloadNext() {
+    var holder = live.querySelector("[data-next]");
+    var url = holder && holder.getAttribute("data-next");
+    if (url && (!ahead || ahead.getAttribute("src") !== url)) {
+      ahead = new Image();
+      ahead.src = url;
+    }
+  }
   function refresh() {
+    var mine = ++generation;
     fetch(live.getAttribute("data-live"), { headers: { "X-Requested-With": "fetch" } })
       .then(function (r) { return r.ok ? r.text() : null; })
-      .then(function (html) { if (html !== null) { live.innerHTML = html; } });
+      .then(function (html) {
+        if (html === null || mine !== generation) return;
+        var next = document.createElement("template");
+        next.innerHTML = html;
+        var img = next.content.querySelector(".frame img");
+        var old = live.querySelector(".frame img");
+        var url = img && img.getAttribute("src");
+        var wait = url && (!old || old.getAttribute("src") !== url) ? loaded(url) : Promise.resolve();
+        return wait.then(function () {
+          if (mine !== generation) return;
+          live.replaceChildren(next.content);
+          preloadNext();
+        });
+      });
   }
+  if (live) preloadNext();
   if (live && window.EventSource) {
     var first = true;
     var source = new EventSource("/api/v1/events");

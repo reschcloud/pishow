@@ -51,3 +51,29 @@ def test_disabled_source_rows_removed(paths, tmp_path):
     cfg.sources[0].enabled = False
     idx.scan(cfg)
     assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
+
+
+def test_candidates_follow_the_minimum_rating_per_source(paths, tmp_path):
+    from pishow.playlist import load_candidates
+
+    _, cfg, idx = setup(paths, tmp_path)
+    idx.scan(cfg)
+    conn = idx.conn
+    ids = [r["id"] for r in conn.execute("SELECT id FROM images WHERE status = 'ok' ORDER BY id")]
+    conn.execute("UPDATE images SET rating = 4 WHERE id = ?", (ids[0],))
+    assert len(load_candidates(conn, {"local": 0})) == 2
+    assert [c.id for c in load_candidates(conn, {"local": 3})] == [ids[0]]
+    assert load_candidates(conn, {"local": 5}) == []
+    assert len(load_candidates(conn, ["local"])) == 2
+
+
+def test_older_metadata_is_read_again_and_previews_stay(paths, tmp_path):
+    _, cfg, idx = setup(paths, tmp_path)
+    idx.scan(cfg)
+    row = idx.conn.execute("SELECT id FROM images WHERE relpath = 'b.jpeg'").fetchone()
+    thumb = preview_path(paths, row["id"], "t")
+    assert thumb.exists()
+    idx.conn.execute("UPDATE images SET meta_rev = 0, camera = 'stale'")
+    r = idx.scan(cfg)
+    assert r.updated == 2 and thumb.exists()
+    assert idx.conn.execute("SELECT COUNT(*) FROM images WHERE camera = 'stale'").fetchone()[0] == 0

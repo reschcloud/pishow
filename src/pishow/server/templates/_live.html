@@ -1,13 +1,14 @@
 {% import "_macros.html" as m with context %}
 {% set d = status.display %}
-<section class="now card">
-  {% if status.image %}
-  <a class="now-img" href="/image/{{ status.image.id }}"><img src="/api/v1/images/{{ status.image.id }}/preview" alt="{{ status.image.title or status.image.relpath }}"></a>
+<section class="now card"{% if next_url %} data-next="{{ next_url }}"{% endif %}>
+  {% set shape = 'portrait' if portrait else 'landscape' %}
+  {% if current %}
+  <a class="frame {{ shape }}" href="/image/{{ current.id }}"><img src="/api/v1/images/{{ current.id }}/preview" alt="{{ current.title }}" decoding="sync"></a>
   {% else %}
-  <div class="now-img empty">{{ icon('image') }}</div>
+  <div class="frame {{ shape }} empty">{{ icon('image') }}</div>
   {% endif %}
   <div class="now-side">
-    <p>
+    <p class="state">
     {% if not d.ok %}{{ m.badge('err', t('state_display_down')) }}
     {% elif not d.display_on %}{{ m.badge('idle', t('state_off')) }}
     {% elif d.paused %}{{ m.badge('idle', t('state_paused')) }}
@@ -15,9 +16,11 @@
     {% else %}{{ m.badge('ok', t('state_running')) }}{% endif %}
     {% if status.sync.running %}{{ m.badge('accent', t('state_syncing')) }}{% endif %}
     </p>
-    {% if meta %}
-    <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
-    {% elif d.ok and d.image_count == 0 and is_admin %}
+    <h2 class="now-title">{{ current.title if current else '–' }}</h2>
+    <dl class="meta">
+      {% for label, value in (current.facts if current else []) %}<dt>{{ label }}</dt><dd>{{ value or '–' }}</dd>{% endfor %}
+    </dl>
+    {% if not current and d.ok and d.image_count == 0 and is_admin %}
     <p><a href="/settings/sources">{{ t('add_source_hint') }}</a></p>
     {% endif %}
     {% if can_control and d.ok %}
@@ -41,9 +44,14 @@
 <section class="recent">
   <h2>{{ t('recent') }}</h2>
   {% if recent %}
-  <ul class="grid">
+  <ul class="history card">
     {% for img in recent %}
-    <li><a href="/image/{{ img.id }}" title="{{ img.title or img.relpath }}"><img loading="lazy" src="/api/v1/images/{{ img.id }}/thumb" alt="{{ img.title or img.relpath }}"></a></li>
+    {% set facts = img.facts | map(attribute=1) | select | list %}
+    <li><a href="/image/{{ img.id }}">
+      <img loading="lazy" src="/api/v1/images/{{ img.id }}/thumb" alt="">
+      <span><strong>{{ img.title }}</strong>
+        <span class="muted">{{ facts | join(' · ') }}</span></span>
+    </a></li>
     {% endfor %}
   </ul>
   {% else %}

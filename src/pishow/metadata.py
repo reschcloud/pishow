@@ -28,6 +28,7 @@ _NS = {
     "xmp": "http://ns.adobe.com/xap/1.0/",
     "photoshop": "http://ns.adobe.com/photoshop/1.0/",
     "exif": "http://ns.adobe.com/exif/1.0/",
+    "Iptc4xmpCore": "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/",
 }
 _XMP_APP1 = b"http://ns.adobe.com/xap/1.0/\x00"
 
@@ -49,6 +50,15 @@ class Metadata:
     description: str | None = None
     keywords: list[str] = field(default_factory=list)
     rating: int | None = None
+    place: str | None = None  # "Sublocation, City, Country" as written by Lightroom, digiKam
+
+
+def _place(parts: list[str | None]) -> str | None:
+    seen: list[str] = []
+    for part in parts:
+        if part and part not in seen:
+            seen.append(part)
+    return ", ".join(seen) or None
 
 
 def _text(value: Any) -> str | None:
@@ -219,6 +229,9 @@ def _from_xmp(img: Image.Image, md: Metadata) -> None:
             md.rating = value if 0 <= value <= 5 else md.rating
         except ValueError:
             pass
+    md.place = md.place or _place([
+        next(iter(_xmp_values(root, tag)), None)
+        for tag in ("Iptc4xmpCore:Location", "photoshop:City", "photoshop:Country")])
     if not md.taken_at:
         for tag in ("exif:DateTimeOriginal", "photoshop:DateCreated", "xmp:CreateDate"):
             found = _xmp_values(root, tag)
@@ -246,6 +259,8 @@ def _from_iptc(img: Image.Image, md: Metadata) -> None:
     md.description = md.description or next(iter(get((2, 120))), None)
     if not md.keywords:
         md.keywords = get((2, 25))
+    md.place = md.place or _place(
+        [next(iter(get(key)), None) for key in ((2, 92), (2, 90), (2, 101))])
 
 
 def read_metadata(img: Image.Image) -> Metadata:

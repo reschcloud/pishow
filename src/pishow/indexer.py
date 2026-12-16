@@ -29,6 +29,7 @@ from pishow.paths import Paths
 log = logging.getLogger(__name__)
 
 THUMB_PX = 480
+META_REV = 1  # raise when read_metadata learns new fields: rows are read again
 LARGE_PX = 1600
 _SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
 
@@ -82,7 +83,7 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
             "f_number": md.f_number, "iso": md.iso, "focal_length": md.focal_length,
             "gps_lat": md.gps_lat, "gps_lon": md.gps_lon, "title": md.title,
             "description": md.description, "keywords": ", ".join(md.keywords) or None,
-            "rating": md.rating,
+            "rating": md.rating, "place": md.place,
         }
     except Exception as exc:
         log.warning("index: cannot read %s: %s", full, exc)
@@ -90,7 +91,7 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
     row = {
         "source_id": src.id, "path": str(full), "relpath": str(full.relative_to(root)),
         "size": st.st_size, "mtime": st.st_mtime, "status": status, "indexed_at": _now(),
-        "scan": scan, **fields,
+        "scan": scan, "meta_rev": META_REV, **fields,
     }
     cols = ", ".join(row)
     marks = ", ".join(f":{c}" for c in row)
@@ -101,6 +102,7 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
     blank = {c: None for c in (
         "taken_at", "width", "height", "camera", "lens", "exposure_time", "f_number", "iso",
         "focal_length", "gps_lat", "gps_lon", "title", "description", "keywords", "rating",
+        "place",
     ) if c not in row}
     row.update(blank)
     sets = ", ".join(f"{c} = :{c}" for c in row)
@@ -155,11 +157,12 @@ class Indexer:
             for full, st in _walk(root):
                 result.seen += 1
                 existing = conn.execute(
-                    "SELECT id, size, mtime FROM images WHERE path = ?", (str(full),)
+                    "SELECT id, size, mtime, meta_rev FROM images WHERE path = ?", (str(full),)
                 ).fetchone()
                 unsettled = settled_before is not None and st.st_mtime > settled_before
-                if existing and (unsettled or (existing["size"] == st.st_size
-                                               and existing["mtime"] == st.st_mtime)):
+                same_file = existing is not None and (existing["size"] == st.st_size
+                                                      and existing["mtime"] == st.st_mtime)
+                if existing and (unsettled or (same_file and existing["meta_rev"] >= META_REV)):
                     conn.execute("UPDATE images SET scan = ? WHERE id = ?", (scan, existing["id"]))
                     continue
                 if unsettled:
@@ -168,6 +171,8 @@ class Indexer:
                 setattr(result, outcome, getattr(result, outcome) + 1)
                 image_id = existing["id"] if existing else conn.execute(
                     "SELECT id FROM images WHERE path = ?", (str(full),)).fetchone()["id"]
+                if same_file:
+                    continue  # only the metadata was read again; previews stay valid
                 for kind in ("t", "l"):
                     preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
                 if outcome != "broken":

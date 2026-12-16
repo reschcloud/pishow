@@ -1,6 +1,9 @@
-{% macro field(f, section, has_password=False, sources=[]) %}
-{% set label = t('f_' ~ section ~ '_' ~ f.name) %}
-{% set help_key = 'h_' ~ section ~ '_' ~ f.name %}
+{% macro field(f, section, has_password=False, sources=[], variant='') %}
+{# variant (e.g. a source type) may have its own label and help: f_<section>_<field>__<variant> #}
+{% set label_key = 'f_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
+{% set label = t(label_key) if variant and t(label_key) != label_key else t('f_' ~ section ~ '_' ~ f.name) %}
+{% set help_key = 'h_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
+{% if not variant or t(help_key) == help_key %}{% set help_key = 'h_' ~ section ~ '_' ~ f.name %}{% endif %}
 {% set help = t(help_key) %}
 <div class="field{% if f.error %} has-error{% endif %}">
   {% if f.widget == 'checkbox' %}

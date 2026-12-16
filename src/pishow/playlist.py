@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import random
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 HISTORY_LIMIT = 500
 
@@ -25,14 +26,23 @@ class Candidate:
     folder_key: str  # source id + relative path
 
 
-def load_candidates(conn: sqlite3.Connection, source_ids: Sequence[str]) -> list[Candidate]:
-    if not source_ids:
+def load_candidates(conn: sqlite3.Connection,
+                    sources: Mapping[str, int] | Sequence[str]) -> list[Candidate]:
+    """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all)."""
+    if not isinstance(sources, Mapping):
+        sources = dict.fromkeys(sources, 0)
+    if not sources:
         return []
-    marks = ",".join("?" * len(source_ids))
+    clauses = " OR ".join(
+        "source_id = ?" if stars <= 0 else "(source_id = ? AND COALESCE(rating, 0) >= ?)"
+        for stars in sources.values())
+    params: list[Any] = []
+    for source_id, stars in sources.items():
+        params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
         f"SELECT id, taken_at, source_id, relpath FROM images "
-        f"WHERE status = 'ok' AND source_id IN ({marks})",
-        list(source_ids),
+        f"WHERE status = 'ok' AND ({clauses})",
+        params,
     ).fetchall()
     return [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}") for r in rows]
 

@@ -61,3 +61,15 @@ def test_overlay_box_keeps_the_distances_from_the_edges():
     assert (1000 - x - box.width, 500 - y - box.height) == (50, 50)
     box, (x, y) = overlay_box(["Titel"], (1000, 500), "top-left", 4, 0.5, (0, 0))
     assert (x, y) == (0, 0)
+
+
+def test_qr_code_in_a_corner_and_text_beside_it():
+    from pishow.display.render import corner, overlay_box, qr_image
+
+    qr = qr_image("http://192.0.2.10:8080/", 120)
+    assert qr is not None and qr.width == qr.height and qr.width <= 120
+    assert qr.getpixel((0, 0)) == (255, 255, 255)  # quiet zone
+    assert corner((1000, 500), qr.size, "bottom-right", (20, 15)) == (
+        1000 - 20 - qr.width, 500 - 15 - qr.height)
+    box, (x, _) = overlay_box(["Titel"], (1000, 500), "bottom-right", 4, 0.5, (2, 3), 130)
+    assert x + box.width == 1000 - 20 - 130

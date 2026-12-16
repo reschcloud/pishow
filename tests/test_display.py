@@ -133,3 +133,12 @@ def test_resume_detected(app, monkeypatch):
     monkeypatch.setattr(display_app, "_suspend_offset", lambda: app.suspend_offset + 3600)
     app._check_resume()
     assert app.awake_until > time.time() + 500
+
+
+def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
+    monkeypatch.setattr(app, "_urls", lambda: ["http://192.0.2.10:8080/", "http://f.local/"])
+    app.cfg.overlay.qr_position = "top-left"
+    run(app)
+    prepared = app._prepare(app.current.image_id, (320, 180))
+    assert prepared.picture.getpixel((7, 6)) == (255, 255, 255)  # white box of the code
+    assert app.handle({"cmd": "status"})["next_image_id"] not in (None, app.current.image_id)

@@ -72,16 +72,20 @@ tried yet.
 - Upload pictures in the web interface (several at once, drag and drop) or through the
   API. A new frame starts with three example pictures; the first own source or upload
   switches them off.
-- Sources: folders on the Pi or a USB disk; Nextcloud/ownCloud/WebDAV, SFTP and Windows
-  shares (SMB), synchronized at an interval into a local copy – the frame keeps running
-  when the network is down.
+- Sources: folders on the Pi or a USB disk; a Nextcloud share link (read-only),
+  Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB), synchronized at an interval
+  into a local copy – the frame keeps running when the network is down. pishow only reads
+  from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
   folder, "on this day"; cross-fade; whole picture with a blurred background, black bars
-  or cropped, or landscape filling the screen and portrait on a blurred background; rotation for portrait screens.
+  or cropped, or landscape filling the screen and portrait on a blurred background;
+  rotation for portrait screens (Settings › Display › Rotation).
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
-  camera, exposure, keywords, folder … with a template you can edit.
-- Companion page for the phone: the current picture with its details, previous / pause /
-  next / display off, and the recently shown pictures. Installable as an app.
+  place, camera, exposure, keywords, folder … with a template you can edit; distance from
+  the edges adjustable. Optionally a QR code with the address of the web interface.
+- Companion page for the phone: the current picture with date, place, camera and source,
+  previous / pause / next / display off, and the recently shown pictures as a list. The
+  next picture is loaded ahead, so the page changes with the frame. Installable as an app.
 - Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
   daily schedule. On a Raspberry Pi 5 it can also put the whole Pi to sleep while the
   display is off ([Sleep](#sleep-raspberry-pi-5)).
@@ -113,8 +117,14 @@ Access without signing in (**Settings › System**): nothing, view pictures, or 
 control the slideshow (default). Settings, sources, the API token and shutdown always need
 the admin password or the API token.
 
-**Nextcloud:** create an app password (Settings › Personal › Security) and use the WebDAV
-address `https://<server>/remote.php/dav/files/<user>/`, the folder as path.
+**Nextcloud, read-only (recommended):** in Nextcloud, share the folder with a link, set
+the permission to "Read only" (or "View only") and copy the link. In pishow, add a source
+"Nextcloud share (link)" and paste the link; add the link password if it has one. pishow
+can then only read, and your account password is not stored on the Pi.
+
+**Nextcloud with an account:** create an app password (Settings › Personal › Security) and
+use the WebDAV address `https://<server>/remote.php/dav/files/<user>/`, the folder as path.
+pishow never writes to a source, but the account could.
 
 ## Operation
 

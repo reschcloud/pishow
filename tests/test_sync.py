@@ -82,3 +82,16 @@ def test_cancel_marks_the_run(manager, monkeypatch):
     run = manager.last_run("cloud")
     assert run["status"] == "error" and run["message"] == "cancelled"
     assert "cloud" in manager.reset_ids  # the next sync starts with an empty copy
+
+
+def test_nextcloud_share_link_becomes_a_read_only_webdav_remote():
+    src = config.Source(id="nc", name="NC", type="nextcloud_share",
+                        url="https://cloud.example.org/nc/index.php/s/AbC123")
+    config.validate_source(src, set())
+    assert rclone.remote_section(src, None) == {
+        "type": "webdav", "url": "https://cloud.example.org/nc/public.php/webdav/",
+        "vendor": "other", "user": "AbC123"}
+    bad = config.Source(id="nc", name="NC", type="nextcloud_share",
+                        url="https://cloud.example.org/remote.php/dav/files/me")
+    with pytest.raises(config.ConfigError):
+        config.validate_source(bad, set())

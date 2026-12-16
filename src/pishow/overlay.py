@@ -20,7 +20,7 @@ from pishow import i18n
 
 PLACEHOLDERS = (
     "title", "description", "date", "date_short", "time", "year", "month", "years_ago",
-    "camera", "lens", "exposure", "keywords", "rating", "filename", "folder", "source",
+    "camera", "lens", "exposure", "keywords", "rating", "place", "filename", "folder", "source",
 )
 
 _SEPARATORS = r"[·•|,;/–—-]"
@@ -65,6 +65,7 @@ def values(row: Mapping[str, Any], lang: str, source_name: str = "",
         lens=row.get("lens") or "",
         exposure=_exposure(row),
         keywords=row.get("keywords") or "",
+        place=row.get("place") or "",
         rating="★" * rating if rating > 0 else "",
         filename=relpath.name,
         folder=relpath.parent.name if str(relpath.parent) != "." else "",

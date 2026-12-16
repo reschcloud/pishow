@@ -27,7 +27,8 @@ TRANSITIONS = ("fade", "none")
 FITS = ("blur", "contain", "cover", "auto")
 POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
 ROTATIONS = (0, 90, 180, 270)
-SOURCE_TYPES = ("local", "webdav", "sftp", "smb")
+SOURCE_TYPES = ("local", "nextcloud_share", "webdav", "sftp", "smb")
+QR_POSITIONS = ("off", *POSITIONS)
 SYNC_MODES = ("mirror", "copy")
 WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
 PUBLIC_ACCESS = ("off", "view", "control")
@@ -64,6 +65,7 @@ class Overlay:
     size_pct: float = field(default=3.0, metadata=_range(1, 10))
     background: float = field(default=0.45, metadata=_range(0, 1))
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
+    qr_position: str = field(default="off", metadata=_choice(*QR_POSITIONS))  # web address
 
 
 @dataclass
@@ -111,6 +113,7 @@ class Source:
     mode: str = field(default="mirror", metadata=_choice(*SYNC_MODES))
     interval_min: int = field(default=60, metadata=_range(5, 10080))
     max_file_mb: int = field(default=100, metadata=_range(1, 10000))
+    min_rating: int = field(default=0, metadata=_range(0, 5))  # stars; 0: every picture
 
     @property
     def remote(self) -> bool:
@@ -220,6 +223,15 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
     return cfg
 
 
+_SHARE = re.compile(r"^(https?://[^\s?#]+?)/(?:index\.php/)?s/([A-Za-z0-9]+)/?(?:[?#].*)?$")
+
+
+def share_link(url: str) -> tuple[str, str] | None:
+    """Split a Nextcloud share link into (server base URL, share token), or None."""
+    m = _SHARE.match(url.strip())
+    return (m.group(1), m.group(2)) if m else None
+
+
 def validate_source(src: Source, existing_ids: set[str]) -> None:
     if not _ID.match(src.id):
         raise ConfigError("id", "invalid_id")
@@ -229,6 +241,8 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
         raise ConfigError("path", "absolute_path")
     if src.type == "webdav" and not re.match(r"^https?://", src.url):
         raise ConfigError("url", "invalid_url")
+    if src.type == "nextcloud_share" and share_link(src.url) is None:
+        raise ConfigError("url", "invalid_share_link")
     if src.type in ("sftp", "smb") and not src.host:
         raise ConfigError("host", "required")
     if src.type == "smb" and not src.share:

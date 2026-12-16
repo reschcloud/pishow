@@ -18,7 +18,7 @@ import subprocess
 from pathlib import Path
 
 from pishow import imaging
-from pishow.config import Config, Source
+from pishow.config import Config, Source, share_link
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +59,14 @@ def remote_section(src: Source, password: str | None) -> dict[str, str]:
         section = {"type": "webdav", "url": src.url, "vendor": src.vendor}
         if src.user:
             section["user"] = src.user
+    elif src.type == "nextcloud_share":
+        # a public share link: the token is the user name, the link password (if any) the
+        # password; Nextcloud allows only what the link allows (read only, ADR 0013)
+        parts = share_link(src.url)
+        if parts is None:
+            raise ValueError(f"not a Nextcloud share link: {src.url}")
+        section = {"type": "webdav", "url": f"{parts[0]}/public.php/webdav/",
+                   "vendor": "other", "user": parts[1]}
     elif src.type == "sftp":
         section = {"type": "sftp", "host": src.host, "user": src.user or "pi"}
         if src.port:

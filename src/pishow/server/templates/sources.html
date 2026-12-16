@@ -11,7 +11,7 @@
   {% for r in rows %}
   <li><a href="/settings/sources/{{ r.src.id }}">{{ icon('folder' if r.src.type == 'local' else 'cloud') }}
     <span><strong>{{ r.src.name }}</strong>
-      <span class="muted">{{ t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
+      <span class="muted">{{ t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
     <span class="end">
       {% if not r.src.enabled %}{{ m.badge('idle', t('disabled')) }}
       {% elif chosen and r.src.id not in chosen %}{{ m.badge('warn', t('not_in_slideshow')) }}
