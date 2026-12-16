@@ -81,3 +81,8 @@ def test_new_source_switches_examples_off(client, paths, tmp_path):  # noqa: F81
         "name": "Fotos 2", "path": str(tmp_path), "enabled": "on"}, follow_redirects=False)
     assert r.status_code == 303
     assert not config.load(paths.config_file).source("examples").enabled
+
+
+def test_three_examples_are_shipped():
+    assert [p.name for p in examples.shipped()] == [
+        "example-1-las-vegas.jpg", "example-2-isle-of-skye.jpg", "example-3-alta.jpg"]
