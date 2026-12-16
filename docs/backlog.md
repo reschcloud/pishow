@@ -23,6 +23,10 @@ go into an ADR.
 - [ ] USB stick (or SSD) as data storage: `library/`, thumbnails and the database on
       it instead of the SD card (setting or installer option, mount by UUID, frame keeps
       running when the stick is missing). Related: automount below.
+- [ ] WireGuard in the web interface (today: README › VPN, by hand with nmcli). Needs a
+      root helper that accepts only a whitelist of keys (wg-quick's `PostUp`/`PreUp` run
+      commands as root), NetworkManager, a check that the tunnel does not cover the
+      frame's own network, and tests on a Pi; write an ADR first.
 - [ ] Place names from GPS (offline data set or an opt-in lookup, cached; `{location}`).
 - [ ] Clock/date overlay independent of the picture.
 - [ ] Ken Burns effect where the CPU allows it.

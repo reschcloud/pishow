@@ -148,6 +148,48 @@ pishow.example.org {
 }
 ```
 
+### VPN (WireGuard)
+
+A frame at someone else's home can reach your pictures (Nextcloud, SFTP, SMB in your
+network) and be reached by you through WireGuard. pishow does not set this up itself; on
+Raspberry Pi OS (bookworm or newer) NetworkManager does it with a few commands.
+
+1. Create a WireGuard connection for the frame on your router or VPN server and download
+   its configuration file (FRITZ!Box: Internet › Permit Access › VPN (WireGuard) › Add
+   connection › single device). Name it like the connection should be called, at most
+   15 characters, e.g. `wg-home.conf`.
+2. Copy it to the Pi and import it:
+
+   ```sh
+   scp wg-home.conf <user>@pishow.local:
+   ssh <user>@pishow.local
+   sudo nmcli connection import type wireguard file wg-home.conf
+   sudo nmcli connection modify wg-home connection.autoconnect yes
+   rm wg-home.conf   # contains the private key; NetworkManager keeps its own copy
+   ```
+
+3. Check it: `nmcli connection show --active` lists `wg-home`;
+   `sudo apt install wireguard-tools && sudo wg show` shows a recent "latest handshake".
+
+Notes:
+
+- **The two networks need different address ranges.** If the frame's network and your
+  home network both use e.g. `192.168.178.0/24` (the FRITZ!Box default), the frame cannot
+  reach your home network and may lose its own; change the range of one router.
+- `AllowedIPs` decides what goes through the tunnel: your home network only (e.g.
+  `192.168.178.0/24`) is enough for the picture sources; `0.0.0.0/0` sends all traffic of
+  the frame through your home connection.
+- Picture sources then use the addresses of your home network. Names such as
+  `nextcloud.fritz.box` need the `DNS =` line of the configuration file.
+- The web interface listens on all interfaces, so you reach it at the frame's VPN address
+  as well (`ip -4 addr show wg-home`).
+- Off: `sudo nmcli connection down wg-home`; remove: `sudo nmcli connection delete
+  wg-home`.
+- Without NetworkManager (systems upgraded from bullseye): `sudo apt install
+  wireguard-tools`, copy the file to `/etc/wireguard/wg0.conf` (mode 0600) and run
+  `sudo systemctl enable --now wg-quick@wg0`; a `DNS =` line then needs `sudo apt install
+  openresolv`.
+
 ### Troubleshooting
 
 - **Black screen, frame not shown:** `pishow doctor` must list a connected output. A TV that
