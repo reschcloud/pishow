@@ -20,7 +20,7 @@
 set -eu
 
 REPO=reschcloud/pishow
-FALLBACK_VERSION="0.0.5"
+FALLBACK_VERSION="0.0.6"
 PREFIX=/opt/pishow
 CONF=/etc/pishow
 DATA=/var/lib/pishow
