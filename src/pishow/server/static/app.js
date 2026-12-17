@@ -25,6 +25,29 @@
     failed: "That did not work. Try again.",
   };
 
+  // leaving a page with changes that are not saved: the browser asks first. Picking
+  // pictures for a bulk action and settings that save themselves do not count.
+  var dirty = [];
+  function counts(el) {
+    var form = el && el.form;
+    return !!(form && el.name && form.method === "post" &&
+      !form.hasAttribute("data-needs-selection") && !el.hasAttribute("data-autosubmit") &&
+      ["hidden", "submit", "button", "reset"].indexOf(el.type) < 0);
+  }
+  function markDirty(event) {
+    if (counts(event.target) && dirty.indexOf(event.target.form) < 0) dirty.push(event.target.form);
+  }
+  document.addEventListener("input", markDirty, true);
+  document.addEventListener("change", markDirty, true);
+  document.addEventListener("submit", function (event) {
+    dirty = dirty.filter(function (form) { return form !== event.target; });
+  }, true);
+  window.addEventListener("beforeunload", function (event) {
+    if (!dirty.length) return;
+    event.preventDefault();
+    event.returnValue = "";  // older browsers need a value to ask
+  });
+
   // live view: it follows the frame in real time. The server sends an event when the
   // picture, pause, screen or sync state changes; the live part is then loaded again. The
   // new picture is loaded and decoded first and the part is swapped in one step, so there
@@ -321,9 +344,12 @@
   // keyboard users can move through the choices without a page load each time
   document.querySelectorAll("[data-autosubmit]").forEach(function (el) {
     var pointer = false;
+    var save = el.form.querySelector(".lang-save");
+    if (save) save.hidden = true;  // shown only after a choice by keyboard
     el.closest("label").addEventListener("pointerdown", function () { pointer = true; });
     el.addEventListener("change", function () {
       if (pointer) el.form.submit();
+      else if (save) save.hidden = false;
       pointer = false;
     });
   });
@@ -595,11 +621,8 @@
     var update = function () {
       var order = form.querySelector("[name=order]"), mix = form.querySelector("[name=mix]");
       var weighted = order && mix && order.value === "shuffle" && mix.value === "weights";
-      var anyChecked = rows.some(function (r) { return r.querySelector("[name=sources]").checked; });
       var active = rows.filter(function (r) {
-        var n = +r.getAttribute("data-count");
-        if (n <= 0) return false;
-        return anyChecked ? r.querySelector("[name=sources]").checked : r.hasAttribute("data-enabled");
+        return +r.getAttribute("data-count") > 0 && r.querySelector("[name=sources]").checked;
       });
       var every = active.filter(function (r) { return +r.querySelector("[data-every]").value > 0; });
       var pool = active.filter(function (r) { return every.indexOf(r) < 0; });

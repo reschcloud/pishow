@@ -22,7 +22,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0014](0014-https-with-a-self-signed-certificate.md) | Settings only over HTTPS with a self-signed certificate | superseded by 0019 |
 | [0015](0015-public-links-of-cloud-services.md) | Cloud services only through public links that need no account | accepted |
 | [0016](0016-wlan-setup-network.md) | WLAN set in the web interface, with a setup network as fallback | accepted, extended by 0020 |
-| [0017](0017-picture-addresses-and-source-mix.md) | Picture addresses as a source, and how the slideshow mixes sources | accepted, weights extended by 0027 |
+| [0017](0017-picture-addresses-and-source-mix.md) | Picture addresses as a source, and how the slideshow mixes sources | accepted, weights extended by 0027, picture addresses superseded by 0033 |
 | [0018](0018-picture-cache-for-remote-folders.md) | Remote folders are listed, and pictures are loaded into a limited cache (SD card or USB drive) | accepted, deletion check superseded by 0022 |
 | [0019](0019-https-on-all-pages-and-own-certificate.md) | HTTPS on all pages, with an optional own certificate | accepted |
 | [0020](0020-several-wlans-tried-in-order.md) | Up to 3 saved WLANs, tried in order before the setup network | accepted |
@@ -37,3 +37,5 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0029](0029-ipv6.md) | IPv6: one dual-stack socket per port, stable addresses shown | accepted |
 | [0030](0030-remove-ken-burns.md) | Remove the Ken Burns effect and the larger cache copies | accepted |
 | [0031](0031-live-status-by-long-polling.md) | Live status by long polling the display; one shared poller in the server | accepted |
+| [0032](0032-one-switch-per-source.md) | One switch per picture source: the check box in the slideshow settings | accepted |
+| [0033](0033-picture-addresses-on-demand.md) | Picture addresses are loaded just before they are shown; one file limit for all sources | accepted |

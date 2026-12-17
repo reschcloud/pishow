@@ -26,7 +26,9 @@
   {% elif f.widget == 'time' %}
   <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}" {{ no_pm_input }}{{ aria }}>
   {% elif f.widget == 'password' %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" {{ no_pm_input }}{{ aria }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
+  {# a secret of a picture source, not a sign-in: no type="password", or password
+     managers take the form for a sign-in (see common.py, no_pm_input) #}
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" class="secret" {{ secret_input }}{{ aria }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
   {% elif f.widget == 'multi' %}
   <div class="checks" id="f-{{ f.name }}">
     {% for s in sources %}<label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ s.id }}" {% if s.id in f.value %}checked{% endif %}> {{ s.name }}</label>{% else %}<span class="muted">{{ t('no_sources') }}</span>{% endfor %}

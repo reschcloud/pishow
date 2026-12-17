@@ -31,7 +31,9 @@ POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
 ROTATIONS = (0, 90, 180, 270)
 SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav", "sftp",
                 "smb")
-DOWNLOAD_TYPES = ("dropbox_link", "image_url")  # fetched by sources/download.py, not rclone
+DOWNLOAD_TYPES = ("dropbox_link",)  # fetched by sources/download.py, not rclone
+# no sync: the display loads the picture just before it shows it (ADR 0033)
+ON_DEMAND_TYPES = ("image_url",)
 MIXES = ("pictures", "weights")  # shuffle: every picture equally often, or by source weight
 # a slider with 5 steps (ADR 0027); rare, normal and often keep their values of ADR 0017
 WEIGHTS = ("rare", "less", "normal", "more", "often")
@@ -40,8 +42,7 @@ WEIGHT_VALUES = {"rare": 1.0, "less": 2.0, "normal": 3.0, "more": 5.0, "often": 
 BOOSTS = ("normal", "more", "often")
 BOOST_VALUES = {"normal": 1.0, "more": 2.0, "often": 4.0}
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
-MIN_INTERVAL_MIN = 5  # every source but image_url
-MAX_IMAGE_URLS = 20
+MIN_INTERVAL_MIN = 5
 QR_POSITIONS = ("off", *POSITIONS)
 SYNC_MODES = ("mirror", "copy")
 WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
@@ -76,7 +77,6 @@ class Slideshow:
     mix: str = field(default="pictures", metadata=_choice(*MIXES))
     favorites: str = field(default="more", metadata=_choice(*BOOSTS))  # shuffle only
     new_pictures: str = field(default="normal", metadata=_choice(*BOOSTS))  # shuffle only
-    sources: list[str] = field(default_factory=list)  # empty: all enabled sources
     # one text per line: pictures whose name, path or metadata hold one of them (any case)
     # are not loaded and not shown
     exclude: str = ""
@@ -145,6 +145,8 @@ class System:
     # folder on another drive (USB stick) for the cache; empty: the SD card. Without the
     # drive the cache falls back to the card (cache.root)
     cache_dir: str = ""
+    # the largest picture file the frame loads from any source (ADR 0033)
+    max_file_mb: int = field(default=100, metadata=_range(1, 10000))
 
 
 @dataclass
@@ -152,7 +154,7 @@ class Source:
     id: str = field(default="", metadata={"pattern": _ID})
     name: str = ""
     type: str = field(default="local", metadata=_choice(*SOURCE_TYPES))
-    enabled: bool = True
+    enabled: bool = True  # in the slideshow; chosen under Settings › Slideshow (ADR 0032)
     path: str = ""  # local folder, or folder on the remote server
     url: str = ""  # webdav
     vendor: str = field(default="nextcloud", metadata=_choice(*WEBDAV_VENDORS))
@@ -164,20 +166,23 @@ class Source:
     key_file: str = ""  # sftp, instead of a password
     mode: str = field(default="mirror", metadata=_choice(*SYNC_MODES))
     interval_min: int = field(default=60, metadata=_range(1, 10080))
-    max_file_mb: int = field(default=100, metadata=_range(1, 10000))
     min_rating: int = field(default=0, metadata=_range(0, 5))  # stars; 0: every picture
-    urls: str = ""  # image_url: one address per line
-    keep: int = field(default=0, metadata=_range(0, 1000))  # image_url: 0 = only the latest
-    max_age_min: int = field(default=0, metadata=_range(0, 43200))  # image_url: 0 = never
     weight: str = field(default="normal", metadata=_choice(*WEIGHTS))  # slideshow mix
     every_n: int = field(default=0, metadata=_range(0, 1000))  # newest picture every N; 0: off
-
-    def url_list(self) -> list[str]:
-        return [u.strip() for u in self.urls.splitlines() if u.strip()]
 
     @property
     def remote(self) -> bool:
         return self.type != "local"
+
+    @property
+    def on_demand(self) -> bool:
+        """Loaded just before it is shown, never synced (ADR 0033)."""
+        return self.type in ON_DEMAND_TYPES
+
+    @property
+    def synced(self) -> bool:
+        """The sync job lists or copies it."""
+        return self.remote and not self.on_demand
 
 
 @dataclass
@@ -285,6 +290,23 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
     system = data.get("system")
     if isinstance(system, dict) and "max_library_gb" in system and "cache_gb" not in system:
         data = {**data, "system": {**system, "cache_gb": system["max_library_gb"]}}
+    raw_sources = [s for s in data.get("sources") or [] if isinstance(s, dict)]
+    # older: a limit per source; the largest one becomes the limit of all (ADR 0033)
+    limits = [s["max_file_mb"] for s in raw_sources
+              if isinstance(s.get("max_file_mb"), int) and not isinstance(s["max_file_mb"], bool)]
+    system = data.get("system") if isinstance(data.get("system"), dict) else {}
+    if limits and "max_file_mb" not in system:
+        data = {**data, "system": {**system, "max_file_mb": max(100, *limits)}}
+    if any(s.get("type") == "image_url" and not s.get("url") and s.get("urls")
+           for s in raw_sources):  # older: several addresses; the first one stays
+        sources = []
+        for raw in data.get("sources") or []:
+            if isinstance(raw, dict) and raw.get("type") == "image_url" and not raw.get("url"):
+                first = next((u.strip() for u in str(raw.get("urls", "")).splitlines()
+                              if u.strip()), "")
+                raw = {**raw, "url": first}
+            sources.append(raw)
+        data = {**data, "sources": sources}
     return data
 
 
@@ -311,6 +333,11 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
             continue
         seen.add(src.id)
         cfg.sources.append(src)
+    show = data.get("slideshow")
+    chosen = show.get("sources") if isinstance(show, dict) else None
+    if isinstance(chosen, list) and chosen:  # older: a choice of its own (ADR 0032)
+        for src in cfg.sources:
+            src.enabled = src.enabled and src.id in chosen
     return cfg
 
 
@@ -340,13 +367,9 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
         if dropbox_url(src.url) is None:
             raise ConfigError("url", "invalid_dropbox_link")
     if src.type == "image_url":
-        urls = src.url_list()
-        if not urls or len(urls) > MAX_IMAGE_URLS:
-            raise ConfigError("urls", "invalid_image_urls")
-        for url in urls:
-            parts = urlsplit(url)
-            if parts.scheme not in ("http", "https") or not parts.hostname:
-                raise ConfigError("urls", "invalid_image_urls")
+        parts = urlsplit(src.url.strip())
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ConfigError("url", "invalid_image_url")
     elif src.remote and src.interval_min < MIN_INTERVAL_MIN:
         raise ConfigError("interval_min", "interval_too_short")
     if src.type in ("sftp", "smb") and not src.host:

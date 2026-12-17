@@ -105,9 +105,13 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024). The source is the truth: every listing is
   applied fully, a picture the source no longer has leaves the frame (ADR 0022). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
-  as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links, picture addresses
-  `image_url`) are fetched by `sources/download.py` instead of rclone, inside the same
-  sync job (ADR 0015, 0017). `min_rating` per source filters the slideshow (`load_candidates`). `sync.py` runs one
+  as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links) are fetched by
+  `sources/download.py` instead of rclone, inside the same sync job (ADR 0015). A picture
+  address (`image_url`, `ON_DEMAND_TYPES`) is never synced: it has one row, and
+  `cache.fetch` asks the address (ETag/date) when the display prepares it, 10 s before its
+  turn (ADR 0033). The largest file the frame loads is `system.max_file_mb`. `min_rating` per source filters the slideshow (`load_candidates`). `Source.enabled` is the only
+  switch of a source, set by the check boxes under Settings › Slideshow; a source that is
+  off is not synced and keeps its rows (ADR 0032). `sync.py` runs one
   job at a time in a thread, then re-indexes; the display notices index changes itself
   (polls a count/max signature every 30 s).
 - **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
@@ -151,7 +155,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - `indexer.META_REV`: raise it when `read_metadata` learns a new field; rows with an older
   revision are read again at the next scan (cached remote pictures: at the next loading)
   without dropping their previews.
-- Mirror syncs of copies (Dropbox links, picture addresses) pass `--max-delete` (half the
+- Mirror syncs of copies (Dropbox links) pass `--max-delete` (half the
   local files, at least 20) so that a wrong path cannot wipe them.
 - The display time has a fixed minimum of 15 s (`config.MIN_INTERVAL_S`, ADR 0021); do not
   make it a setting.
@@ -166,7 +170,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
   poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block
-  pishow-update.service`, `pishow-sleep SECONDS`, `pishow-wifi …`, `pishow-usb format DISK|eject`);
+  pishow-update.service`, `pishow-sleep SECONDS`, `pishow-wifi …`, `pishow-usb format DISK|eject|mount`);
   a helper that takes an argument
   validates it itself (only digits, a fixed range). Never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
@@ -183,7 +187,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
 - Password managers react only to the sign-in fields (`/login`, `/setup`, the password
   change): every other form gets `{{ no_pm }}`, every other input `{{ no_pm_input }}`
-  (`server/common.py`; checked by `tests/test_server.py`).
+  (`server/common.py`; checked by `tests/test_server.py`). `type="password"` only there:
+  managers ignore those attributes for password fields, so other secrets (source and WLAN
+  passwords, tokens) are text fields with `class="secret"` and `{{ secret_input }}`.
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links

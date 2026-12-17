@@ -74,7 +74,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 |---|---|---|---|
 | GET | `/config` | admin | the whole configuration (without passwords) |
 | PUT | `/config` | admin | replace keys of the given sections, e.g. `{"slideshow": {"interval_s": 60}}`; `422` with `field` and `error` for invalid values |
-| GET | `/sources` | admin | sources with picture counts and the last sync |
+| GET | `/sources` | admin | sources with picture counts and the last sync; `enabled`: the slideshow shows the source and the frame syncs it (Settings › Slideshow) |
 | POST | `/sources/{id}/sync` | admin | synchronize (remote) or re-read (local) now |
 | POST | `/index/rescan` | admin | re-read all sources |
 | POST | `/images` | admin | upload pictures: `multipart/form-data`, field `files` (repeatable, up to 200); answers `saved` (stored names) and `rejected` (`name`, `error`: `type`, `too_big`, `disk_full`, `not_image`); `422` if nothing was kept. They go into the source `uploads`, which is created and switched on; the example pictures are switched off |

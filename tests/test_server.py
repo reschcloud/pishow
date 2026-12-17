@@ -95,8 +95,8 @@ def test_settings_pages_render_and_save(client, paths):
         "fit": "contain", "sources": ["local", "ghost"]})
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
-    assert (cfg.slideshow.interval_s, cfg.slideshow.order, cfg.slideshow.sources) == (
-        45, "newest", ["local"])
+    assert (cfg.slideshow.interval_s, cfg.slideshow.order) == (45, "newest")
+    assert [s.id for s in cfg.sources if s.enabled] == ["local"]
     r = client.post("/settings/display", headers=ORIGIN, data={"on_time": "99:00"})
     assert r.status_code == 422
 
@@ -142,12 +142,15 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
     assert "/settings/sources/new?type=nextcloud_share" in page
     page = client.get("/settings/sources/new?type=nextcloud_share").text
     assert '<details class="howto" open>' in page and "Share link" in page
+    assert 'name="enabled"' not in client.get("/settings/sources/local").text  # ADR 0032
     cfg = config.load(paths.config_file)
-    cfg.slideshow.sources = ["ghost"]
+    cfg.sources[0].enabled = False
     config.save(cfg, paths.config_file)
     page = client.get("/settings/sources").text
-    assert "sources_slideshow_chosen" not in page and 'badge warn' in page
-    assert 'href="/settings/slideshow"' in page  # only some sources: the banner explains it
+    assert "Not in the slideshow" in page and 'badge warn' in page
+    page = client.get(f"/settings/sources/{cfg.sources[0].id}").text
+    assert "The slideshow does not show this picture source" in page
+    assert 'href="/settings/slideshow"' in page
 
 
 def test_add_and_delete_source(client, paths, tmp_path):
@@ -389,15 +392,17 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
     r = client.get("/settings/slideshow")
     assert r.status_code == 200 and 'name="weight_local"' in r.text and "100 %" in r.text
     r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, follow_redirects=False,
-                    data={"name": "Webcam", "urls": "https://cam.example/a.jpg\nhttps://cam.example/b.jpg",
-                          "interval_min": "2", "keep": "0", "max_age_min": "60",
-                          "max_file_mb": "10", "enabled": "on"})
+                    data={"name": "Webcam", "url": "https://cam.example/a.jpg"})
     assert r.status_code == 303
     cam = config.load(paths.config_file).source("webcam")
-    assert cam.type == "image_url" and len(cam.url_list()) == 2 and cam.interval_min == 2
+    assert cam.type == "image_url" and cam.url == "https://cam.example/a.jpg"
+    page = client.get("/settings/sources/webcam").text  # no sync, one address (ADR 0033)
+    for gone in ('name="interval_min"', 'name="keep"', 'name="max_age_min"',
+                 'name="max_file_mb"', "/settings/sources/webcam/sync"):
+        assert gone not in page, gone
     r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN,
-                    data={"name": "Kaputt", "urls": "ftp://x/a.jpg", "interval_min": "2"})
-    assert r.status_code == 422
+                    data={"name": "Kaputt", "url": "ftp://x/a.jpg"})
+    assert r.status_code == 422 and "Enter 1 address with http:// or https://." in r.text
     form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
             "fit": "blur", "mix": "weights", "sources": ["local", "webcam"],
             "weight_local": "often", "every_n_local": "0", "weight_webcam": "normal",
@@ -502,7 +507,8 @@ def test_cache_settings_and_exclude_list(client, paths):
     assert "Laufwerk nicht gefunden" in r.text or "Drive not found" in r.text
     r = client.post("/settings/slideshow", headers=ORIGIN, data={
         "interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
-        "fit": "blur", "mix": "pictures", "exclude": "privat\nScreenshot"})
+        "fit": "blur", "mix": "pictures", "exclude": "privat\nScreenshot",
+        "sources": "local"})
     assert config.load(paths.config_file).slideshow.exclude_terms() == ["privat", "screenshot"]
 
 
@@ -706,6 +712,37 @@ def test_usb_drive_is_erased_only_when_confirmed(client, paths, monkeypatch):
     assert config.load(paths.config_file).system.cache_dir == str(usb.MOUNT_POINT)
 
 
+def test_slideshow_check_boxes_are_the_only_source_switch(client, paths):
+    login(client)
+    form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
+            "fit": "blur", "mix": "pictures"}
+    r = client.post("/settings/slideshow", headers=ORIGIN, data=form)
+    assert r.status_code == 422 and "Check at least 1 picture source." in r.text
+    assert all(s.enabled for s in config.load(paths.config_file).sources)
+    cfg = config.load(paths.config_file)
+    cfg.sources[0].enabled = False
+    config.save(cfg, paths.config_file)
+    page = client.get("/settings/slideshow").text
+    assert f'value="{cfg.sources[0].id}" checked' not in page
+    client.post("/settings/slideshow", headers=ORIGIN, data={**form, "sources": cfg.sources[0].id})
+    assert config.load(paths.config_file).sources[0].enabled
+
+
+def test_ejected_cache_drive_can_be_used_again_without_replugging(client, monkeypatch):
+    from pishow import usb
+
+    login(client)
+    monkeypatch.setattr(usb, "available", lambda: True)
+    monkeypatch.setattr(usb, "drives", lambda: [usb.Drive("sda", 32 * 10**9, "SanDisk", "Ultra",
+                                                          is_cache=True)])
+    mounted = []
+    monkeypatch.setattr(usb, "mount", lambda: mounted.append(True))
+    page = client.get("/settings/system").text
+    assert 'value="usb_mount"' in page and "Use again" in page
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "usb_mount"})
+    assert mounted == [True] and "The cache uses the USB drive again." in r.text
+
+
 def test_password_managers_only_see_sign_in_fields(client):
     import re
 
@@ -726,6 +763,48 @@ def test_password_managers_only_see_sign_in_fields(client):
                 continue  # the password change form is a sign-in form
             assert 'autocomplete="off"' in field, field
     assert 'autocomplete="current-password"' in client.get("/login").text
+
+
+def test_only_sign_in_fields_are_password_fields(client):
+    """Password managers treat every form with a type="password" field as a sign-in,
+    whatever autocomplete says: secrets of sources, WLANs and Telegram are text fields."""
+    import re
+
+    from pishow.server.forms import SOURCE_FIELDS
+
+    login(client)
+    pages = ["/settings/system", "/settings/wifi", "/settings/sources", "/settings/sources/local"]
+    pages += [f"/settings/sources/new?type={ty}" for ty in SOURCE_FIELDS]
+    sign_in = {"current", "password", "password2"}  # the password change on System
+    for url in pages:
+        r = client.get(url)
+        assert r.status_code == 200, url
+        for field in re.findall(r'<input[^>]*type="password"[^>]*>', r.text):
+            assert url == "/settings/system", (url, field)
+            assert re.search(r'id="([^"]+)"', field).group(1) in sign_in, field
+        for field in re.findall(r'<input[^>]*class="secret"[^>]*>', r.text):
+            assert 'type="text"' in field and 'autocomplete="off"' in field, field
+    secret = client.get("/settings/sources/new?type=nextcloud_share").text
+    assert 'name="password" type="text" class="secret"' in secret
+
+
+def test_show_on_frame_is_greyed_out_with_the_reason(client, paths):
+    c = client.app.state.core
+    image_id = c.conn.execute("SELECT id FROM images WHERE status = 'ok'").fetchone()[0]
+    login(client)
+    page = client.get(f"/image/{image_id}").text
+    assert 'action="/control/show"' in page and 'aria-describedby="not-shown"' not in page
+    c.mark(image_id, hidden=True)
+    page = client.get(f"/image/{image_id}").text
+    assert 'disabled aria-describedby="not-shown"' in page and "“Show again” brings it back" in page
+    c.mark(image_id, hidden=False)
+    cfg = config.load(paths.config_file)
+    for src in cfg.sources:
+        src.enabled = False
+    c.save_config(cfg)
+    page = client.get(f"/image/{image_id}").text
+    assert "its picture source is not in the slideshow" in page
+    assert 'href="/settings/slideshow"' in page
 
 
 def test_favorite_and_hide(client, paths):
@@ -766,7 +845,7 @@ def test_slideshow_weight_slider(client, paths):
     assert 'width="100.0"' in page
     form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
             "fit": "blur", "mix": "weights", "favorites": "often", "new_pictures": "more",
-            "weight_local": "3", "every_n_local": "0"}
+            "weight_local": "3", "every_n_local": "0", "sources": "local"}
     assert client.post("/settings/slideshow", headers=ORIGIN, data=form).status_code == 200
     cfg = config.load(paths.config_file)
     assert cfg.source("local").weight == "more"

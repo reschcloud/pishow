@@ -63,6 +63,23 @@ def test_shows_and_navigates(app):
     assert rows >= 3
 
 
+def test_no_source_in_the_slideshow_says_what_to_do_with_a_qr_code(app, monkeypatch):
+    from pishow.display import render
+
+    drawn = []
+    real = render.setup_image
+    monkeypatch.setattr(render, "setup_image",
+                        lambda size, title, steps, footer=None: drawn.append(
+                            (title, steps, footer)) or real(size, title, steps, footer))
+    run(app)
+    app.cfg.sources[0].enabled = False
+    app._draw_info(empty=True)
+    title, steps, footer = drawn[-1]
+    assert title == "No picture source in the slideshow"
+    assert footer == ["Forgot the admin password? On the Pi: sudo pishow passwd"]
+    assert steps[0][0].endswith("/settings/slideshow")  # the QR code opens the settings
+
+
 def test_display_off_and_on(app):
     run(app)
     app.handle({"cmd": "display", "state": "off"})
@@ -177,7 +194,8 @@ def test_wlan_setup_screen_replaces_the_slideshow(app, monkeypatch):
     drawn = []
     real = render.setup_image
     monkeypatch.setattr(render, "setup_image",
-                        lambda size, title, steps: drawn.append(steps) or real(size, title, steps))
+                        lambda size, title, steps, footer=None: drawn.append(steps) or real(
+                            size, title, steps, footer))
     run(app)
     assert drawn and drawn[-1][0][0] == "WIFI:T:WPA;S:pishow-ab12;P:abcdefgh1234;;"
     assert drawn[-1][1][0].startswith("http://10.42.0.1")
@@ -196,6 +214,7 @@ def test_setup_image_portrait_and_landscape():
     steps = [("WIFI:T:WPA;S:x;P:y;;", ["1", "2"]), ("http://10.42.0.1/", ["3"])]
     for size in ((640, 360), (360, 640)):
         assert setup_image(size, "WLAN", steps).size == size
+        assert setup_image(size, "WLAN", steps, ["sudo pishow passwd"]).size == size
 
 
 def test_status_waits_for_a_change_of_the_live_state(app):

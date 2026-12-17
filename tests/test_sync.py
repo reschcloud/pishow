@@ -142,18 +142,20 @@ def test_dropbox_links_and_the_zip_copy(tmp_path, monkeypatch):
     assert cmd[1:3] == ["-m", "pishow.sources.download"] and "--mirror" in cmd
 
 
-def test_picture_addresses(tmp_path):
-    """A small web server: a webcam that changes, one that does not, one that fails."""
+def test_picture_address_is_asked_just_when_it_is_needed(paths):
+    """A small web server plays a webcam (ADR 0033): one row, no sync, conditional asks."""
     import http.server
 
-    from pishow.sources import download
+    from pishow import cache, db
+    from pishow.credentials import CredentialStore
 
-    pics = {"/cam.jpg": make_jpeg(tmp_path / "1.jpg").read_bytes()}
-    seen_auth = []
+    pics = {"/cam.jpg": make_jpeg(paths.data_dir / "1.jpg").read_bytes()}
+    asked = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802
-            seen_auth.append(self.headers.get("Authorization"))
+            asked.append((self.path, self.headers.get("Authorization"),
+                          self.headers.get("If-None-Match")))
             body = pics.get(self.path)
             if body is None:
                 self.send_response(404)
@@ -175,38 +177,42 @@ def test_picture_addresses(tmp_path):
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
-    dest = tmp_path / "copy"
+    src = config.Source(id="cam", name="Cam", type="image_url", url=f"{base}/cam.jpg",
+                        user="u")
+    cfg = config.Config(sources=[src])
+    CredentialStore(paths.credentials_file).set_source_password("cam", "p")
+    conn = db.open_db(paths.database)
     try:
-        urls = [f"{base}/cam.jpg", f"{base}/missing.jpg"]
-        assert download.sync_images(urls, dest, 0, 0, 10, "u", "p", now=1000.0) == 1
-        first = sorted(p.name for p in dest.iterdir() if p.name.startswith("cam-"))
-        assert len(first) == 1 and first[0].startswith(download.url_key(urls[0]))
-        assert seen_auth[0].startswith("Basic ")
-        # unchanged (304): nothing new
-        assert download.sync_images(urls[:1], dest, 0, 0, 10) == 0
-        assert sorted(p.name for p in dest.iterdir() if p.name.startswith("cam-")) == first
-        # changed: the new one replaces the old one (keep 0)
-        changed = make_jpeg(tmp_path / "2.jpg", size=(80, 60), color=(10, 10, 10))
-        pics["/cam.jpg"] = changed.read_bytes()
-        download.sync_images(urls[:1], dest, 0, 0, 10)
-        now = sorted(p.name for p in dest.iterdir() if p.name.startswith("cam-"))
-        assert len(now) == 1 and now != first
-        # too old: dropped
-        download.sync_images(urls[:1], dest, 0, 1, 10, now=time.time() + 120)
-        assert not [p for p in dest.iterdir() if p.name.startswith("cam-")]
-        # an address that delivers no picture
-        pics["/page.html"] = b"<html></html>"
-        assert download.sync_images([f"{base}/page.html"], dest, 0, 0, 10) == 1
+        assert src.on_demand and not src.synced
+        cache.ensure_address_row(conn, paths, cfg, src)
+        cache.ensure_address_row(conn, paths, cfg, src)
+        rows = conn.execute("SELECT * FROM images WHERE source_id = 'cam'").fetchall()
+        assert len(rows) == 1 and rows[0]["remote"] == 1 and rows[0]["cached_at"] is None
+        path = cache.fetch(conn, paths, cfg, rows[0], screen=(64, 48))
+        assert path.is_file() and asked[-1][1].startswith("Basic ") and asked[-1][2] is None
+        row = conn.execute("SELECT * FROM images WHERE id = ?", (rows[0]["id"],)).fetchone()
+        assert row["cached_at"] and row["taken_at"]
+        # asked again every time; unchanged (304): the copy stays
+        before = path.stat().st_mtime_ns
+        assert cache.fetch(conn, paths, cfg, row, screen=(64, 48)) == path
+        assert len(asked) == 2 and asked[-1][2] is not None
+        assert path.stat().st_mtime_ns == before
+        # changed: the copy is replaced
+        pics["/cam.jpg"] = make_jpeg(paths.data_dir / "2.jpg", size=(80, 60),
+                                     color=(10, 10, 10)).read_bytes()
+        cache.fetch(conn, paths, cfg, row, screen=(80, 60))
+        assert conn.execute("SELECT width FROM images WHERE id = ?",
+                            (row["id"],)).fetchone()[0] == 80
+        # an address that does not answer with a picture: skipped as offline
+        gone = config.Source(id="cam", name="Cam", type="image_url", url=f"{base}/missing.jpg")
+        with pytest.raises(cache.FetchError) as err:
+            cache.fetch(conn, paths, config.Config(sources=[gone]), row)
+        assert err.value.offline
     finally:
         server.shutdown()
-    src = config.Source(id="cam", name="Cam", type="image_url", user="u", keep=5,
-                        urls=f"{base}/a.jpg\n\n{base}/b.jpg")
-    cmd = rclone.sync_command(src, tmp_path / "r.conf", dest, 0, None)
-    assert cmd[3:5] == ["images", str(dest)] and cmd.count("--url") == 2
-    assert "--source-id" in cmd and "p" not in cmd  # the password is never on the command line
     config.validate_source(src, set())
     with pytest.raises(config.ConfigError):
-        config.validate_source(config.Source(id="x", type="image_url", urls="ftp://x/a.jpg"), set())
+        config.validate_source(config.Source(id="x", type="image_url", url="ftp://x/a.jpg"), set())
     with pytest.raises(config.ConfigError):
         config.validate_source(config.Source(id="y", type="webdav", url="https://x",
                                              interval_min=1), set())

@@ -172,9 +172,11 @@ async def image_file(request: Request) -> Response:
     c = core(request)
     headers = {"Cache-Control": "private, max-age=86400"}
     path = Path(row["path"])
-    if kind == "original" and row["remote"]:
+    src = c.config().source(row["source_id"])
+    if src is not None and src.on_demand:  # one picture that changes (ADR 0033)
+        headers = {"Cache-Control": "private, no-cache"}
+    elif kind == "original" and row["remote"]:
         # the cache holds a copy in screen size (ADR 0021): the original comes from its source
-        src = c.config().source(row["source_id"])
         if not cache.is_cached_source(src):
             raise HTTPException(404)
         assert src is not None
@@ -381,7 +383,7 @@ async def source_sync(request: Request) -> Response:
     src = c.config().source(request.path_params["source_id"])
     if src is None:
         raise HTTPException(404)
-    if src.remote:
+    if src.synced:
         c.sync.request(src.id)
     else:
         c.sync.request_rescan()

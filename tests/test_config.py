@@ -57,3 +57,25 @@ def test_short_intervals_of_older_releases_become_the_minimum(tmp_path):
     assert config.load(path).slideshow.interval_s == config.MIN_INTERVAL_S == 15
     with pytest.raises(config.ConfigError):
         config.from_dict({"slideshow": {"interval_s": 5}}, strict=True)
+
+
+def test_older_slideshow_choice_becomes_the_switch_of_each_source(tmp_path):
+    cfg = config.from_dict({
+        "slideshow": {"sources": ["a"]},
+        "sources": [{"id": "a", "type": "local", "path": "/a"},
+                    {"id": "b", "type": "local", "path": "/b"},
+                    {"id": "c", "type": "local", "path": "/c", "enabled": False}]})
+    assert [(s.id, s.enabled) for s in cfg.sources] == [("a", True), ("b", False), ("c", False)]
+    config.save(cfg, tmp_path / "config.toml")
+    assert "sources = [" not in (tmp_path / "config.toml").read_text().split("[[sources]]")[0]
+
+
+def test_older_picture_addresses_and_file_limits():
+    cfg = config.from_dict({"sources": [
+        {"id": "cam", "type": "image_url", "urls": "https://a.example/1.jpg\nhttps://b/2.jpg",
+         "keep": 5, "max_age_min": 60, "max_file_mb": 300},
+        {"id": "nas", "type": "webdav", "url": "https://nas.example/dav", "max_file_mb": 20}]})
+    assert [s.id for s in cfg.sources] == ["cam", "nas"]
+    assert cfg.source("cam").url == "https://a.example/1.jpg"  # the first address stays
+    assert cfg.system.max_file_mb == 300  # the largest limit of before (ADR 0033)
+    assert config.from_dict({}).system.max_file_mb == 100

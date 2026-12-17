@@ -11,6 +11,10 @@ cache is over its limit, the pictures loaded first leave first; the two loaded l
 shown and the next picture) always stay. With the cache off the limit is 0, so only these
 two are on the card.
 
+A picture address (``image_url``, ADR 0033) has one row and no sync: ``fetch`` asks the
+address again every time the picture is needed, with the ETag and date of the last answer,
+and keeps the copy in screen size like any cached picture.
+
 Both processes use this module; every file is written under a temporary name and renamed,
 so that a power loss leaves either the old state or a whole file.
 """
@@ -51,6 +55,8 @@ AUTO_SHARE_DRIVE = 0.9  # … or 90 % of a drive of its own …
 RESERVE_BYTES = 1024**3  # … and 1 GB stays free
 KEEP_NEWEST = 2  # the shown and the next picture
 THUMB_PX = 480
+URL_FILE = "picture.jpg"  # the one picture of a picture address (ADR 0033)
+URL_TIMEOUT_S = 20  # a camera that does not answer must not hold up the slideshow
 
 
 class FetchError(Exception):
@@ -305,10 +311,12 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
     path = Path(row["path"])
     if not row["remote"]:
         return path
+    src = cfg.source(row["source_id"])
+    if src is not None and src.on_demand:
+        return _fetch_address(conn, paths, cfg, row, src, screen)
     if row["cached_at"] and path.is_file() and fits(_get(row, "cached_for"), screen) \
             and row["meta_rev"] >= META_REV:
         return path
-    src = cfg.source(row["source_id"])
     if not is_cached_source(src):
         raise FetchError("source removed", offline=False)
     assert src is not None
@@ -357,6 +365,96 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
         sets = ", ".join(f"{c} = :{c}" for c in fields)
         conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**fields, "id": row["id"]})
     if status == "ok":  # the thumbnail of the web pages, from the new file
+        try:
+            imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
+        except Exception as exc:
+            log.warning("preview of %s failed: %s", path, exc)
+    evict(conn, paths, limit_bytes(cfg, paths, conn))
+    return path
+
+
+# what the address answered last, per cached file: ETag, date and hash of the content
+_answers: dict[str, dict[str, Any]] = {}
+
+
+def ensure_address_row(conn: sqlite3.Connection, paths: Paths, cfg: Config,
+                       src: Source) -> None:
+    """The one row of a picture address (ADR 0033). Rows of older releases (several
+    addresses, kept pictures) leave, with their files."""
+    path = root(cfg, paths) / src.id / URL_FILE
+    rows = conn.execute("SELECT id, relpath, path FROM images WHERE source_id = ?",
+                        (src.id,)).fetchall()
+    for r in rows:
+        if r["relpath"] != URL_FILE:
+            forget(conn, paths, r["id"], r["path"])
+    if not any(r["relpath"] == URL_FILE for r in rows):
+        now = _now_iso()
+        conn.execute(
+            "INSERT INTO images (source_id, path, relpath, size, mtime, status, indexed_at, "
+            "scan, meta_rev, remote, cached_at, added_at) "
+            "VALUES (?, ?, ?, 0, 0, 'ok', ?, 0, 0, 1, NULL, ?)",
+            (src.id, str(path), URL_FILE, now, now))
+        for base in {paths.library, root(cfg, paths)}:
+            remove_strays(conn, base / src.id)
+
+
+def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any,
+                   src: Source, screen: tuple[int, int]) -> Path:
+    """Ask the picture address again; the cached copy when it did not change."""
+    from pishow.indexer import META_REV, PREVIEW_PX, preview_path
+    from pishow.sources import download
+
+    path = root(cfg, paths) / src.id / URL_FILE
+    with _lock(path):
+        answer = _answers.setdefault(str(path), {})
+        cached = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND "
+                              "path = ?", (row["id"], str(path))).fetchone()
+        usable = (cached is not None and cached[0] and path.is_file()
+                  and fits(cached[1], screen) and answer.get("url") == src.url)
+        if not usable:  # load it whole
+            answer.clear()
+        answer["url"] = src.url
+        password = download._source_password(src.id, paths) if src.user else ""
+        began = time.monotonic()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            original = download.fetch_image(
+                src.url, path.parent, answer, cfg.system.max_file_mb * 1024 * 1024,
+                src.user, password, timeout=URL_TIMEOUT_S)
+        except download.DownloadError as exc:
+            stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
+            raise FetchError(str(exc)) from exc
+        except OSError as exc:
+            raise FetchError(f"local: {exc}", offline=False) from exc
+        if original is None:  # the same picture as last time
+            conn.execute("UPDATE images SET cached_at = ? WHERE id = ?",
+                         (time.time(), row["id"]))
+            return path
+        loaded = time.monotonic()
+        try:
+            st = original.stat()
+            status, fields = read_fields(src, original, st)
+            made_for: str | None = f"{screen[0]}x{screen[1]}"
+            try:
+                imaging.scale_for_screen(original, path, screen)
+            except Exception as exc:
+                log.warning("cannot scale the picture of %s: %s", src.id, exc)
+                os.replace(original, path)
+                made_for = None
+        except OSError as exc:
+            raise FetchError(f"local: {exc}", offline=False) from exc
+        finally:
+            original.unlink(missing_ok=True)
+        stats.record_load(conn, src.id, loaded - began, time.monotonic() - loaded,
+                          st.st_size, True)
+        fields.update(status=status, meta_rev=META_REV, size=st.st_size, mtime=st.st_mtime,
+                      cached_at=time.time(), path=str(path), cached_for=made_for,
+                      cached_bytes=path.stat().st_size)
+        sets = ", ".join(f"{c} = :{c}" for c in fields)
+        conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**fields, "id": row["id"]})
+    for kind in PREVIEW_PX:  # the previews show the new picture
+        preview_path(paths, row["id"], kind).unlink(missing_ok=True)
+    if status == "ok":
         try:
             imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
         except Exception as exc:
@@ -456,12 +554,12 @@ class ListingResult:
     removed: int = 0
 
 
-def list_command(src: Source, conf: Path) -> list[str]:
+def list_command(src: Source, conf: Path, max_file_mb: int = 100) -> list[str]:
     from pishow.sources import rclone
 
     return [rclone.binary(), "lsjson", rclone.remote_path(src), "-R", "--files-only",
             "--no-mimetype", *rclone._common(conf), *rclone.filters(),
-            "--max-size", f"{src.max_file_mb}M"]
+            "--max-size", f"{max_file_mb}M"]
 
 
 def _mtime(value: str) -> int:

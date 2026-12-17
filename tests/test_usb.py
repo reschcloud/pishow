@@ -45,3 +45,11 @@ def test_helper_errors_have_names(monkeypatch):
     assert calls == [["sudo", "-n", usb.HELPER, "format", "sda"]]
     assert usb.format_drive("mmcblk0") == "invalid" and len(calls) == 1
     assert usb.format_drive("sda; reboot") == "invalid"
+
+
+def test_mount_reports_its_own_error(monkeypatch):
+    class Result:
+        returncode, stderr = 8, "mount failed"
+
+    monkeypatch.setattr(usb.subprocess, "run", lambda *a, **k: Result())
+    assert usb.mount() == "mount_failed"

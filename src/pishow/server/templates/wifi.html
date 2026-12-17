@@ -57,7 +57,7 @@
   </div>
   <div class="field">
     <label for="wifi_password">{{ t('wifi_password') }}</label>
-    <input id="wifi_password" name="password" type="password" maxlength="64" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true">
+    <input id="wifi_password" name="password" type="text" class="secret" maxlength="64" {{ secret_input }}>
     <p class="help">{{ t('wifi_password_help') }}</p>
   </div>
   <div class="field" data-show-when="ssid="><label class="switch"><input type="checkbox" name="hidden"><span class="switch-track"></span><span>{{ t('wifi_hidden') }}</span></label></div>

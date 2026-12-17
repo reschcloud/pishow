@@ -20,7 +20,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from pishow import geo, imaging
-from pishow.cache import is_cached_source
+from pishow.cache import ensure_address_row, is_cached_source
 from pishow.config import Config, Source
 from pishow.paths import Paths
 
@@ -130,9 +130,11 @@ class Indexer:
         result = ScanResult()
         settled_before = time.time() - settle_s if settle_s else None
         conn = self.conn
-        active = [s for s in cfg.sources if s.enabled]
-        # rows of sources that were removed or disabled
-        ids = [s.id for s in active]
+        # every source, also those left out of the slideshow: they keep their rows
+        # (favorites, hidden pictures) and the slideshow settings show their count
+        # (ADR 0032); only removed sources lose them
+        active = list(cfg.sources)
+        ids = [s.id for s in cfg.sources]
         stale = conn.execute(
             f"SELECT id FROM images WHERE source_id NOT IN ({','.join('?' * len(ids))})", ids
         ).fetchall()
@@ -144,6 +146,9 @@ class Indexer:
                 continue
             if is_cached_source(src):
                 continue  # rows come from the listing of the folder (cache.py, ADR 0018)
+            if src.on_demand:  # one row; the display loads the picture (ADR 0033)
+                ensure_address_row(conn, self.paths, cfg, src)
+                continue
             root = source_root(self.paths, src)
             if not root.is_dir():
                 # an unmounted disk must not empty the slideshow: keep the rows

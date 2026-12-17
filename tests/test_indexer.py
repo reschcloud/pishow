@@ -45,10 +45,14 @@ def test_missing_folder_keeps_rows(paths, tmp_path):
     assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 3
 
 
-def test_disabled_source_rows_removed(paths, tmp_path):
+def test_switched_off_source_keeps_its_rows_until_it_is_deleted(paths, tmp_path):
     _photos, cfg, idx = setup(paths, tmp_path)
     idx.scan(cfg)
-    cfg.sources[0].enabled = False
+    count = idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0]
+    cfg.sources[0].enabled = False  # out of the slideshow: favorites stay (ADR 0032)
+    idx.scan(cfg)
+    assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == count > 0
+    cfg.sources = []
     idx.scan(cfg)
     assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
 

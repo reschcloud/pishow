@@ -155,7 +155,28 @@ async def image_page(request: Request) -> Response:
         osm = (f"https://www.openstreetmap.org/?mlat={row['gps_lat']}&mlon={row['gps_lon']}"
                f"#map=15/{row['gps_lat']}/{row['gps_lon']}")
     return render(request, "image.html", image=row, meta=_meta_rows(request, row), osm=osm,
-                  uploaded=row["source_id"] == uploads.SOURCE_ID)
+                  uploaded=row["source_id"] == uploads.SOURCE_ID,
+                  not_shown=_not_shown(core(request).config(), row))
+
+
+def _not_shown(cfg: Any, row: Any) -> str:
+    """Why the slideshow does not show this picture ("" if it does): then the frame
+    cannot show it on request either."""
+    from pishow.playlist import excluded
+
+    src = cfg.source(row["source_id"])
+    if src is None or not src.enabled:
+        return "source"
+    if row["status"] != "ok":
+        return "broken"
+    if row["hidden"]:
+        return "hidden"
+    if src.min_rating and (row["rating"] or 0) < src.min_rating and not (
+            row["remote"] and row["meta_rev"] == 0):
+        return "rating"
+    if excluded(row, cfg.slideshow.exclude_terms()):
+        return "excluded"
+    return ""
 
 
 async def uploads_page(request: Request) -> Response:
@@ -369,15 +390,23 @@ async def section(request: Request) -> Response:
         if name == "overlay" and qr_default and obj.qr_text.strip() == qr_default:
             obj.qr_text = ""  # the default stays the default when the address changes
         new_sources = cfg.sources
-        if name == "slideshow":
+        if name == "slideshow":  # the check boxes switch the sources on and off (ADR 0032)
             new_sources, mix_errors = _parse_mix(form, cfg.sources)
             errors.update(mix_errors)
+            checked = set(form.getlist("sources"))
+            new_sources = [replace(s, enabled=s.id in checked) for s in new_sources]
+            if cfg.sources and not checked & {s.id for s in cfg.sources}:
+                errors["sources"] = "no_source_chosen"
         if not errors:
-            if name == "slideshow":
-                known = {s.id for s in cfg.sources}
-                obj.sources = [s for s in obj.sources if s in known]
+            switched_on = [s for s, old in zip(new_sources, cfg.sources, strict=True)
+                           if s.enabled and not old.enabled]
+            changed = any(s.enabled != old.enabled
+                          for s, old in zip(new_sources, cfg.sources, strict=True))
             cfg = replace(cfg, **{name: obj}, sources=new_sources)
-            c.save_config(cfg)
+            c.save_config(cfg, sources_changed=changed)
+            for src in switched_on:  # its pictures may have changed while it was off
+                if src.synced:
+                    c.sync.request(src.id)
             saved = True
             current = obj
         else:
@@ -393,7 +422,8 @@ async def section(request: Request) -> Response:
         extra.update(placeholders=[(p, sample[p]) for p in overlay.PLACEHOLDERS],
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
-        extra.update(mix_rows=_mix_rows(c, cfg, current), weights=config_mod.WEIGHTS,
+        extra.update(mix_rows=_mix_rows(c, cfg, current, new_sources if errors else None),
+                     weights=config_mod.WEIGHTS,
                      hidden_count=c.conn.execute(
                          "SELECT COUNT(*) FROM images WHERE hidden = 1").fetchone()[0],
                      weight_values=config_mod.WEIGHT_VALUES)
@@ -427,17 +457,20 @@ def _parse_mix(form: Any, sources: list[Source]) -> tuple[list[Source], dict[str
     return out, errors
 
 
-def _mix_rows(c: Any, cfg: Any, show: Any) -> list[dict[str, Any]]:
-    """The sources with their pictures and share as the slideshow would mix them."""
+def _mix_rows(c: Any, cfg: Any, show: Any,
+              sources: list[Source] | None = None) -> list[dict[str, Any]]:
+    """The sources with their pictures and share as the slideshow would mix them.
+
+    ``sources``: as sent in a form that had errors, so that the check boxes keep them.
+    """
+    sources = sources or cfg.sources
     counts: dict[str, int] = {}
     for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources},
                                 show.exclude_terms()):
         counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
-    chosen = set(show.sources)
-    active = {s.id: counts.get(s.id, 0) for s in cfg.sources
-              if (s.id in chosen if chosen else s.enabled)}
-    share = shares(active, {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in cfg.sources},
-                   {s.id: s.every_n for s in cfg.sources},
+    active = {s.id: counts.get(s.id, 0) for s in sources if s.enabled}
+    share = shares(active, {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in sources},
+                   {s.id: s.every_n for s in sources},
                    weighted=show.order == "shuffle" and show.mix == "weights")
 
     def pct(value: float | None) -> str:
@@ -445,9 +478,9 @@ def _mix_rows(c: Any, cfg: Any, show: Any) -> list[dict[str, Any]]:
             return "–"
         return "< 1 %" if 0 < value < 0.01 else f"{round(value * 100)} %"
 
-    rows = [{"src": s, "count": counts.get(s.id, 0), "chosen": s.id in chosen,
+    rows = [{"src": s, "count": counts.get(s.id, 0), "chosen": s.enabled,
              "share": pct(share.get(s.id)), "step": config_mod.WEIGHTS.index(s.weight),
-             "color": i % 6} for i, s in enumerate(cfg.sources)]
+             "color": i % 6} for i, s in enumerate(sources)]
     x = 0.0
     for r in rows:  # the segments of the share bar, in percent of its width
         width = round(share.get(r["src"].id, 0.0) * 100, 2)
@@ -471,8 +504,19 @@ async def sources(request: Request) -> Response:
     c = core(request)
     saved: list[str] = []
     rejected: list[dict[str, str]] = []
-    if request.method == "POST":
+    limit_saved, limit_errors = False, {}
+    if request.method == "POST" and request.headers.get("content-type", "").startswith(
+            "application/x-www-form-urlencoded"):  # the limit for all sources (ADR 0033)
+        cfg = c.config()
+        system, limit_errors = forms.parse(await request.form(), config_mod.System,
+                                           ["max_file_mb"], cfg.system)
+        if not limit_errors:
+            await run_in_threadpool(c.save_config, replace(cfg, system=system))
+            limit_saved = True
+    elif request.method == "POST":
         saved, rejected = await receive_uploads(request)
+    limit_field = forms.section_fields(c.config().system, ["max_file_mb"])[0]
+    limit_field.error = limit_errors.get("max_file_mb", "")
     counts = c.counts()
     rows = []
     for src in c.config().sources:
@@ -480,10 +524,10 @@ async def sources(request: Request) -> Response:
                      "broken": counts.get(f"{src.id}:broken", 0),
                      "last": c.sync.last_run(src.id), "syncing": c.sync.current == src.id})
     return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
-                  chosen=c.config().slideshow.sources,
                   saved=saved, rejected=rejected, max_files=MAX_UPLOAD_FILES,
-                  uploaded=counts.get(uploads.SOURCE_ID, 0),
-                  status_code=422 if rejected and not saved else 200)
+                  uploaded=counts.get(uploads.SOURCE_ID, 0), limit_field=limit_field,
+                  limit_saved=limit_saved,
+                  status_code=422 if (rejected and not saved) or limit_errors else 200)
 
 
 # where the pictures of a source come from; a change makes the local copy obsolete
@@ -506,9 +550,7 @@ async def source_edit(request: Request) -> Response:
         if kind not in config_mod.SOURCE_TYPES:
             raise HTTPException(404)
         src = Source(type=kind)
-        if kind == "image_url":
-            src.interval_min = 10
-        elif kind in config_mod.DOWNLOAD_TYPES:
+        if kind in config_mod.DOWNLOAD_TYPES:
             src.interval_min = 360  # the whole folder is downloaded every time
     names = forms.SOURCE_FIELDS[src.type]
     errors: dict[str, str] = {}
@@ -535,12 +577,16 @@ async def source_edit(request: Request) -> Response:
             if not source_id:
                 new_cfg = examples.retire(replace(cfg, sources=[*new_sources, updated]))
             await run_in_threadpool(c.save_config, new_cfg, True)
-            if source_id and any(getattr(src, f) != getattr(updated, f)
-                                 for f in LOCATION_FIELDS):
+            moved = source_id and any(getattr(src, f) != getattr(updated, f)
+                                      for f in LOCATION_FIELDS)
+            if moved and updated.on_demand:  # another address: another picture
+                await run_in_threadpool(c.indexer.forget_source, updated.id)
+                c.sync.request_rescan()
+            elif moved:
                 c.sync.reset(updated.id)  # another server or folder: start a fresh copy
             elif c.sync.current == updated.id:
                 c.sync.cancel()  # restarts below with the new settings
-            if updated.remote and updated.enabled:
+            if updated.synced and updated.enabled:
                 c.sync.request(updated.id)
             return _redirect(f"/settings/sources/{updated.id}?saved=1")
         src = updated
@@ -577,7 +623,7 @@ async def source_action(request: Request) -> Response:
         raise HTTPException(404)
     action = request.path_params["action"]
     if action == "sync":
-        if src.remote:
+        if src.synced:
             c.sync.request(src.id)
         else:
             c.sync.request_rescan()
@@ -753,6 +799,10 @@ async def system_page(request: Request) -> Response:
             usb_error = await run_in_threadpool(usb.eject) or ""
             if not usb_error:
                 message = "usb_ejected"
+        elif what == "usb_mount":
+            usb_error = await run_in_threadpool(usb.mount) or ""
+            if not usb_error:
+                message = "usb_mounted"
         elif what == "name":
             system_cfg, errors = forms.parse(form, config_mod.System, ["name"], cfg.system)
             if not errors:
@@ -829,7 +879,7 @@ async def _nothing(value: Any) -> Any:
 MESSAGE_AT = {"check_update": "update", "self_update": "update", "updates": "update",
               "auto_updates": "update", "cache": "cache", "clear_cache": "cache",
               "notify": "notify", "notify_test": "notify", "usb_format": "usb",
-              "usb_eject": "usb"}
+              "usb_eject": "usb", "usb_mount": "usb"}
 TEMP_LIMIT_C = 85  # the Pi slows down at 80–85 °C
 
 

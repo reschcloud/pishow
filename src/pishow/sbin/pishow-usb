@@ -8,9 +8,10 @@
 #                 one ext4 partition with the label pishow-cache, mounted by
 #                 media-pishow\x2dcache.mount below /media/pishow-cache
 #   eject         unmount the cache drive so that it can be pulled out
+#   mount         mount the connected cache drive again (after eject)
 #
 # install.sh copies this file to /usr/local/sbin; the sudoers rule allows only
-# "format *" and "eject". DISK is checked here: a whole disk on the USB bus, not the disk
+# "format *", "eject" and "mount". DISK is checked here: a whole disk on the USB bus, not the disk
 # of / or /boot, with nothing of it mounted, and no other cache drive connected.
 # Exit codes: 0 ok, 2 bad argument, 3 not a USB drive, 4 system disk, 5 in use,
 # 6 another cache drive is connected, 7 too small, 8 failed while formatting.
@@ -85,8 +86,15 @@ eject() {
   echo "ok"
 }
 
+mount() {
+  [ -e /dev/disk/by-label/pishow-cache ] || die "no cache drive connected" 2
+  systemctl start "$UNIT" || die "mount failed" 8
+  echo "ok"
+}
+
 case "${1:-}" in
   format) [ $# -eq 2 ] || die "usage: pishow-usb format DISK" 2; format "$2" ;;
   eject) [ $# -eq 1 ] || die "usage: pishow-usb eject" 2; eject ;;
-  *) die "usage: pishow-usb format DISK | eject" 2 ;;
+  mount) [ $# -eq 1 ] || die "usage: pishow-usb mount" 2; mount ;;
+  *) die "usage: pishow-usb format DISK | eject | mount" 2 ;;
 esac

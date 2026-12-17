@@ -32,6 +32,19 @@ UPDATE_LOG=/var/log/pishow-update.log
 YES=""; NO_START=""; SOURCE=""; VERSION=""; ACTION=install; PORT=""; UNATTENDED=""
 
 say() { printf '%s\n' "$*"; }
+# colors only on a terminal that knows them (not in logs of the self-update)
+if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ]; then
+  HI=$(printf '\033[1;30;43m'); BOLD=$(printf '\033[1;33m'); OFF=$(printf '\033[0m')
+else
+  HI=""; BOLD=""; OFF=""
+fi
+important() {  # important "title" line…: a framed block that stands out
+  title=$1; shift
+  printf '\n%s%s%s\n' "$BOLD" "################################################################" "$OFF"
+  printf '%s#%s  %s%s%s\n' "$BOLD" "$OFF" "$HI" " $title " "$OFF"
+  for line in "$@"; do printf '%s#%s  %s\n' "$BOLD" "$OFF" "$line"; done
+  printf '%s%s%s\n\n' "$BOLD" "################################################################" "$OFF"
+}
 step() { printf '\n==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
@@ -583,7 +596,7 @@ cat >/etc/sudoers.d/.pishow.new <<EOF
 # helper accepts nothing but a number of seconds), set up the WLAN (the helper reads
 # network name and password from stdin and checks them) and erase a USB drive for the
 # cache or unmount it (the helper accepts only a USB disk that the system does not use)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi add, /usr/local/sbin/pishow-wifi order, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off, /usr/local/sbin/pishow-usb format *, /usr/local/sbin/pishow-usb eject
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi add, /usr/local/sbin/pishow-wifi order, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off, /usr/local/sbin/pishow-usb format *, /usr/local/sbin/pishow-usb eject, /usr/local/sbin/pishow-usb mount
 EOF
 chmod 0440 /etc/sudoers.d/.pishow.new
 if visudo -cf /etc/sudoers.d/.pishow.new >/dev/null; then
@@ -656,9 +669,14 @@ if [ "${hp:-0}" != 0 ]; then
   say "Settings: https://$(hostname).local$hsuffix/settings (self-signed certificate: the browser warns once)"
 fi
 if [ -n "$PASSWORD" ]; then
-  say "Admin password (shown once; change it under Settings › System): $PASSWORD"
+  important "IMPORTANT: ADMIN PASSWORD (shown only this once)" "" \
+    "    ${HI} $PASSWORD ${OFF}" "" \
+    "Write it down now. Change it under Settings › System." \
+    "Forgot it? On the Pi: sudo pishow passwd" \
+    "Or put pishow-password.txt with a new password on the boot partition and restart."
+else
+  say "Forgot the admin password? On the Pi: sudo pishow passwd"
 fi
-say "Forgot it? Put pishow-password.txt with a new password on the boot partition and restart."
 say "Update:  the same install command again.  Remove: sudo sh install.sh --uninstall"
 say "Check the display: pishow doctor"
 if [ -n "${NEED_REBOOT:-}" ]; then

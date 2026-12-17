@@ -1,10 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Sources behind a public link without a file-sync protocol (ADR 0015, 0017).
+"""Sources behind a public link without a file-sync protocol (ADR 0015, 0033).
 
-Picture addresses (``image_url``: webcams, single files on the web) are fetched one by
-one; a picture is stored again only when it changed, so that the frame shows the newest
-one (see ``sync_images``).
+A picture address (``image_url``: a webcam, a single file on the web) is asked by
+``cache.fetch`` just before the picture is shown (``fetch_image``); it is never synced.
 
 A Dropbox link to a shared folder delivers the whole folder as one ZIP file with
 ``dl=1``. This module downloads it, takes out the pictures and brings the local copy in
@@ -19,7 +18,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import json
 import os
 import posixpath
 import shutil
@@ -32,6 +30,7 @@ import zipfile
 from email.message import Message
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from PIL import Image
@@ -189,7 +188,6 @@ def sync(url: str, dest: Path, mirror: bool, max_delete: int, max_file_mb: int,
 
 
 # ---------------------------------------------------------------------------- image URLs
-STATE_FILE = ".pishow-urls.json"
 IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp",
                "image/gif": ".gif", "image/bmp": ".bmp", "image/tiff": ".tif"}
 
@@ -218,15 +216,11 @@ def _changed_at(last_modified: str | None, now: float) -> float:
     return now
 
 
-def _own_files(dest: Path, url: str) -> list[Path]:
-    """Files of this address, oldest first (the name ends with the time of the change)."""
-    prefix = url_key(url)
-    return sorted(p for p in dest.iterdir() if p.name.startswith(prefix) and p.is_file())
-
-
-def fetch_image(url: str, dest: Path, state: dict[str, str | float], max_file: int,
-                user: str = "", password: str = "", now: float | None = None) -> Path | None:
-    """Fetch one picture address. Returns the new file, or None when it did not change."""
+def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
+                user: str = "", password: str = "", now: float | None = None,
+                timeout: float = TIMEOUT_S) -> Path | None:
+    """Fetch one picture address into ``dest``. Returns the new file, or None when it did
+    not change (``state`` holds what the address answered last)."""
     now = time.time() if now is None else now
     headers = _headers(user, password)
     if state.get("etag"):
@@ -235,7 +229,7 @@ def fetch_image(url: str, dest: Path, state: dict[str, str | float], max_file: i
         headers["If-Modified-Since"] = str(state["last_modified"])
     request = urllib.request.Request(url, headers=headers)
     try:
-        response = urllib.request.urlopen(request, timeout=TIMEOUT_S)  # noqa: S310 – http(s) only
+        response = urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 – http(s) only
     except urllib.error.HTTPError as exc:
         if exc.code == 304:
             return None
@@ -281,79 +275,30 @@ def fetch_image(url: str, dest: Path, state: dict[str, str | float], max_file: i
     return target
 
 
-def _tidy(dest: Path, url: str, keep: int, max_age_min: int, now: float) -> None:
-    """Keep the newest ``keep`` pictures of the address (0: only the latest) and drop
-    pictures older than ``max_age_min`` minutes (0: never)."""
-    files = _own_files(dest, url)
-    for old in files[: max(0, len(files) - max(1, keep))]:
-        old.unlink(missing_ok=True)
-        _say(f"INFO  : {old.name}: deleted (kept {max(1, keep)})")
-    if max_age_min > 0:
-        for path in _own_files(dest, url):
-            if now - path.stat().st_mtime > max_age_min * 60:
-                path.unlink(missing_ok=True)
-                _say(f"INFO  : {path.name}: older than {max_age_min} minutes, deleted")
-
-
-def sync_images(urls: list[str], dest: Path, keep: int, max_age_min: int, max_file_mb: int,
-                user: str = "", password: str = "", now: float | None = None) -> int:
-    """Fetch every address; returns how many failed."""
-    dest.mkdir(parents=True, exist_ok=True)
-    state_path = dest / STATE_FILE
-    try:
-        states = json.loads(state_path.read_text())
-    except (OSError, ValueError):
-        states = {}
-    if not isinstance(states, dict):
-        states = {}
-    failed = 0
-    keys = {url_key(u) for u in urls}
-    for url in urls:
-        state = states.setdefault(url, {})
-        try:
-            path = fetch_image(url, dest, state, max_file_mb * 1024 * 1024, user, password,
-                               now)
-        except DownloadError as exc:
-            _say(f"ERROR : {url} : {exc}")
-            failed += 1
-        else:
-            _say(f"INFO  : {path.name}: new picture" if path else f"INFO  : {url}: unchanged")
-        _tidy(dest, url, keep, max_age_min, time.time() if now is None else now)
-    for path in dest.iterdir():  # addresses that were removed from the list
-        if path.name.startswith("cam-") and path.name[:13] not in keys and path.is_file():
-            path.unlink(missing_ok=True)
-            _say(f"INFO  : {path.name}: address removed, deleted")
-    states = {u: s for u, s in states.items() if u in urls}
-    tmp = state_path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(states))
-    os.replace(tmp, state_path)
-    return failed
-
-
-def _source_password(source_id: str) -> str:
-    """The password of a source, read here so that it never shows in the process list."""
+def _source_password(source_id: str, paths: Any = None) -> str:
+    """The password of a source, read where it is used so that it is never passed on."""
     if not source_id:
         return ""
     from pishow.credentials import CredentialStore
     from pishow.paths import default_paths
 
-    return CredentialStore(default_paths().credentials_file).load().source_passwords.get(
-        source_id, "")
+    file = (paths or default_paths()).credentials_file
+    return CredentialStore(file).load().source_passwords.get(source_id, "")
 
 
-def test_images(urls: list[str], user: str = "", password: str = "") -> tuple[bool, str]:
-    for url in urls:
-        request = urllib.request.Request(url, headers=_headers(user, password))
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:  # noqa: S310
-                kind = response.headers.get_content_type()
-                suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
-        except urllib.error.HTTPError as exc:
-            return False, f"{url}: HTTP {exc.code}"
-        except (urllib.error.URLError, OSError) as exc:
-            return False, f"{url}: {getattr(exc, 'reason', exc)}"
-        if not imaging.is_image("x" + suffix):
-            return False, f"{url}: {kind}, not a picture"
+def test_image(url: str, user: str = "", password: str = "") -> tuple[bool, str]:
+    """Ask the picture address once. Returns (ok, message)."""
+    request = urllib.request.Request(url, headers=_headers(user, password))
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:  # noqa: S310
+            kind = response.headers.get_content_type()
+            suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
+    except urllib.error.HTTPError as exc:
+        return False, f"HTTP {exc.code}"
+    except (urllib.error.URLError, OSError) as exc:
+        return False, str(getattr(exc, "reason", exc))
+    if not imaging.is_image("x" + suffix):
+        return False, f"{kind}, not a picture"
     return True, ""
 
 
@@ -376,26 +321,8 @@ def test(url: str) -> tuple[bool, str]:
     return False, f"the link delivers {kind}, not pictures"
 
 
-def images_main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="pishow.sources.download images")
-    parser.add_argument("dest", type=Path)
-    parser.add_argument("--url", action="append", default=[])
-    parser.add_argument("--keep", type=int, default=0)
-    parser.add_argument("--max-age-min", type=int, default=0)
-    parser.add_argument("--max-file-mb", type=int, default=100)
-    parser.add_argument("--user", default="")
-    parser.add_argument("--source-id", default="", help="read the password of this source")
-    args = parser.parse_args(argv)
-    password = _source_password(args.source_id) if args.user else ""
-    failed = sync_images(args.url, args.dest, args.keep, args.max_age_min, args.max_file_mb,
-                         args.user, password)
-    return 1 if failed else 0
-
-
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv[:1] == ["images"]:
-        return images_main(argv[1:])
     parser = argparse.ArgumentParser(prog="pishow.sources.download")
     parser.add_argument("url")
     parser.add_argument("dest", type=Path)

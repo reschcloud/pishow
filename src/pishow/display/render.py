@@ -182,18 +182,27 @@ def info_image(size: tuple[int, int], title: str, lines: list[str]) -> Image.Ima
 
 
 def setup_image(size: tuple[int, int], title: str,
-                steps: list[tuple[str, list[str]]]) -> Image.Image:
+                steps: list[tuple[str, list[str]]], footer: list[str] | None = None
+                ) -> Image.Image:
     """The WLAN setup screen: for each step a QR code (its text) with lines below,
-    side by side in landscape, one above the other in portrait."""
+    side by side in landscape, one above the other in portrait; ``footer`` at the bottom."""
     w, h = size
     img = Image.new("RGB", size, (16, 18, 24))
     draw = ImageDraw.Draw(img)
     big, small = font(max(24, min(w, h) // 14)), font(max(14, min(w, h) // 36))
     draw.text(((w - _width(big, title)) // 2, h // 20), title, font=big, fill=WHITE)
     top = h // 20 + _line_height(big) + h // 30
+    bottom = h
+    if footer:
+        bottom = h - h // 30 - len(footer) * _line_height(small)
+        y = bottom
+        for line in footer:
+            draw.text(((w - _width(small, line)) // 2, y), line, font=small, fill=MUTED)
+            y += _line_height(small)
+        bottom -= h // 40
     landscape = w >= h
     n = max(1, len(steps))
-    cell_w, cell_h = (w // n, h - top) if landscape else (w, (h - top) // n)
+    cell_w, cell_h = (w // n, bottom - top) if landscape else (w, (bottom - top) // n)
     for i, (text, lines) in enumerate(steps):
         x0, y0 = (i * cell_w, top) if landscape else (0, top + i * cell_h)
         text_h = len(lines) * _line_height(small)

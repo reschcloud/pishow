@@ -36,6 +36,15 @@ templates.env.globals["no_pm"] = Markup(
 templates.env.globals["no_pm_input"] = Markup(
     'autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" '
     'data-protonpass-ignore="true"')
+# Secrets that are not the sign-in (passwords of picture sources and WLANs, the Telegram
+# token): password managers ignore the attributes above for any type="password" field
+# (Firefox always does) and treat its form as a sign-in. So these are text fields that CSS
+# masks (class "secret"); type="password" exists only in /login, /setup and the password
+# change.
+templates.env.globals["secret_input"] = Markup(
+    'autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" '
+    'data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true" '
+    'data-form-type="other"')
 
 
 def core(request: Request) -> Core:

@@ -144,3 +144,9 @@ def format_drive(name: str) -> str | None:
 
 def eject() -> str | None:
     return _helper("eject", timeout=60)
+
+
+def mount() -> str | None:
+    """Use the connected cache drive again after it was ejected."""
+    error = _helper("mount", timeout=60)
+    return "mount_failed" if error == "failed" else error

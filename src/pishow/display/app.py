@@ -46,6 +46,8 @@ EDGE_PREVIEW_S = 120  # the test picture for the covered edges stays this long
 AHEAD = 3
 STATUS_WAIT_MAX_S = 25.0  # longest wait of one status request (long polling, ADR 0031)
 OFFLINE_S = 5 * 60  # a source that did not answer: only cached pictures for this long
+# a picture address is asked this long before its turn, not a whole interval (ADR 0033)
+ADDRESS_LEAD_S = 10
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
 
@@ -74,6 +76,7 @@ class DisplayApp:
         self._warm_conn: Any = None  # the warmer thread's own connection
         self._warming: set[int] = set()
         self.prefetched: dict[int, Future[Prepared]] = {}
+        self._address_pending: int | None = None  # a picture address waits for its time
         self.offline: dict[str, float] = {}  # source id -> monotonic time it may answer again
         self._offline_seen: frozenset[str] = frozenset()
         self.playlist = Playlist(self._candidates, self.cfg.slideshow.order, **self._mix(),
@@ -119,10 +122,8 @@ class DisplayApp:
         return self.cfg.display.language or i18n.system_language()
 
     def _sources(self) -> dict[str, int]:
-        """Source id -> minimum rating, for the enabled sources the slideshow shows."""
-        chosen = self.cfg.slideshow.sources
-        return {s.id: s.min_rating for s in self.cfg.sources
-                if s.enabled and (not chosen or s.id in chosen)}
+        """Source id -> minimum rating, for the sources the slideshow shows."""
+        return {s.id: s.min_rating for s in self.cfg.sources if s.enabled}
 
     def _mix(self) -> dict[str, Any]:
         """How the playlist mixes the sources (ADR 0017)."""
@@ -294,7 +295,7 @@ class DisplayApp:
         row = self.reader.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
         if row is None:
             return Prepared(image_id, None, error="gone")
-        if row["remote"] and row["cached_at"] is None and (
+        if row["remote"] and (row["cached_at"] is None or self._on_demand(row)) and (
                 self.offline.get(row["source_id"], 0) > time.monotonic()):
             return Prepared(image_id, None, error="offline")
         full, offset = size, (0, 0)
@@ -343,6 +344,15 @@ class DisplayApp:
             box = (box[0], (box[1][0] + offset[0], box[1][1] + offset[1]))
         return Prepared(image_id, framed(picture, full, offset), box)
 
+    def _on_demand(self, row: Any) -> bool:
+        src = self.cfg.source(row["source_id"])
+        return src is not None and src.on_demand
+
+    def _is_address(self, image_id: int) -> bool:
+        row = self.conn.execute("SELECT source_id, remote FROM images WHERE id = ?",
+                                (image_id,)).fetchone()
+        return row is not None and bool(row["remote"]) and self._on_demand(row)
+
     def _future(self, image_id: int) -> Future[Prepared]:
         future = self.prefetched.pop(image_id, None)
         if future is None:
@@ -350,6 +360,7 @@ class DisplayApp:
         return future
 
     def _prefetch_next(self) -> None:
+        self._address_pending = None
         ahead = self.playlist.peek_ahead(AHEAD)
         upcoming = ahead[0] if ahead else None
         for image_id in ahead[1:]:
@@ -359,6 +370,10 @@ class DisplayApp:
         for stale in [k for k in self.prefetched if k != upcoming]:
             self.prefetched.pop(stale).cancel()
         if upcoming is not None and upcoming not in self.prefetched:
+            if self._is_address(upcoming) and (
+                    time.monotonic() < self.next_change - ADDRESS_LEAD_S):
+                self._address_pending = upcoming  # asked shortly before its turn
+                return
             self.prefetched[upcoming] = self.executor.submit(
                 self._prepare, upcoming, self._logical_size())
 
@@ -371,6 +386,8 @@ class DisplayApp:
                 "SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
             if row is None or not row["remote"] or row["cached_at"] is not None:
                 return
+            if self._on_demand(row):
+                return  # loaded just before its turn, not ahead (ADR 0033)
             if self.offline.get(row["source_id"], 0) > time.monotonic():
                 return
             cache.fetch(self._warm_conn, self.paths, self.cfg, row,
@@ -610,19 +627,30 @@ class DisplayApp:
               i18n.t(lang, "display_setup_password", password=ap.get("password", ""))]),
             (url, [i18n.t(lang, "display_setup_step2"), url]),
         ]
+        footer = [i18n.t(lang, "display_password_reset")]
         canvas = self._framed(
-            lambda size: setup_image(size, i18n.t(lang, "display_setup_title"), steps))
+            lambda size: setup_image(size, i18n.t(lang, "display_setup_title"), steps, footer))
         self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
         self.needs_redraw = False
 
     def _draw_info(self, empty: bool) -> None:
-        from .render import info_image, oriented, to_surface
+        from .render import info_image, oriented, setup_image, to_surface
 
         lang = self.lang
-        if empty:
-            lines = [i18n.t(lang, "display_no_images"), i18n.t(lang, "display_add_source"), ""]
-        else:
-            lines = [i18n.t(lang, "display_image_count", n=len(self.playlist)), ""]
+        if empty:  # what to do, with a QR code of the web interface
+            urls = self._urls()
+            chosen = any(s.enabled for s in self.cfg.sources)
+            target = urls[0] + ("settings/sources" if chosen else "settings/slideshow")
+            steps = [(self.cfg.overlay.qr_text or target,
+                      [i18n.t(lang, "display_add_source" if chosen else "display_choose_source"),
+                       *urls])]
+            title = i18n.t(lang, "display_no_images" if chosen else "display_no_source")
+            footer = [i18n.t(lang, "display_password_reset")]
+            canvas = self._framed(lambda size: setup_image(size, title, steps, footer))
+            self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
+            self.info_drawn_at = time.monotonic()
+            return
+        lines = [i18n.t(lang, "display_image_count", n=len(self.playlist)), ""]
         lines += self._urls()
         canvas = self._framed(lambda size: info_image(size, "pishow", lines))
         self._blit(oriented(to_surface(canvas), self.cfg.display.rotation))
@@ -815,6 +843,9 @@ class DisplayApp:
         if self.current is None or (not self.paused and now >= self.next_change):
             self._advance("next")
             return
+        if self._address_pending is not None and not self.paused and (
+                now >= self.next_change - ADDRESS_LEAD_S):
+            self._prefetch_next()
         if self.overlay_visible and now >= self.overlay_until:
             self.overlay_visible = False
             self.needs_redraw = True

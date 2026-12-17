@@ -7,13 +7,14 @@
   <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener" aria-label="{{ t('original_open') }}"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ image.title or image.relpath }}"></a>
   <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
   <div class="actions">
-    {% if can_control and image.status == 'ok' %}
-    <form {{ no_pm }} method="post" action="/control/show"><input type="hidden" name="id" value="{{ image.id }}"><button type="submit" class="primary">{{ icon('slideshow') }}<span>{{ t('show_on_frame') }}</span></button></form>
+    {% if can_control %}
+    <form {{ no_pm }} method="post" action="/control/show"><input type="hidden" name="id" value="{{ image.id }}"><button type="submit" class="primary"{% if not_shown %} disabled aria-describedby="not-shown"{% endif %}>{{ icon('slideshow') }}<span>{{ t('show_on_frame') }}</span></button></form>
     {% endif %}
     {% if can_control %}{{ m.marks(image) }}{% endif %}
     <a class="button" href="/api/v1/images/{{ image.id }}/original" download>{{ icon('download') }}<span>{{ t('original') }}</span></a>
     {% if osm %}<a class="button" href="{{ osm }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}<span>{{ t('show_on_map') }}</span></a>{% endif %}
     {% if is_admin and uploaded %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/delete" data-confirm="{{ t('upload_delete_confirm') }}"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></form>{% endif %}
   </div>
+  {% if can_control and not_shown %}<p class="help" id="not-shown">{{ icon('info') }} {{ t('not_shown_' ~ not_shown, button=t('hidden_show_one')) }}{% if not_shown in ('source', 'excluded') and is_admin %} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a>{% elif not_shown == 'rating' and is_admin %} <a href="/settings/sources/{{ image.source_id }}">{{ t('to_source_settings') }}</a>{% endif %}</p>{% endif %}
 </section>
 {% endblock %}

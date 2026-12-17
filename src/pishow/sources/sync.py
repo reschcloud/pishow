@@ -153,7 +153,7 @@ class SyncManager:
             requested, self.requested = self.requested, set()
         due = []
         for src in cfg.sources:
-            if not (src.remote and src.enabled):
+            if not (src.synced and src.enabled):
                 continue
             nxt = self.next_due(src)
             if src.id in requested or nxt is None or nxt <= _now():
@@ -199,7 +199,7 @@ class SyncManager:
             return
         local_count, _ = _folder_stats(dest)
         max_transfer = None
-        # full copies (Dropbox links, picture addresses) leave 1 GB free on the card
+        # full copies (Dropbox links) leave 1 GB free on the card
         with contextlib.suppress(OSError):
             max_transfer = shutil.disk_usage(dest).free - cache.RESERVE_BYTES
         started = _now()
@@ -215,7 +215,7 @@ class SyncManager:
                 raise rclone.RcloneError("library_full")
             self.write_rclone_config()
             cmd = rclone.sync_command(src, self.paths.rclone_config, dest, local_count,
-                                      max_transfer)
+                                      max_transfer, self.get_config().system.max_file_mb)
             with log_path.open("w") as log_file:
                 log_file.write(f"{_iso(started)} {' '.join(cmd[1:3])} → {dest}\n")
                 log_file.flush()
@@ -263,7 +263,8 @@ class SyncManager:
         text = ""
         try:
             self.write_rclone_config()
-            cmd = cache.list_command(src, self.paths.rclone_config)
+            cmd = cache.list_command(src, self.paths.rclone_config,
+                                     self.get_config().system.max_file_mb)
             # the list stays in memory: written to the card it would cost a few MB per run
             with log_path.open("w") as log_file:
                 log_file.write(f"{_iso(started)} lsjson {cmd[2]}\n")

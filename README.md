@@ -177,9 +177,10 @@ pictures out; that is the whole folder at every sync, so keep the interval long 
 6 hours). Dropbox refuses ZIP downloads of very large folders.
 
 **Webcams and pictures on the web:** add a source "Picture address" with the address of
-the picture (one per line, also cameras in your network such as
-`http://192.168.1.20/snapshot.jpg`). pishow fetches it at the interval (from 1 minute)
-and keeps it only when it changed. To show a webcam regularly between the photos, set
+one picture (also cameras in your network such as `http://192.168.1.20/snapshot.jpg`);
+add one source per address. There is no sync: the frame asks the address about 10
+seconds before the picture's turn and loads it again only when it changed. If the
+address does not answer, the frame skips the picture. To show a webcam regularly between the photos, set
 "Newest picture every … pictures" for it under **Settings › Slideshow**; the overlay
 placeholder `{age}` shows "5 min ago".
 
@@ -278,7 +279,7 @@ window. Older Pis do not offer the setting.
 |---|---|
 | `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords, `pishow.env` service settings |
 | `/var/lib/pishow/pishow.db` | picture index and history |
-| `/var/lib/pishow/library/` | cache of remote folders, copies of Dropbox links and picture addresses |
+| `/var/lib/pishow/library/` | cache of remote folders and picture addresses, copies of Dropbox links |
 | `/var/lib/pishow/uploads/` | pictures uploaded in the web interface (back them up!) |
 | `/var/lib/pishow/examples/` | the example pictures |
 | `/var/lib/pishow/cache/` | thumbnails (can be deleted) |

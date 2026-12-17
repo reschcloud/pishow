@@ -5,7 +5,6 @@
 <h1>{{ t('s_sources') }}</h1>
 {% if saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('msg_uploaded', n=saved | length) }}</p>{% endif %}
 {% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
-{% if chosen %}<p class="banner info">{{ icon('info') }} <span>{{ t('sources_slideshow_chosen') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
 {% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam'} %}
 {% if rows %}
 <ul class="menu card">
@@ -14,8 +13,7 @@
     <span><strong>{{ r.src.name }}</strong>
       <span class="muted">{{ t('uploads_type') if r.src.id == 'uploads' else t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
     <span class="end">
-      {% if not r.src.enabled %}{{ m.badge('idle', t('disabled')) }}
-      {% elif chosen and r.src.id not in chosen %}{{ m.badge('warn', t('not_in_slideshow')) }}
+      {% if not r.src.enabled %}{{ m.badge('warn', t('not_in_slideshow')) }}
       {% elif r.syncing %}{{ m.badge('accent', t('state_syncing')) }}
       {% elif r.last and r.last.status == 'error' %}{{ m.badge('err', t('sync_failed')) }}
       {% elif r.last and r.last.status == 'ok' %}{{ m.badge('ok', t('sync_ok')) }}
@@ -31,6 +29,12 @@
   <p class="help">{{ t('upload_help', n=max_files) }}</p>
   <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required></div>
   <div class="actions"><button type="submit" class="primary">{{ icon('add') }}<span>{{ t('upload_button') }}</span></button>{% if uploaded %}<a class="button" href="/settings/uploads">{{ icon('images') }}<span>{{ t('uploads_manage', n=uploaded) }}</span></a>{% endif %}</div>
+</form>
+<form {{ no_pm }} method="post" action="/settings/sources#limits" class="card form" id="limits">
+  <h2>{{ t('sources_limits') }}</h2>
+  {% if limit_saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+  {{ m.field(limit_field, 'system') }}
+  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 <section class="card">
   <h2>{{ t('add_source') }}</h2>

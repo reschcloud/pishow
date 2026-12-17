@@ -92,7 +92,7 @@ def remote_section(src: Source, password: str | None) -> dict[str, str]:
 def write_config(cfg: Config, passwords: dict[str, str], dest: Path) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     for src in cfg.sources:
-        if src.remote and src.type not in DOWNLOAD_TYPES:
+        if src.synced and src.type not in DOWNLOAD_TYPES:
             parser[remote_name(src)] = remote_section(src, passwords.get(src.id))
     buffer = io.StringIO()
     parser.write(buffer)
@@ -118,20 +118,11 @@ def _common(conf: Path) -> list[str]:
 
 
 def sync_command(src: Source, conf: Path, dest: Path, local_count: int,
-                 max_transfer: int | None) -> list[str]:
-    if src.type == "image_url":  # picture addresses (ADR 0017)
-        cmd = [sys.executable, "-m", "pishow.sources.download", "images", str(dest),
-               "--keep", str(src.keep), "--max-age-min", str(src.max_age_min),
-               "--max-file-mb", str(src.max_file_mb)]
-        for url in src.url_list():
-            cmd += ["--url", url]
-        if src.user:
-            cmd += ["--user", src.user, "--source-id", src.id]
-        return cmd
+                 max_transfer: int | None, max_file_mb: int = 100) -> list[str]:
     if src.type in DOWNLOAD_TYPES:  # a public link without a sync protocol (ADR 0015)
         cmd = [sys.executable, "-m", "pishow.sources.download", src.url, str(dest),
                "--max-delete", str(max(20, local_count // 2)),
-               "--max-file-mb", str(src.max_file_mb)]
+               "--max-file-mb", str(max_file_mb)]
         if src.mode == "mirror":
             cmd.append("--mirror")
         if max_transfer is not None:
@@ -139,7 +130,7 @@ def sync_command(src: Source, conf: Path, dest: Path, local_count: int,
         return cmd
     verb = "sync" if src.mode == "mirror" else "copy"
     cmd = [binary(), verb, remote_path(src), str(dest), *_common(conf), *filters(),
-           "--max-size", f"{src.max_file_mb}M", "--transfers", "2", "--checkers", "4",
+           "--max-size", f"{max_file_mb}M", "--transfers", "2", "--checkers", "4",
            "--retries", "3", "--stats", "0", "--log-level", "INFO"]
     if verb == "sync":
         # A wrong path or an emptied folder must not wipe the frame: rclone stops after
@@ -156,12 +147,14 @@ def test_command(src: Source, conf: Path) -> list[str]:
 
 def run_test(src: Source, conf: Path, timeout: float = 60) -> tuple[bool, str]:
     """List the top folder of the source. Returns (ok, message)."""
+    if src.type == "image_url":
+        from pishow.sources import download
+
+        return download.test_image(src.url, src.user,
+                                   download._source_password(src.id) if src.user else "")
     if src.type in DOWNLOAD_TYPES:
         from pishow.sources import download
 
-        if src.type == "image_url":
-            return download.test_images(src.url_list(), src.user,
-                                        download._source_password(src.id) if src.user else "")
         return download.test(src.url)
     try:
         result = subprocess.run(test_command(src, conf), capture_output=True, text=True,

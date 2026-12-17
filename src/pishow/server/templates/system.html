@@ -153,8 +153,10 @@
   <div class="usb-drive">
     <p><strong>{{ d.title or t('usb_drive') }}</strong> · {{ d.size_gb }} GB ·
       {% if d.is_cache and d.mounted %}{{ m.badge('ok', t('usb_state_cache')) }}{% elif d.is_cache %}{{ m.badge('warn', t('usb_state_cache_off')) }}{% elif d.used_at %}{{ m.badge('idle', t('usb_state_used')) }}{% else %}{{ m.badge('idle', t('usb_state_other')) }}{% endif %}</p>
-    {% if d.is_cache and not d.mounted %}<p class="help">{{ t('usb_replug_help') }}</p>{% endif %}
-    {% if d.is_cache and d.mounted %}
+    {% if d.is_cache and not d.mounted %}
+    <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_mount"><button type="submit" class="primary">{{ icon('usb') }}<span>{{ t('usb_mount') }}</span></button></form>
+    <p class="help">{{ t('usb_replug_help') }}</p>
+    {% elif d.is_cache and d.mounted %}
     <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_eject"><button type="submit">{{ icon('usb') }}<span>{{ t('usb_eject') }}</span></button></form>
     {% elif not d.used_at %}
     <details class="more">
@@ -181,7 +183,7 @@
   {{ m.field(notify_fields[0], 'notify') }}
   <div class="field{% if errors.telegram_token %} has-error{% endif %}" data-show-when="telegram=on">
     <label for="f-telegram_token">{{ t('f_notify_token') }}</label>
-    <input id="f-telegram_token" name="telegram_token" type="password" {{ no_pm_input }}{% if telegram_token_set %} placeholder="{{ t('password_keep') }}"{% endif %}>
+    <input id="f-telegram_token" name="telegram_token" type="text" class="secret" {{ secret_input }}{% if telegram_token_set %} placeholder="{{ t('password_keep') }}"{% endif %}>
     <p class="help">{{ t('h_notify_token') }}</p>
     {% if errors.telegram_token %}<p class="error">{{ t('err_' ~ errors.telegram_token) }}</p>{% endif %}
   </div>
