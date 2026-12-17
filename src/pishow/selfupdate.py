@@ -46,9 +46,21 @@ def available() -> bool:
     return Path(HELPER).exists() and shutil.which("systemctl") is not None
 
 
-def running() -> bool:
-    result = _run(["systemctl", "is-active", UNIT], timeout=5)
-    return result is not None and result.stdout.strip() in ("activating", "active", "reloading")
+def running() -> bool | None:
+    """Whether the update unit runs; None when systemd did not answer (a busy Pi during
+    the update: pip and apt can make systemctl slower than its timeout)."""
+    result = _run(["systemctl", "is-active", UNIT], timeout=10)
+    if result is None or not result.stdout.strip():
+        return None
+    return result.stdout.strip() in ("activating", "active", "reloading")
+
+
+def _started_without_result(lines: list[str]) -> bool:
+    """The log says the last update started and has no result yet."""
+    for line in reversed(lines):
+        if line.startswith(RESULT_PREFIX):
+            return line[len(RESULT_PREFIX):].startswith("started")
+    return False
 
 
 def start() -> bool:
@@ -80,6 +92,10 @@ def state() -> dict[str, Any]:
                 result = word
                 break
     is_running = running() if available() else False
+    if is_running is None:
+        # no answer from systemd: "not running" would make the page reload in the middle
+        # of the update and land on a server that is just stopped; the log decides
+        is_running = _started_without_result(lines)
     return {
         "available": available(),
         "running": is_running,
@@ -153,7 +169,8 @@ class AutoUpdater:
         last = self.last_attempt()
         if last and last.get("version") == release.version:
             return None
-        if not system.time_synchronized() or not available() or running():
+        # no answer from systemd (None) counts as running: never start a second update
+        if not system.time_synchronized() or not available() or running() is not False:
             return None
         return release
 
@@ -167,7 +184,7 @@ class AutoUpdater:
             return "none"
         if not available():
             return "unavailable"
-        if running():
+        if running() is not False:
             return "running"
         if not self.enough_room():
             return "disk_full"

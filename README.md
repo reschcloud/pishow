@@ -34,6 +34,24 @@ open over HTTPS with a certificate the Pi made itself: the browser warns once (s
 installer asks for a reboot (desktop or display driver switched), run `sudo reboot` first.
 Pictures on the Pi itself or on a USB disk: see [Local pictures](#local-pictures).
 
+### Raspberry Pi Connect
+
+On some models SSH over Wi-Fi hardly works: on a Pi 3 Model B the session stalls or reacts
+very slowly. Then use [Raspberry Pi Connect](https://www.raspberrypi.com/software/connect/),
+a remote shell in the browser from Raspberry Pi Ltd (free, with a Raspberry Pi ID).
+Enable it in the Imager's settings if your Imager offers it. Otherwise, with a keyboard on
+the Pi or in a short SSH session:
+
+```sh
+sudo apt install rpi-connect-lite
+rpi-connect on
+rpi-connect signin        # open the link it shows and confirm
+loginctl enable-linger    # keeps it running when nobody is signed in on the Pi
+```
+
+Then open <https://connect.raspberrypi.com/>, choose the Pi and "Remote shell", and run
+the install command there.
+
 **Update** – run the same command again (details: [Update](#update)).
 
 **Uninstall** – `curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh -s -- --uninstall`.
@@ -58,13 +76,13 @@ If a new version misbehaves later, `sudo sh install.sh --rollback` (see
 
 ## Tested devices
 
-Devices pishow has been tested on, following [docs/hardware-test.md](docs/hardware-test.md).
-Other models from the list in the [Quickstart](#quickstart) should work but have not been
-tried yet.
+Devices on which the [hardware test](docs/hardware-test.md) passed. Other models from the
+list in the [Quickstart](#quickstart) should work but have not been tried yet.
 
 | Device | Raspberry Pi OS | pishow | Result |
 |---|---|---|---|
-| Raspberry Pi Zero 2 W Rev 1.0 | trixie, 64-bit | 0.0.7 | works (from 0.0.7: before, Pi OS Lite lacked the OpenGL libraries) |
+| Raspberry Pi Zero 2 W Rev 1.0 | trixie, 64-bit | 0.4.0 | works |
+| Raspberry Pi 3 Model B Rev 1.2 | trixie, 64-bit | 0.4.0 | works (SSH over Wi-Fi is very slow: use [Raspberry Pi Connect](#raspberry-pi-connect)) |
 
 ## Features
 

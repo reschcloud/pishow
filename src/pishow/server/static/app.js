@@ -350,6 +350,18 @@
   var updating = document.querySelector("[data-update-running]");
   if (updating) {
     var logBox = updating.querySelector("[data-update-log]");
+    var doneOnce = false;
+    // the page loads again only when the server answers for sure: the update restarts
+    // it, and a browser that loads the page in that moment shows its own error page
+    var reloadWhenUp = function () {
+      var target = window.location.pathname + "?updated=" + Date.now() + "#update";
+      fetch(window.location.pathname, { method: "HEAD", cache: "no-store" })
+        .then(function (r) {
+          if (r.ok) window.location.assign(target);
+          else setTimeout(poll, 2000);
+        })
+        .catch(function () { setTimeout(poll, 3000); });
+    };
     var poll = function () {
       fetch(updating.getAttribute("data-update-running"), { headers: { "X-Requested-With": "fetch" } })
         .then(function (r) { return r.ok ? r.json() : null; })
@@ -362,8 +374,14 @@
               if (atEnd) logBox.scrollTop = logBox.scrollHeight;  // stay at the newest line
             }
           }
-          if (s && !s.running) window.location.assign(window.location.pathname + "?updated=" + Date.now() + "#update");
-          else setTimeout(poll, 2000);
+          if (s && !s.running) {
+            // finished: the log has its result, or "not running" twice in a row
+            if (s.last_result || doneOnce) { reloadWhenUp(); return; }
+            doneOnce = true;
+          } else {
+            doneOnce = false;
+          }
+          setTimeout(poll, 2000);
         })
         .catch(function () { setTimeout(poll, 3000); });
     };

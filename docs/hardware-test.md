@@ -5,6 +5,13 @@ Raspberry Pi OS Lite bookworm and trixie, 64-bit (one 32-bit run on a Pi 3 or Ze
 Note model, OS, display and the result of each step; `pishow doctor` and
 `journalctl -u pishow-display -u pishow-server -b` go with every failure.
 
+## Record the result
+
+README › [Tested devices](../README.md#tested-devices) lists every model on which this
+test passed. After a passed run, add the model there or update its row: the model as
+`cat /proc/device-tree/model` shows it, Raspberry Pi OS release and bit width, the pishow
+version and the result. A model that failed is not listed; its failure goes into an issue.
+
 ## Install
 
 - [ ] Fresh SD card as in README › Quickstart; the install command runs through, shows

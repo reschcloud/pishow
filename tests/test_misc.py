@@ -375,3 +375,35 @@ def test_auto_updater_wakes_up_at_once(tmp_path, monkeypatch):
     updater.stop()
     thread.join(2)
     assert ticks and not thread.is_alive() and selfupdate.TICK_S > 60
+
+
+def test_update_state_without_an_answer_from_systemd(tmp_path, monkeypatch):
+    """A busy Pi: systemctl times out during the update. The page must not see "done"
+    (it would reload while the installer stops the server), nor may a second update
+    start."""
+    from pishow import selfupdate
+
+    log = tmp_path / "update.log"
+    monkeypatch.setattr(selfupdate, "LOG", log)
+    monkeypatch.setattr(selfupdate, "available", lambda: True)
+    monkeypatch.setattr(selfupdate, "_run", lambda *a, **k: None)  # timeout
+    assert selfupdate.running() is None
+    log.write_text("pishow-self-update: started 2026-12-17 20:00:00 CET\nBuilding\n")
+    assert selfupdate.state()["running"] is True
+    log.write_text(log.read_text() + "pishow-self-update: ok\n")
+    state = selfupdate.state()
+    assert state["running"] is False and state["last_result"] == "ok"
+    log.write_text(log.read_text() + "pishow-self-update: started 2026-12-18 03:00:00 CET\n")
+    assert selfupdate.state()["running"] is True
+
+
+def test_no_second_update_while_systemd_does_not_answer(tmp_path, monkeypatch):
+    from pishow import selfupdate
+
+    updater, started, datetime = _updater(tmp_path, monkeypatch)
+    monkeypatch.setattr(selfupdate, "running", lambda: False)
+    assert updater.due(datetime(2026, 12, 16, 3, 0)) is not None
+    monkeypatch.setattr(selfupdate, "running", lambda: None)
+    assert updater.due(datetime(2026, 12, 16, 3, 0)) is None
+    monkeypatch.setattr(selfupdate, "available", lambda: True)
+    assert updater.install_now() == "running"
