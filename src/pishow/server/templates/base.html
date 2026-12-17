@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#111214">
-<title>{% block title %}pishow{% endblock %}</title>
+<title>{{ frame_name }} · {% block title %}pishow{% endblock %}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/static/manifest.json">
 <link rel="stylesheet" href="/static/app.css">
@@ -15,7 +15,7 @@
 <body>
 <a class="skip-link" href="#main">{{ t('skip_to_content') }}</a>
 <header class="top">
-  <a class="brand" href="/">{{ icon('slideshow') }} <span>pishow</span></a>
+  <a class="brand" href="/">{{ icon('slideshow') }} <span>pishow</span><span class="frame-name">{{ frame_name }}</span></a>
   <nav aria-label="{{ t('main_navigation') }}">
     <a href="/" {% if path == '/' or path.startswith('/image') %}aria-current="page"{% endif %}><span class="live-dot" data-live-dot hidden></span>{{ t('nav_live') }}</a>
     {% if is_admin %}<a href="/settings" {% if path.startswith('/settings') %}aria-current="page"{% endif %}>{{ t('nav_settings') }}</a>{% endif %}
@@ -23,7 +23,7 @@
   </nav>
   <div class="account">
     {% if is_admin %}
-    <form method="post" action="/logout"><button class="ghost icon-only" type="submit" title="{{ t('sign_out') }}" aria-label="{{ t('sign_out') }}">{{ icon('logout') }}</button></form>
+    <form {{ no_pm }} method="post" action="/logout"><button class="ghost icon-only" type="submit" title="{{ t('sign_out') }}" aria-label="{{ t('sign_out') }}">{{ icon('logout') }}</button></form>
     {% elif path != '/login' %}
     <a class="button ghost icon-only" href="{{ login_url }}" title="{{ t('sign_in') }}" aria-label="{{ t('sign_in') }}">{{ icon('login') }}</a>
     {% endif %}

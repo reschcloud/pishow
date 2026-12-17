@@ -38,17 +38,18 @@
     {% if can_control and d.ok %}
     {% set power_wait = d.power_ready_in or 0 %}
     <div class="controls">
-      <form method="post" action="/control/previous" data-fetch data-expect="image"><button type="submit" title="{{ t('previous') }}" aria-label="{{ t('previous') }}" {% if not d.can_go_back or not d.display_on %}disabled{% endif %}>{{ icon('previous') }}</button></form>
+      <form {{ no_pm }} method="post" action="/control/previous" data-fetch data-expect="image"><button type="submit" title="{{ t('previous') }}" aria-label="{{ t('previous') }}" {% if not d.can_go_back or not d.display_on %}disabled{% endif %}>{{ icon('previous') }}</button></form>
       {% if d.paused %}
-      <form method="post" action="/control/toggle" data-fetch data-expect="state"><button type="submit" class="primary" title="{{ t('resume') }}" aria-label="{{ t('resume') }}">{{ icon('play') }}</button></form>
+      <form {{ no_pm }} method="post" action="/control/toggle" data-fetch data-expect="state"><button type="submit" class="primary" title="{{ t('resume') }}" aria-label="{{ t('resume') }}">{{ icon('play') }}</button></form>
       {% else %}
-      <form method="post" action="/control/toggle" data-fetch data-expect="state"><button type="submit" class="primary" title="{{ t('pause') }}" aria-label="{{ t('pause') }}">{{ icon('pause') }}</button></form>
+      <form {{ no_pm }} method="post" action="/control/toggle" data-fetch data-expect="state"><button type="submit" class="primary" title="{{ t('pause') }}" aria-label="{{ t('pause') }}">{{ icon('pause') }}</button></form>
       {% endif %}
-      <form method="post" action="/control/next" data-fetch data-expect="image" data-optimistic><button type="submit" title="{{ t('next') }}" aria-label="{{ t('next') }}" {% if not d.display_on or d.image_count <= 1 %}disabled{% endif %}>{{ icon('next') }}</button></form>
+      <form {{ no_pm }} method="post" action="/control/next" data-fetch data-expect="image" data-optimistic><button type="submit" title="{{ t('next') }}" aria-label="{{ t('next') }}" {% if not d.display_on or d.image_count <= 1 %}disabled{% endif %}>{{ icon('next') }}</button></form>
       {% set locked = power_wait or d.power_pending %}
       {% set power_label = t('power_wait') if locked else (t('display_off') if d.display_on else t('display_on')) %}
-      <form method="post" action="/control/{{ 'off' if d.display_on else 'on' }}" data-fetch data-expect="state"><button type="submit" class="power" title="{{ power_label }}" aria-label="{{ power_label }}" aria-pressed="{{ 'true' if d.display_on else 'false' }}" {% if locked %}disabled data-wait="{{ power_wait }}"{% endif %}>{{ icon('display_on' if d.display_on else 'display_off') }}<span>{{ t('screen_on_short' if d.display_on else 'screen_off_short') }}</span>{% if locked %}<span class="count" data-count></span>{% endif %}</button></form>
+      <form {{ no_pm }} method="post" action="/control/{{ 'off' if d.display_on else 'on' }}" data-fetch data-expect="state"><button type="submit" class="power" title="{{ power_label }}" aria-label="{{ power_label }}" aria-pressed="{{ 'true' if d.display_on else 'false' }}" {% if locked %}disabled data-wait="{{ power_wait }}"{% endif %}>{{ icon('display_on' if d.display_on else 'display_off') }}<span>{{ t('screen_on_short' if d.display_on else 'screen_off_short') }}</span>{% if locked %}<span class="count" data-count></span>{% endif %}</button></form>
     </div>
+    {% if current %}<div class="actions marks">{{ m.marks(current, back='/') }}</div>{% endif %}
     {% endif %}
   </div>
 </section>

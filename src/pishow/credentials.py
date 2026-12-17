@@ -49,6 +49,7 @@ class Credentials:
     api_token: str = ""
     session_key: str = ""
     source_passwords: dict[str, str] = field(default_factory=dict)
+    telegram_token: str = ""  # bot token for notifications (ADR 0023)
 
 
 class CredentialStore:
@@ -66,6 +67,7 @@ class CredentialStore:
             admin_password=str(data.get("admin_password", "")),
             api_token=str(data.get("api_token", "")),
             session_key=str(data.get("session_key", "")),
+            telegram_token=str(data.get("telegram_token", "")),
             source_passwords={
                 str(k): str(v) for k, v in (data.get("source_passwords") or {}).items()
             },
@@ -78,6 +80,7 @@ class CredentialStore:
             "api_token": creds.api_token,
             "session_key": creds.session_key,
             "source_passwords": creds.source_passwords,
+            "telegram_token": creds.telegram_token,
         }
         write_toml_atomic(self.path, data, mode=0o600)
 

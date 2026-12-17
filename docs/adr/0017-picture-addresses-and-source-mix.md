@@ -1,6 +1,6 @@
 # 0017 – Picture addresses as a source, and how the slideshow mixes sources
 
-- Status: accepted
+- Status: accepted; the three weights are extended to five steps on a slider by 0027
 - Date: 2026-12-16
 
 ## Context

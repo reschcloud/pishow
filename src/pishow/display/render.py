@@ -213,6 +213,21 @@ def setup_image(size: tuple[int, int], title: str,
 
 
 # ---------------------------------------------------------------------------- pygame
+def rotate_rect(rect: tuple[int, int, int, int], outer: tuple[int, int],
+                rotation: int) -> tuple[int, int, int, int]:
+    """Where a rectangle of a surface of size ``outer`` lands after ``oriented`` turned
+    the surface by ``rotation`` degrees clockwise."""
+    x, y, w, h = rect
+    ow, oh = outer
+    if rotation == 90:
+        return oh - y - h, x, h, w
+    if rotation == 180:
+        return ow - x - w, oh - y - h, w, h
+    if rotation == 270:
+        return y, ow - x - w, h, w
+    return x, y, w, h
+
+
 def to_surface(img: Image.Image) -> Any:
     import pygame
 

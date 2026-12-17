@@ -196,3 +196,42 @@ def test_setup_image_portrait_and_landscape():
     steps = [("WIFI:T:WPA;S:x;P:y;;", ["1", "2"]), ("http://10.42.0.1/", ["3"])]
     for size in ((640, 360), (360, 640)):
         assert setup_image(size, "WLAN", steps).size == size
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_ken_burns_moves_the_picture_and_keeps_text_and_qr_in_place(app, monkeypatch, rotation):
+    from pishow.display.render import rotate_rect
+
+    monkeypatch.setattr(app, "_urls", lambda: ["http://192.0.2.10:8080/"])
+    app.cfg.slideshow.motion = True
+    app.cfg.slideshow.fit = "cover"
+    app.cfg.overlay.qr_position = "top-left"
+    app.cfg.display.rotation = rotation
+    run(app)
+    size = app._logical_size()
+    big = (round(size[0] * 1.15), round(size[1] * 1.15))
+    prepared = app._prepare(app.current.image_id, size)
+    assert prepared.motion is not None and prepared.picture.size == big
+    assert prepared.qr is not None and prepared.area == (0, 0, *size)
+    app._frames(prepared)
+    app.current = prepared
+    app.shown_at = time.monotonic()
+    first = app._motion_offset()
+    app.shown_at -= app.cfg.slideshow.interval_s + 5  # the end of the way
+    last = app._motion_offset()
+    assert first != last and last == prepared.motion[1]
+    frame = app._visible_frame(copy=True)
+    assert frame.get_size() == app.screen.surface.get_size()
+    qx, qy = prepared.qr[1]
+    corner = rotate_rect((qx + 2, qy + 2, 1, 1), size, rotation)[:2]
+    assert frame.get_at(corner)[:3] == (255, 255, 255)  # the QR code stays in its corner
+    # the cache keeps pictures larger than the screen for the movement
+    assert app._cache_size() == big
+
+
+def test_motion_off_by_default_and_not_for_pictures_on_a_background(app):
+    run(app)
+    assert app.moving is None
+    app.cfg.slideshow.motion = True
+    app.cfg.slideshow.fit = "blur"
+    assert app._prepare(app.current.image_id, (320, 180)).motion is None

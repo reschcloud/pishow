@@ -197,6 +197,17 @@ def ip_addresses() -> list[str]:
     return addresses
 
 
+def disk_writes(data_dir: Path, sys_root: str = "/sys") -> int | None:
+    """Bytes written to the partition of ``data_dir`` since boot (``/sys/dev/block/…/stat``,
+    field 7: sectors of 512 bytes); None if unknown."""
+    try:
+        dev = os.stat(data_dir).st_dev
+        stat = Path(sys_root, "dev/block", f"{os.major(dev)}:{os.minor(dev)}", "stat")
+        return int(stat.read_text().split()[6]) * 512
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def info(data_dir: Path) -> dict[str, Any]:
     temp = _read("/sys/class/thermal/thermal_zone0/temp")
     uptime = _read("/proc/uptime")
@@ -217,7 +228,20 @@ def info(data_dir: Path) -> dict[str, Any]:
         "cpu_temp_c": round(int(temp) / 1000, 1) if temp and temp.isdigit() else None,
         "uptime_s": int(float(uptime.split()[0])) if uptime else None,
         "disk": disk_info,
+        "disk_written": disk_writes(data_dir),
         "memory": mem or None,
         "load": os.getloadavg()[0] if hasattr(os, "getloadavg") else None,
         "time_synchronized": time_synchronized(),
     }
+
+
+DISK_LOW_BYTES = 1024**3
+DISK_LOW_SHARE = 0.05
+
+
+def disk_low(disk: dict[str, int] | None) -> bool:
+    """Less than 1 GB or 5 % free: updates and new pictures may fail soon."""
+    if not disk or not disk.get("total"):
+        return False
+    free = disk.get("free", 0)
+    return free < DISK_LOW_BYTES or free < disk["total"] * DISK_LOW_SHARE

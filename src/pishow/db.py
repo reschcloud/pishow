@@ -70,6 +70,26 @@ MIGRATIONS: list[str] = [
     ALTER TABLE images ADD COLUMN cached_at REAL;
     CREATE INDEX images_cached ON images(cached_at) WHERE cached_at IS NOT NULL
     """,
+    # 4: cached pictures are scaled to the screen (ADR 0021): the screen size they were
+    # made for, "WIDTHxHEIGHT" (NULL: the original as loaded, older rows), and the bytes on
+    # the card (NULL: size, the size at the source)
+    """
+    ALTER TABLE images ADD COLUMN cached_for TEXT;
+    ALTER TABLE images ADD COLUMN cached_bytes INTEGER
+    """,
+    # 5: place from the GPS coordinates (geo.py, ADR 0025): the nearest town and its ISO
+    # country code; NULL: not looked up yet, '': no town nearby
+    """
+    ALTER TABLE images ADD COLUMN geo_place TEXT;
+    ALTER TABLE images ADD COLUMN geo_country TEXT
+    """,
+    # 6: favorites and hidden pictures, set in the web interface, and when a picture came
+    # to the frame (NULL: before this migration) for "new pictures more often" (ADR 0027)
+    """
+    ALTER TABLE images ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE images ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE images ADD COLUMN added_at TEXT
+    """,
 ]
 
 

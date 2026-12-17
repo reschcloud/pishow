@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
+import time
+
 import pytest
 from starlette.testclient import TestClient
 
@@ -576,3 +578,188 @@ def test_help_puts_expert_topics_last(client):
     page = client.get("/help", headers={"accept-language": "en"}).text
     assert page.index('class="group"') < page.index('id="security"') < page.index('id="api"')
     assert page.index('id="trouble"') < page.index('class="group"')
+
+
+def test_cache_of_one_source_and_deleting_a_source_takes_its_pictures(client, paths,
+                                                                      monkeypatch):
+    login(client)
+    data = {"name": "Cloud", "url": "https://example.invalid/dav", "vendor": "nextcloud",
+            "user": "frame", "path": "Photo", "interval_min": "60", "max_file_mb": "30",
+            "enabled": "on"}
+    assert client.post("/settings/sources/new?type=webdav", headers=ORIGIN, data=data,
+                       follow_redirects=False).status_code == 303
+    core = client.app.state.core
+    monkeypatch.setattr(core.sync, "request", lambda source_id: None)
+    folder = paths.library / "cloud"
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(3):
+        (folder / f"{i}.jpg").write_bytes(b"x" * 1000)
+        core.conn.execute(
+            "INSERT INTO images (source_id, path, relpath, size, mtime, status, indexed_at, "
+            "remote, cached_at) VALUES ('cloud', ?, ?, 1000, 0, 'ok', '', 1, ?)",
+            (str(folder / f"{i}.jpg"), f"{i}.jpg", time.time() if i else None))
+    page = client.get("/settings/sources/cloud").text
+    assert "2 of 3 pictures" in page and "/settings/sources/cloud/clear_cache" in page
+    assert "Cloud: 2 pictures" not in client.get("/settings/system").text  # one source only
+    r = client.post("/settings/sources/cloud/clear_cache", headers=ORIGIN,
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("?cleared=1")
+    assert core.conn.execute("SELECT COUNT(*) FROM images WHERE cached_at IS NOT NULL"
+                             ).fetchone()[0] == 0
+    assert not (folder / "1.jpg").exists()
+    assert core.conn.execute("SELECT COUNT(*) FROM images WHERE source_id = 'cloud'"
+                             ).fetchone()[0] == 3  # the listing stays
+    page = client.get("/settings/sources/cloud").text
+    assert 'name="delete_files"' not in page  # no choice: the pictures always go
+    (folder / "0.jpg").write_bytes(b"x")
+    client.post("/settings/sources/cloud/delete", headers=ORIGIN)
+    assert not folder.exists()
+
+
+def test_a_source_removed_through_the_api_takes_its_pictures(client, paths):
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    data = {"name": "Cloud", "url": "https://example.invalid/dav", "vendor": "nextcloud",
+            "user": "frame", "path": "Photo", "interval_min": "60", "max_file_mb": "30"}
+    login(client)
+    client.post("/settings/sources/new?type=webdav", headers=ORIGIN, data=data)
+    folder = paths.library / "cloud"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "a.jpg").write_bytes(b"x")
+    body = client.get("/api/v1/config", headers=headers).json()
+    body["sources"] = [s for s in body["sources"] if s["id"] != "cloud"]
+    assert client.put("/api/v1/config", headers=headers, json=body).status_code == 200
+    assert not folder.exists()
+
+
+def test_frame_name_in_title_bar_and_tab(client, paths):
+    import socket
+
+    host = socket.gethostname()
+    page = client.get("/").text
+    assert f'<span class="frame-name">{host}</span>' in page and f"<title>{host} ·" in page
+    login(client)
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "name", "name": "Wohnzimmer"})
+    assert r.status_code == 200
+    assert config.load(paths.config_file).system.name == "Wohnzimmer"
+    page = client.get("/help").text
+    assert '<span class="frame-name">Wohnzimmer</span>' in page and "<title>Wohnzimmer ·" in page
+    assert client.get("/api/v1/status").json()["name"] == "Wohnzimmer"
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "name", "name": "x" * 41})
+    assert r.status_code == 422
+
+
+def test_telegram_settings_keep_the_token_secret(client, paths, monkeypatch):
+    from pishow import notify
+    from pishow.credentials import CredentialStore
+
+    login(client)
+    token = "123456:" + "B" * 35
+    monkeypatch.setattr(notify, "find_chats", lambda t: ["4711"])
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda t, chats, text, **kw: sent.append((t, chats)))
+    r = client.post("/settings/system", headers=ORIGIN,
+                    data={"form": "notify_test", "telegram": "on", "telegram_token": token,
+                          "chat_ids": ""})
+    assert r.status_code == 200 and token not in r.text
+    assert CredentialStore(paths.credentials_file).load().telegram_token == token
+    cfg = config.load(paths.config_file)
+    assert cfg.notify.telegram and cfg.notify.chat_ids == "4711"  # found by itself
+    assert sent == [(token, ["4711"])]
+    assert token not in client.get("/api/v1/config", headers={
+        "Authorization": f"Bearer {CredentialStore(paths.credentials_file).load().api_token}"
+    }).text
+    # an empty field keeps the token; a wrong one is refused
+    client.post("/settings/system", headers=ORIGIN,
+                data={"form": "notify", "telegram": "on", "chat_ids": "4711"})
+    assert CredentialStore(paths.credentials_file).load().telegram_token == token
+    r = client.post("/settings/system", headers=ORIGIN,
+                    data={"form": "notify", "telegram_token": "nonsense", "chat_ids": "x"})
+    assert r.status_code == 422
+
+
+def test_usb_drive_is_erased_only_when_confirmed(client, paths, monkeypatch):
+    from pishow import usb
+
+    login(client)
+    monkeypatch.setattr(usb, "available", lambda: True)
+    monkeypatch.setattr(usb, "drives", lambda: [usb.Drive("sda", 32 * 10**9, "SanDisk", "Ultra")])
+    formatted = []
+    monkeypatch.setattr(usb, "format_drive", lambda name: formatted.append(name))
+    page = client.get("/settings/system").text
+    assert "SanDisk Ultra" in page and "32 GB" in page
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "usb_format", "disk": "sda"})
+    assert formatted == [] and "Select “Erase all data on this drive” first." in r.text
+    r = client.post("/settings/system", headers=ORIGIN,
+                    data={"form": "usb_format", "disk": "sdz", "erase": "on"})
+    assert formatted == []  # not a connected drive
+    client.post("/settings/system", headers=ORIGIN,
+                data={"form": "usb_format", "disk": "sda", "erase": "on"})
+    assert formatted == ["sda"]
+    assert config.load(paths.config_file).system.cache_dir == str(usb.MOUNT_POINT)
+
+
+def test_password_managers_only_see_sign_in_fields(client):
+    import re
+
+    login(client)
+    for url in ("/settings/system", "/settings/sources/local", "/settings/slideshow",
+                "/settings/sources/new?type=webdav"):
+        page = client.get(url).text
+        for form in re.findall(r"<form[^>]*>", page):
+            if 'action="/logout"' in form:
+                continue
+            assert 'data-lpignore="true"' in form or "password" in page[page.index(form):
+                                                                        page.index(form) + 400]
+        for field in re.findall(r"<input[^>]*>", page):
+            if 'type="hidden"' in field or 'type="checkbox"' in field or 'type="file"' in field:
+                continue
+            if 'name="current"' in field or 'name="password2"' in field or (
+                    'name="password"' in field and 'id="password"' in field):
+                continue  # the password change form is a sign-in form
+            assert 'autocomplete="off"' in field, field
+    assert 'autocomplete="current-password"' in client.get("/login").text
+
+
+def test_favorite_and_hide(client, paths):
+    image_id = client.app.state.core.conn.execute("SELECT id FROM images").fetchone()[0]
+    page = client.get(f"/image/{image_id}").text
+    assert f'action="/image/{image_id}/mark"' in page and 'value="favorite"' in page
+    r = client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN, json={"favorite": True})
+    assert r.status_code == 200 and r.json()["favorite"] is True and r.json()["hidden"] is False
+    assert client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN,
+                        json={"favorite": "yes"}).status_code == 400
+    assert client.patch("/api/v1/images/999", headers=ORIGIN,
+                        json={"hidden": True}).status_code == 404
+    assert 'value="unfavorite"' in client.get(f"/image/{image_id}").text
+    r = client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": "hide", "back": "/"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    r = client.post(f"/image/{image_id}/mark", headers=ORIGIN,
+                    data={"mark": "hide", "back": "https://evil.example/"}, follow_redirects=False)
+    assert r.headers["location"] == f"/image/{image_id}"
+    assert client.post(f"/image/{image_id}/mark", headers=ORIGIN,
+                       data={"mark": "x"}).status_code == 400
+    row = client.app.state.core.image(image_id)
+    assert row["hidden"] == 1 and row["favorite"] == 1
+    assert client.get("/settings/hidden", follow_redirects=False).status_code == 303  # admin
+    login(client)
+    assert "Hidden pictures (1)" in client.get("/settings/slideshow").text
+    page = client.get("/settings/hidden").text
+    assert f'value="{image_id}"' in page
+    r = client.post("/settings/hidden", headers=ORIGIN, data={"id": str(image_id)})
+    assert r.status_code == 200 and "1 picture is shown again." in r.text
+    assert client.app.state.core.image(image_id)["hidden"] == 0
+
+
+def test_slideshow_weight_slider(client, paths):
+    login(client)
+    page = client.get("/settings/slideshow").text
+    assert 'type="range" name="weight_local"' in page and 'data-mix-bar' in page
+    assert 'width="100.0"' in page
+    form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
+            "fit": "blur", "mix": "weights", "favorites": "often", "new_pictures": "more",
+            "weight_local": "3", "every_n_local": "0"}
+    assert client.post("/settings/slideshow", headers=ORIGIN, data=form).status_code == 200
+    cfg = config.load(paths.config_file)
+    assert cfg.source("local").weight == "more"
+    assert cfg.slideshow.favorites == "often" and cfg.slideshow.new_pictures == "more"

@@ -19,6 +19,9 @@
   --accent: #4a9d6c; --accent-hover: #62b383; --on-accent: #0b1a12;
   --accent-soft: rgba(74, 157, 108, .18);
   --ok-text: #4cd964; --warn-text: #ffb454; --err-text: #ff8a8a;
+  /* sources in the share bar of Settings › Slideshow */
+  --mix-1: #4a9d6c; --mix-2: #5b8def; --mix-3: #e5a23a; --mix-4: #c46fd6; --mix-5: #48b8c4;
+  --mix-6: #d9655b;
   /* drawings of the screen: a photo looks the same in both themes */
   --sky-1: #f3a65a; --sky-2: #6b5b95; --sun: #ffe29a; --land: #2c2f3a;
 }
@@ -29,6 +32,8 @@
   --accent: #004225; --accent-hover: #0b5a35; --on-accent: #ffffff;
   --accent-soft: rgba(0, 66, 37, .12);
   --ok-text: #1f7a3a; --warn-text: #9a5b00; --err-text: #c62828;
+  --mix-1: #00603a; --mix-2: #2f62c8; --mix-3: #b87300; --mix-4: #9441a8; --mix-5: #11808c;
+  --mix-6: #b8392f;
   --sky-1: #f3a65a; --sky-2: #6b5b95; --sun: #ffe29a; --land: #2c2f3a;
 }
 * { box-sizing: border-box; }
@@ -65,6 +70,9 @@ main:focus { outline: none; }
   min-height: 60px; padding: 8px 20px; background: var(--bg);
 }
 .brand { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-weight: var(--fw); white-space: nowrap; justify-self: start; }
+/* the name of this frame beside the product name, quieter (like the host name in Pi-hole) */
+.frame-name { min-width: 0; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: 400; }
+.brand { min-width: 0; }
 .top nav { display: flex; gap: 2px; justify-content: center; }
 .top nav a {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px;
@@ -275,6 +283,19 @@ details summary { cursor: pointer; color: var(--muted); margin: .5rem 0; }
 .mix-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
 .mix-controls label { display: flex; align-items: center; gap: 8px; font-size: .9em; }
 .mix-controls select { width: auto; }
+.mix-controls input[type=range] { width: 9rem; accent-color: var(--accent); padding: 0; }
+.mix-controls output { min-width: 6ch; }
+.mix-bar { display: block; width: 100%; height: 28px; margin: 4px 0 8px; border-radius: var(--radius-ctl); background: var(--surface-2); }
+.mix-bar rect { stroke: var(--surface); stroke-width: .4; vector-effect: non-scaling-stroke; }
+.mix .dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.mix-bar .c0, .mix .dot.c0 { fill: var(--mix-1); background: var(--mix-1); }
+.mix-bar .c1, .mix .dot.c1 { fill: var(--mix-2); background: var(--mix-2); }
+.mix-bar .c2, .mix .dot.c2 { fill: var(--mix-3); background: var(--mix-3); }
+.mix-bar .c3, .mix .dot.c3 { fill: var(--mix-4); background: var(--mix-4); }
+.mix-bar .c4, .mix .dot.c4 { fill: var(--mix-5); background: var(--mix-5); }
+.mix-bar .c5, .mix .dot.c5 { fill: var(--mix-6); background: var(--mix-6); }
+.marks { margin-top: 12px; }
+button.favorite .icon { color: var(--accent); fill: var(--accent); }
 .mix-controls input { width: 5.5rem; }
 .toc ol { margin: 0; padding-left: 1.4em; columns: 2 16rem; column-gap: 2rem; }
 .toc li { margin: 2px 0; break-inside: avoid; }
@@ -356,6 +377,16 @@ details.advanced[open] > summary::after { content: "–"; }
 /* cache: used space as a meter, the empty button on the same line */
 .used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
 .used meter { flex: 1 1 160px; height: 8px; }
+.cache-sources { margin: -6px 0 14px; padding-left: 20px; color: var(--muted); }
+.usb-drive { padding: 12px 0; border-top: 1px solid var(--line); }
+.usb-drive p { margin: 0 0 8px; }
+/* pictures to select (uploads): a thumbnail with a check box, the name below */
+.pick-grid { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.pick-grid label { display: grid; gap: 4px; position: relative; cursor: pointer; }
+.pick-grid input { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; }
+.pick-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-ctl); background: var(--surface-2); }
+.pick-grid input:checked ~ img { outline: 3px solid var(--err); outline-offset: -3px; }
+.pick-grid span { font-size: .85em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 details.more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
 /* picture info: the drawing beside the fields on wide screens and stays in view */
 .form.with-preview { max-width: 1100px; }

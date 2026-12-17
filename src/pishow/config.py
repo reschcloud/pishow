@@ -33,8 +33,13 @@ SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav
                 "smb")
 DOWNLOAD_TYPES = ("dropbox_link", "image_url")  # fetched by sources/download.py, not rclone
 MIXES = ("pictures", "weights")  # shuffle: every picture equally often, or by source weight
-WEIGHTS = ("rare", "normal", "often")
-WEIGHT_VALUES = {"rare": 1.0, "normal": 3.0, "often": 9.0}
+# a slider with 5 steps (ADR 0027); rare, normal and often keep their values of ADR 0017
+WEIGHTS = ("rare", "less", "normal", "more", "often")
+WEIGHT_VALUES = {"rare": 1.0, "less": 2.0, "normal": 3.0, "more": 5.0, "often": 9.0}
+# favorites and new pictures in shuffle: how many times as often as the other pictures
+BOOSTS = ("normal", "more", "often")
+BOOST_VALUES = {"normal": 1.0, "more": 2.0, "often": 4.0}
+NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5  # every source but image_url
 MAX_IMAGE_URLS = 20
 QR_POSITIONS = ("off", *POSITIONS)
@@ -44,10 +49,16 @@ PUBLIC_ACCESS = ("off", "view", "control")
 LANGUAGES = ("", "de", "en")  # "" = follow the system locale (display) / browser (web)
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+# Telegram chat IDs: numbers (groups negative) or @channelname, separated by commas
+_CHAT_IDS = re.compile(r"^\s*((-?\d{1,20}|@[A-Za-z0-9_]{5,32})\s*(,\s*|$))*$")
+_LABEL = re.compile(r"^[^\x00-\x1f\x7f]{0,40}$")  # one line, at most 40 characters
 
 
 def _choice(*values: Any) -> dict[str, Any]:
     return {"choices": values}
+
+
+MIN_INTERVAL_S = 15  # fixed, not a setting
 
 
 def _range(lo: float, hi: float) -> dict[str, Any]:
@@ -56,12 +67,17 @@ def _range(lo: float, hi: float) -> dict[str, Any]:
 
 @dataclass
 class Slideshow:
-    interval_s: int = field(default=30, metadata=_range(3, 86400))
+    # at least MIN_INTERVAL_S: loading, scaling and caching the next pictures run meanwhile
+    interval_s: int = field(default=30, metadata=_range(MIN_INTERVAL_S, 86400))
     order: str = field(default="shuffle", metadata=_choice(*ORDERS))
     transition: str = field(default="fade", metadata=_choice(*TRANSITIONS))
     transition_s: float = field(default=1.0, metadata=_range(0.2, 5))
     fit: str = field(default="blur", metadata=_choice(*FITS))
+    # Ken Burns: a picture that fills the screen moves slowly across it (display/app.py)
+    motion: bool = False
     mix: str = field(default="pictures", metadata=_choice(*MIXES))
+    favorites: str = field(default="more", metadata=_choice(*BOOSTS))  # shuffle only
+    new_pictures: str = field(default="normal", metadata=_choice(*BOOSTS))  # shuffle only
     sources: list[str] = field(default_factory=list)  # empty: all enabled sources
     # one text per line: pictures whose name, path or metadata hold one of them (any case)
     # are not loaded and not shown
@@ -84,6 +100,8 @@ class Overlay:
     qr_position: str = field(default="off", metadata=_choice(*QR_POSITIONS))  # web address
     qr_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
     qr_text: str = ""  # what the QR code holds; empty: the address of the web interface
+    # {place} from the GPS position when the picture names no place (geo.py, ADR 0025)
+    gps_place: bool = True
 
 
 @dataclass
@@ -116,6 +134,8 @@ class Companion:
 
 @dataclass
 class System:
+    # name of this frame in the title bar, the browser tab and messages; empty: host name
+    name: str = field(default="", metadata={"pattern": _LABEL})
     update_check: bool = True
     auto_update: bool = False  # install new pishow releases by itself (ADR 0010)
     update_from: str = field(default="03:00", metadata={"pattern": _TIME})
@@ -163,12 +183,23 @@ class Source:
 
 
 @dataclass
+class Notify:
+    # Telegram messages to the operator (ADR 0023); the bot token is in credentials.toml
+    telegram: bool = False
+    chat_ids: str = field(default="", metadata={"pattern": _CHAT_IDS})
+
+    def chat_id_list(self) -> list[str]:
+        return [c.strip() for c in self.chat_ids.split(",") if c.strip()]
+
+
+@dataclass
 class Config:
     slideshow: Slideshow = field(default_factory=Slideshow)
     overlay: Overlay = field(default_factory=Overlay)
     display: Display = field(default_factory=Display)
     companion: Companion = field(default_factory=Companion)
     system: System = field(default_factory=System)
+    notify: Notify = field(default_factory=Notify)
     sources: list[Source] = field(default_factory=list)
 
     def source(self, source_id: str) -> Source | None:
@@ -240,7 +271,7 @@ def _build(cls: Any, data: dict[str, Any], prefix: str, strict: bool) -> Any:
     return obj
 
 
-def _legacy(data: dict[str, Any]) -> dict[str, Any]:
+def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
     """Keys of older releases under their new names (the file is rewritten on save)."""
     overlay = data.get("overlay")
     if isinstance(overlay, dict) and "background" in overlay and "background_pct" not in overlay:
@@ -248,6 +279,11 @@ def _legacy(data: dict[str, Any]) -> dict[str, Any]:
         with contextlib.suppress(TypeError, ValueError):
             overlay["background_pct"] = round(float(overlay.pop("background")) * 100)
         data = {**data, "overlay": overlay}
+    show = data.get("slideshow")
+    if not strict and isinstance(show, dict) and "interval_s" in show:  # older: from 3 s
+        with contextlib.suppress(TypeError, ValueError):
+            if float(show["interval_s"]) < MIN_INTERVAL_S:
+                data = {**data, "slideshow": {**show, "interval_s": MIN_INTERVAL_S}}
     system = data.get("system")
     if isinstance(system, dict) and "max_library_gb" in system and "cache_gb" not in system:
         data = {**data, "system": {**system, "cache_gb": system["max_library_gb"]}}
@@ -256,9 +292,9 @@ def _legacy(data: dict[str, Any]) -> dict[str, Any]:
 
 def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
     """Build a Config. ``strict``: raise ConfigError instead of falling back to defaults."""
-    data = _legacy(data)
+    data = _legacy(data, strict)
     cfg = Config()
-    for section in ("slideshow", "overlay", "display", "companion", "system"):
+    for section in ("slideshow", "overlay", "display", "companion", "system", "notify"):
         raw = data.get(section)
         if isinstance(raw, dict):
             cls = type(getattr(cfg, section))

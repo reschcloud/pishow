@@ -20,7 +20,19 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from pishow import cache, examples, i18n, overlay, selfupdate, system, updatecheck, wifi
+from pishow import (
+    cache,
+    examples,
+    i18n,
+    notify,
+    overlay,
+    selfupdate,
+    system,
+    updatecheck,
+    uploads,
+    usb,
+    wifi,
+)
 from pishow import config as config_mod
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
@@ -96,11 +108,13 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     if isinstance(row.get("keywords"), list):
         row["keywords"] = ", ".join(row["keywords"])
     src = core(request).config().source(row.get("source_id", ""))
-    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""))
+    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""),
+                          gps_place=core(request).config().overlay.gps_place)
     taken = " ".join(v for v in (vals["date"], vals["time"]) if v)
     facts = [("meta_date_taken", taken), ("meta_place", vals["place"]),
              ("meta_camera", vals["camera"]), ("meta_source", vals["source"])]
     return {"id": row["id"], "title": vals["title"] or vals["filename"],
+            "favorite": bool(row.get("favorite")), "hidden": bool(row.get("hidden")),
             "facts": [(i18n.t(lang, key), value) for key, value in facts]}
 
 
@@ -111,7 +125,8 @@ def _meta_rows(request: Request, image: dict[str, Any] | Any) -> list[tuple[str,
     if isinstance(row.get("keywords"), list):
         row["keywords"] = ", ".join(row["keywords"])
     src = core(request).config().source(row.get("source_id", ""))
-    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""))
+    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""),
+                          gps_place=core(request).config().overlay.gps_place)
     out = []
     for key in ("title", "description", "date", "time", "place", "camera", "lens", "exposure",
                 "keywords", "rating", "folder", "filename", "source"):
@@ -135,7 +150,76 @@ async def image_page(request: Request) -> Response:
     if row["gps_lat"] is not None and row["gps_lon"] is not None:
         osm = (f"https://www.openstreetmap.org/?mlat={row['gps_lat']}&mlon={row['gps_lon']}"
                f"#map=15/{row['gps_lat']}/{row['gps_lon']}")
-    return render(request, "image.html", image=row, meta=_meta_rows(request, row), osm=osm)
+    return render(request, "image.html", image=row, meta=_meta_rows(request, row), osm=osm,
+                  uploaded=row["source_id"] == uploads.SOURCE_ID)
+
+
+async def uploads_page(request: Request) -> Response:
+    """The uploaded pictures, to delete single ones."""
+    if (r := _need(request, "admin")) is not None:
+        return r
+    c = core(request)
+    deleted = 0
+    if request.method == "POST":
+        form = await request.form()
+        ids = [int(v) for v in form.getlist("id") if str(v).isdigit()]
+        deleted = await run_in_threadpool(uploads.delete, c.paths, c.conn, ids)
+        if deleted:
+            await run_in_threadpool(c.display, "reload")
+    elif request.query_params.get("deleted"):
+        deleted = 1
+    return render(request, "uploads.html", deleted=deleted,
+                  pictures=await run_in_threadpool(uploads.pictures, c.conn))
+
+
+async def image_delete(request: Request) -> Response:
+    require(request, "admin")
+    c = core(request)
+    try:
+        image_id = int(request.path_params["image_id"])
+    except ValueError as exc:
+        raise HTTPException(404) from exc
+    if not await run_in_threadpool(uploads.delete, c.paths, c.conn, [image_id]):
+        raise HTTPException(404)
+    await run_in_threadpool(c.display, "reload")
+    return _redirect("/settings/uploads?deleted=1")
+
+
+MARKS = {"favorite": {"favorite": True}, "unfavorite": {"favorite": False},
+         "hide": {"hidden": True}, "unhide": {"hidden": False}}
+
+
+async def image_mark(request: Request) -> Response:
+    """Favorite or hide a picture from the live view or its page (ADR 0027)."""
+    require(request, "control")
+    form = await request.form()
+    marks = MARKS.get(str(form.get("mark", "")))
+    try:
+        image_id = int(request.path_params["image_id"])
+    except ValueError as exc:
+        raise HTTPException(404) from exc
+    if marks is None:
+        raise HTTPException(400)
+    if not await run_in_threadpool(core(request).mark, image_id, **marks):
+        raise HTTPException(404)
+    back = str(form.get("back", ""))
+    return _redirect(back if back in ("/", "/settings/hidden") else f"/image/{image_id}")
+
+
+async def hidden_page(request: Request) -> Response:
+    """The hidden pictures, to show them again."""
+    if (r := _need(request, "admin")) is not None:
+        return r
+    c = core(request)
+    shown = 0
+    if request.method == "POST":
+        form = await request.form()
+        for value in form.getlist("id"):
+            if str(value).isdigit() and await run_in_threadpool(c.mark, int(value),
+                                                                  hidden=False):
+                shown += 1
+    return render(request, "hidden.html", shown=shown,
+                  pictures=await run_in_threadpool(c.hidden))
 
 
 async def control(request: Request) -> Response:
@@ -294,6 +378,8 @@ async def section(request: Request) -> Response:
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
         extra.update(mix_rows=_mix_rows(c, cfg, current), weights=config_mod.WEIGHTS,
+                     hidden_count=c.conn.execute(
+                         "SELECT COUNT(*) FROM images WHERE hidden = 1").fetchone()[0],
                      weight_values=config_mod.WEIGHT_VALUES)
     return render(request, "section.html", section=name, fields=fields_, saved=saved,
                   errors=errors, sources=cfg.sources, status_code=422 if errors else 200,
@@ -313,6 +399,8 @@ def _parse_mix(form: Any, sources: list[Source]) -> tuple[list[Source], dict[str
     out, errors = [], {}
     for src in sources:
         weight = str(form.get(f"weight_{src.id}", src.weight))
+        if weight.isdigit() and int(weight) < len(config_mod.WEIGHTS):  # the slider's step
+            weight = config_mod.WEIGHTS[int(weight)]
         every = str(form.get(f"every_n_{src.id}", src.every_n)).strip() or "0"
         if weight not in config_mod.WEIGHTS:
             weight = src.weight
@@ -341,8 +429,15 @@ def _mix_rows(c: Any, cfg: Any, show: Any) -> list[dict[str, Any]]:
             return "–"
         return "< 1 %" if 0 < value < 0.01 else f"{round(value * 100)} %"
 
-    return [{"src": s, "count": counts.get(s.id, 0), "chosen": s.id in chosen,
-             "share": pct(share.get(s.id))} for s in cfg.sources]
+    rows = [{"src": s, "count": counts.get(s.id, 0), "chosen": s.id in chosen,
+             "share": pct(share.get(s.id)), "step": config_mod.WEIGHTS.index(s.weight),
+             "color": i % 6} for i, s in enumerate(cfg.sources)]
+    x = 0.0
+    for r in rows:  # the segments of the share bar, in percent of its width
+        width = round(share.get(r["src"].id, 0.0) * 100, 2)
+        r["bar"] = (round(x, 2), width)
+        x += width
+    return rows
 
 
 def _slug(text: str, taken: set[str]) -> str:
@@ -371,6 +466,7 @@ async def sources(request: Request) -> Response:
     return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
                   chosen=c.config().slideshow.sources,
                   saved=saved, rejected=rejected, max_files=MAX_UPLOAD_FILES,
+                  uploaded=counts.get(uploads.SOURCE_ID, 0),
                   status_code=422 if rejected and not saved else 200)
 
 
@@ -440,8 +536,20 @@ async def source_edit(request: Request) -> Response:
     return render(request, "source.html", src=src, fields=fields_, is_new=not source_id,
                   drives=cache.drives(),
                   saved=request.query_params.get("saved") == "1", has_password=has_password,
-                  runs=runs, message=message, log=c.sync.log_text(src.id) if source_id else "",
+                  cleared=request.query_params.get("cleared") == "1",
+                  cached=_source_cache(c, src) if source_id else None, runs=runs,
+                  message=message, log=c.sync.log_text(src.id) if source_id else "",
                   syncing=c.sync.current == src.id, status_code=422 if errors else 200)
+
+
+def _source_cache(c: Any, src: Any) -> dict[str, int] | None:
+    """Pictures of a remote folder in the cache and in its last listing."""
+    if not cache.is_cached_source(src):
+        return None
+    count, used = cache.usage_by_source(c.conn).get(src.id, (0, 0))
+    listed = c.conn.execute("SELECT COUNT(*) FROM images WHERE source_id = ?",
+                            (src.id,)).fetchone()[0]
+    return {"count": count, "used": used, "listed": int(listed)}
 
 
 async def source_action(request: Request) -> Response:
@@ -476,23 +584,24 @@ async def source_action(request: Request) -> Response:
                       is_new=False, saved=False, test=result, runs=c.sync.runs(src.id),
                       has_password=src.id in c.credentials.load().source_passwords,
                       log=c.sync.log_text(src.id), syncing=c.sync.current == src.id,
-                      message="")
+                      cached=_source_cache(c, src), message="")
     if action == "delete":
         if c.sync.current == src.id:
             c.sync.cancel()
         await run_in_threadpool(
             c.save_config, replace(cfg, sources=[s for s in cfg.sources if s.id != src.id]), True)
         c.credentials.set_source_password(src.id, None)
-        form = await request.form()
-        if c.sync.current == src.id:
-            c.sync.cancel()
-        if src.remote and form.get("delete_files") == "on":
-            await run_in_threadpool(c.sync.remove_source_files, src.id)
         return _redirect("/settings/sources")
+    if action == "clear_cache" and cache.is_cached_source(src):
+        await run_in_threadpool(cache.clear, c.conn, src.id)
+        await run_in_threadpool(_remove_cache_strays, c, src.id)
+        return _redirect(f"/settings/sources/{src.id}?cleared=1")
     raise HTTPException(404)
 
 
 UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
+NOTIFY_FIELDS = ["telegram", "chat_ids"]
+TELEGRAM_TOKEN = re.compile(r"^\d{5,20}:[A-Za-z0-9_-]{30,60}$")  # as @BotFather gives it
 CACHE_FIELDS = ["cache", "cache_gb"]
 
 
@@ -504,7 +613,9 @@ def _cache_info(c: Any) -> dict[str, Any]:
     if current and current not in choices:
         choices.append(current)
     auto = replace(cfg, system=replace(cfg.system, cache=True, cache_gb=0))
+    by_source = cache.usage_by_source(c.conn)
     return {"count": count, "used": used,
+            "sources": [(s.name, *by_source[s.id]) for s in cfg.sources if s.id in by_source],
             "limit": cache.limit_bytes(cfg, c.paths, c.conn),
             "auto_limit": cache.limit_bytes(auto, c.paths, c.conn),
             "remote": any(cache.is_cached_source(s) for s in cfg.sources),
@@ -512,12 +623,12 @@ def _cache_info(c: Any) -> dict[str, Any]:
             "problem": cache.drive_problem(cfg, c.paths)}
 
 
-def _remove_cache_strays(c: Any) -> None:
+def _remove_cache_strays(c: Any, only: str | None = None) -> None:
     """After emptying: remove what an earlier cache place left on the drive or the card."""
     place = cache.root(c.config(), c.paths)
     for base in {c.paths.library, place}:
         for src in c.config().sources:
-            if cache.is_cached_source(src):
+            if cache.is_cached_source(src) and only in (None, src.id):
                 cache.remove_strays(c.conn, base / src.id)
 
 
@@ -526,7 +637,7 @@ async def system_page(request: Request) -> Response:
         return r
     c = core(request)
     cfg = c.config()
-    message, errors = "", {}
+    message, errors, notify_error, usb_error = "", {}, "", ""
     if request.method == "POST":
         form = await request.form()
         what = form.get("form")
@@ -583,6 +694,53 @@ async def system_page(request: Request) -> Response:
         elif what == "token":
             c.credentials.update(api_token=new_token())
             message = "token_renewed"
+        elif what in ("notify", "notify_test"):
+            notify_cfg, errors = forms.parse(form, config_mod.Notify, NOTIFY_FIELDS, cfg.notify)
+            token = str(form.get("telegram_token", "")).strip()
+            if token and not TELEGRAM_TOKEN.match(token):
+                errors["telegram_token"] = "invalid"
+            if not errors and what == "notify_test" and not notify_cfg.chat_ids:
+                saved_token = token or c.credentials.load().telegram_token
+                if saved_token:  # the chats that wrote to the bot: no ID to look up
+                    try:
+                        found = await run_in_threadpool(notify.find_chats, saved_token)
+                    except RuntimeError as exc:
+                        found, notify_error = [], str(exc)
+                    notify_cfg = replace(notify_cfg, chat_ids=", ".join(found))
+            if not errors:
+                if token:
+                    c.credentials.update(telegram_token=token)
+                cfg = replace(cfg, notify=notify_cfg)
+                c.save_config(cfg)
+                message = "saved"
+                if what == "notify_test" and not notify_error:
+                    notify_error = await run_in_threadpool(c.notifier.test)
+                    if notify_error == "missing":
+                        notify_error = i18n.t(language(request), "notify_missing")
+                    message = "" if notify_error else "notify_test_sent"
+        elif what == "usb_format":
+            name = str(form.get("disk", ""))
+            if form.get("erase") != "on":
+                usb_error = "not_confirmed"
+            elif not any(d.name == name for d in await run_in_threadpool(usb.drives)):
+                usb_error = "invalid"
+            else:
+                usb_error = await run_in_threadpool(usb.format_drive, name) or ""
+            if not usb_error:  # from now on the cache lives there
+                cfg = replace(cfg, system=replace(cfg.system, cache=True,
+                                                  cache_dir=str(usb.MOUNT_POINT)))
+                c.save_config(cfg)
+                message = "usb_formatted"
+        elif what == "usb_eject":
+            usb_error = await run_in_threadpool(usb.eject) or ""
+            if not usb_error:
+                message = "usb_ejected"
+        elif what == "name":
+            system_cfg, errors = forms.parse(form, config_mod.System, ["name"], cfg.system)
+            if not errors:
+                cfg = replace(cfg, system=system_cfg)
+                c.save_config(cfg)
+                message = "saved"
         elif what == "updates":
             system_cfg, errors = forms.parse(form, config_mod.System, UPDATE_FIELDS, cfg.system)
             if not errors:
@@ -606,7 +764,9 @@ async def system_page(request: Request) -> Response:
     fields_ = forms.section_fields(cfg.companion, ["public", "recent_count"])
     cache_fields = forms.section_fields(cfg.system, CACHE_FIELDS)
     update_fields = forms.section_fields(cfg.system, UPDATE_FIELDS)
-    for f in fields_ + update_fields + cache_fields:
+    name_fields = forms.section_fields(cfg.system, ["name"])
+    notify_fields = forms.section_fields(cfg.notify, NOTIFY_FIELDS)
+    for f in fields_ + update_fields + cache_fields + name_fields + notify_fields:
         f.error = errors.get(f.name, "")
     info = await run_in_threadpool(system.info, c.paths.data_dir)
     display = await run_in_threadpool(c.display, "status")
@@ -616,7 +776,13 @@ async def system_page(request: Request) -> Response:
                   info=info, display=display, cache_info=_cache_info(c), cache_fields=cache_fields,
                   token=c.credentials.load().api_token,
                   auto_updates=auto_updates, self_update=self_update,
-                  update_fields=update_fields,
+                  update_fields=update_fields, name_fields=name_fields,
+                  notify_fields=notify_fields, notify_error=notify_error,
+                  usb={"available": usb.available(),
+                       "drives": await run_in_threadpool(usb.drives) if usb.available() else []},
+                  usb_error=usb_error, usb_mount=str(usb.MOUNT_POINT),
+                  telegram_token_set=bool(c.credentials.load().telegram_token),
+                  disk_low=system.disk_low(info.get("disk")),
                   update_available=updatecheck.available(VERSION),
                   update_command=updatecheck.UPDATE_COMMAND,
                   tls_info=tls.info(c.paths) if request.app.state.https_port else {},
@@ -715,6 +881,10 @@ async def api_page(request: Request) -> Response:
 routes = [
     Route("/", home),
     Route("/image/{image_id}", image_page),
+    Route("/image/{image_id}/delete", image_delete, methods=["POST"]),
+    Route("/image/{image_id}/mark", image_mark, methods=["POST"]),
+    Route("/settings/hidden", hidden_page, methods=["GET", "POST"]),
+    Route("/settings/uploads", uploads_page, methods=["GET", "POST"]),
     Route("/control/{action}", control, methods=["POST"]),
     Route("/login", login, methods=["GET", "POST"]),
     Route("/logout", logout, methods=["POST"]),

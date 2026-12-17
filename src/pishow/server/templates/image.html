@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_macros.html" as m with context %}
 {% block title %}{{ image.title or image.relpath }} – pishow{% endblock %}
 {% block content %}
 <section class="card detail">
@@ -6,10 +7,12 @@
   <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
   <div class="actions">
     {% if can_control and image.status == 'ok' %}
-    <form method="post" action="/control/show"><input type="hidden" name="id" value="{{ image.id }}"><button type="submit" class="primary">{{ icon('slideshow') }}<span>{{ t('show_on_frame') }}</span></button></form>
+    <form {{ no_pm }} method="post" action="/control/show"><input type="hidden" name="id" value="{{ image.id }}"><button type="submit" class="primary">{{ icon('slideshow') }}<span>{{ t('show_on_frame') }}</span></button></form>
     {% endif %}
+    {% if can_control %}{{ m.marks(image) }}{% endif %}
     <a class="button" href="/api/v1/images/{{ image.id }}/original" download>{{ icon('download') }}<span>{{ t('original') }}</span></a>
     {% if osm %}<a class="button" href="{{ osm }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}<span>{{ t('show_on_map') }}</span></a>{% endif %}
+    {% if is_admin and uploaded %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/delete" data-confirm="{{ t('upload_delete_confirm') }}"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></form>{% endif %}
   </div>
 </section>
 {% endblock %}

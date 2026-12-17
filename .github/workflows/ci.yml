@@ -42,7 +42,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: shellcheck
         run: |
-          files=$(git ls-files '*.sh')
+          files="$(git ls-files '*.sh' 'src/pishow/sbin/*')"
           [ -z "$files" ] || shellcheck -s sh -S warning $files
 
   secrets:

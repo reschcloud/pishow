@@ -1,6 +1,6 @@
 # 0018 – Remote folders are listed, and pictures are loaded into a limited cache
 
-- Status: accepted
+- Status: accepted; the deletion check is superseded by 0022
 - Date: 2026-12-16
 
 ## Context

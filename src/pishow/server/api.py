@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import mimetypes
 import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -17,10 +19,10 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from pishow import cache, db, selfupdate, system, updatecheck, uploads
+from pishow import cache, db, geo, selfupdate, system, updatecheck, uploads
 from pishow import config as config_mod
 from pishow.indexer import preview_path
-from pishow.server.common import core, require
+from pishow.server.common import core, frame_name, require
 from pishow.version import VERSION
 
 IMAGE_FIELDS = (
@@ -28,10 +30,15 @@ IMAGE_FIELDS = (
     "exposure_time", "f_number", "iso", "focal_length", "gps_lat", "gps_lon", "title",
     "description", "keywords", "rating", "place",
 )
+MARKS = ("favorite", "hidden")  # set with PATCH (ADR 0027)
 
 
 def image_json(row: sqlite3.Row) -> dict[str, Any]:
     data = {k: row[k] for k in IMAGE_FIELDS}
+    if not data["place"] and row["geo_place"]:  # from the GPS position (ADR 0025)
+        data["place"] = geo.label("en", row["geo_place"], row["geo_country"])
+    for key in MARKS:
+        data[key] = bool(row[key])
     data["keywords"] = [k.strip() for k in (row["keywords"] or "").split(",") if k.strip()]
     if "shown_at" in row.keys():  # noqa: SIM118 – sqlite3.Row has no __contains__ for keys
         data["shown_at"] = row["shown_at"]
@@ -50,6 +57,7 @@ async def status_data(request: Request) -> dict[str, Any]:
         current = image_json(row) if row else None
     return {
         "version": VERSION,
+        "name": frame_name(c.config()),
         "display": display or {"ok": False},
         "image": current,
         "sync": {"running": c.sync.current},
@@ -120,6 +128,28 @@ def _row_or_404(request: Request) -> sqlite3.Row:
 
 
 async def image(request: Request) -> Response:
+    if request.method == "DELETE":  # only uploaded pictures; the others belong to a source
+        require(request, "admin")
+        c = core(request)
+        row = _row_or_404(request)
+        if row["source_id"] != uploads.SOURCE_ID:
+            return JSONResponse({"ok": False, "error": "not_uploaded"}, status_code=409)
+        await run_in_threadpool(uploads.delete, c.paths, c.conn, [row["id"]])
+        await run_in_threadpool(c.display, "reload")
+        return JSONResponse({"ok": True})
+    if request.method == "PATCH":  # favorite / hidden, like the buttons in the live view
+        require(request, "control")
+        c = core(request)
+        row = _row_or_404(request)
+        try:
+            body = await request.json()
+            marks = {k: body[k] for k in MARKS if k in body}
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, "expected a JSON object") from exc
+        if not marks or not all(isinstance(v, bool) for v in marks.values()):
+            raise HTTPException(400, 'expected {"favorite": true|false, "hidden": true|false}')
+        await run_in_threadpool(c.mark, row["id"], **marks)
+        return JSONResponse(image_json(c.image(row["id"])))
     require(request, "view")
     return JSONResponse(image_json(_row_or_404(request)))
 
@@ -131,9 +161,19 @@ async def image_file(request: Request) -> Response:
     c = core(request)
     headers = {"Cache-Control": "private, max-age=3600"}
     path = Path(row["path"])
+    if kind == "original" and row["remote"]:
+        # the cache holds a copy in screen size (ADR 0021): the original comes from its source
+        src = c.config().source(row["source_id"])
+        if not cache.is_cached_source(src):
+            raise HTTPException(404)
+        assert src is not None
+        return StreamingResponse(
+            cache.stream_original(c.paths, src, row["relpath"]),
+            media_type=mimetypes.guess_type(row["relpath"])[0] or "application/octet-stream",
+            headers={**headers, "Content-Disposition":
+                     f"inline; filename*=UTF-8''{quote(Path(row['relpath']).name)}"})
     if row["remote"] and not path.is_file() and (
-            kind == "original" or not preview_path(c.paths, row["id"],
-                                                   "t" if kind == "thumb" else "l").exists()):
+            not preview_path(c.paths, row["id"], "t" if kind == "thumb" else "l").exists()):
         path = await run_in_threadpool(_load, c, row["id"])  # not in the cache (ADR 0018)
     if kind == "original":
         if not path.is_file():
@@ -288,7 +328,8 @@ async def self_update(request: Request) -> Response:
     if request.method == "GET":
         return JSONResponse(await run_in_threadpool(_self_update_state, c))
     outcome = await run_in_threadpool(c.updater.install_now)
-    codes = {"started": 202, "none": 409, "running": 409, "unavailable": 503, "failed": 503}
+    codes = {"started": 202, "none": 409, "running": 409, "unavailable": 503, "failed": 503,
+             "disk_full": 507}
     return JSONResponse({"ok": outcome == "started", "result": outcome},
                         status_code=codes[outcome])
 
@@ -373,7 +414,7 @@ routes = [
     Route("/api/v1/display/{state}", display_power, methods=["POST"]),
     Route("/api/v1/images", upload, methods=["POST"]),
     Route("/api/v1/images/recent", recent),
-    Route("/api/v1/images/{image_id}", image),
+    Route("/api/v1/images/{image_id}", image, methods=["GET", "DELETE", "PATCH"]),
     Route("/api/v1/images/{image_id}/{kind}", image_file),
     Route("/api/v1/sources", sources),
     Route("/api/v1/sources/{source_id}/sync", source_sync, methods=["POST"]),

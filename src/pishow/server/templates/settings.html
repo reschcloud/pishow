@@ -19,7 +19,7 @@
         {% for v in ('auto', 'dark', 'light') %}<label><input type="radio" name="theme" value="{{ v }}"><span>{{ t('theme_' ~ v) }}</span></label>{% endfor %}
       </div>
     </fieldset>
-    <form method="post" action="/language">
+    <form {{ no_pm }} method="post" action="/language">
       <input type="hidden" name="back" value="/settings">
       <fieldset class="segmented">
         <legend>{{ t('language') }}</legend>

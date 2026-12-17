@@ -5,10 +5,12 @@
 from __future__ import annotations
 
 import hmac
+import socket
 from importlib import resources
 from typing import Any
 from urllib.parse import urlsplit
 
+from markupsafe import Markup
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import Response
@@ -27,6 +29,13 @@ templates = Jinja2Templates(
 )
 templates.env.globals["icon"] = icon
 templates.env.globals["version"] = VERSION
+# password managers react only to the sign-in fields (standard DESIGN.md, section 1)
+templates.env.globals["no_pm"] = Markup(
+    'autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" '
+    'data-form-type="other"')
+templates.env.globals["no_pm_input"] = Markup(
+    'autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" '
+    'data-protonpass-ignore="true"')
 
 
 def core(request: Request) -> Core:
@@ -97,6 +106,11 @@ def language(request: Request) -> str:
     return i18n.pick_language(request.headers.get("accept-language"))
 
 
+def frame_name(cfg: Any) -> str:
+    """The name of this frame: set in the settings, else the host name."""
+    return cfg.system.name.strip() or socket.gethostname()
+
+
 def render(request: Request, name: str, status_code: int = 200, **context: Any) -> Response:
     lang = language(request)
     cfg = core(request).config()
@@ -116,6 +130,7 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "is_admin": access(request) == "admin",
         "can_control": allowed(request, "control"),
         "update": update,
+        "frame_name": frame_name(cfg),
         "path": request.url.path,
         "password_set": bool(core(request).credentials.load().admin_password),
         "secure": is_secure(request),

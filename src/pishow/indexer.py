@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from pishow import imaging
+from pishow import geo, imaging
 from pishow.cache import is_cached_source
 from pishow.config import Config, Source
 from pishow.paths import Paths
@@ -81,6 +81,8 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
     cols = ", ".join(row)
     marks = ", ".join(f":{c}" for c in row)
     if existing is None:
+        row["added_at"] = row["indexed_at"]
+        cols, marks = cols + ", added_at", marks + ", :added_at"
         conn.execute(f"INSERT INTO images ({cols}) VALUES ({marks})", row)
         return "added" if status == "ok" else "broken"
     # columns of the old metadata that the new read did not produce are cleared
@@ -111,6 +113,10 @@ class Indexer:
             self.running = True
             try:
                 result = self._scan(cfg, only, settle_s)
+                try:  # places of new GPS positions (also of remote pictures loaded since)
+                    geo.fill(self.conn)
+                except Exception:
+                    log.exception("places from GPS")
             finally:
                 self.running = False
             self.last_result, self.last_finished = result, _now()

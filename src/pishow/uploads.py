@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sqlite3
 import unicodedata
 from dataclasses import replace
 from pathlib import Path
@@ -93,3 +94,33 @@ def with_source(cfg: Config, paths: Paths) -> Config:
         cfg = replace(cfg, sources=[replace(s, enabled=True) if s.id == SOURCE_ID else s
                                     for s in cfg.sources])
     return examples.retire(cfg)
+
+
+def delete(paths: Paths, conn: sqlite3.Connection, image_ids: list[int]) -> int:
+    """Delete uploaded pictures (file, row, previews); other pictures are left alone.
+    Returns how many were deleted."""
+    from pishow.indexer import preview_path
+
+    base = folder(paths).resolve()
+    deleted = 0
+    for image_id in image_ids:
+        row = conn.execute("SELECT path FROM images WHERE id = ? AND source_id = ?",
+                           (image_id, SOURCE_ID)).fetchone()
+        if row is None:
+            continue
+        path = Path(row[0])
+        if path.resolve().parent != base:  # only files directly in the uploads folder
+            continue
+        path.unlink(missing_ok=True)
+        conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
+        for kind in ("t", "l"):
+            preview_path(paths, image_id, kind).unlink(missing_ok=True)
+        deleted += 1
+    return deleted
+
+
+def pictures(conn: sqlite3.Connection, limit: int = 500) -> list[sqlite3.Row]:
+    """The uploaded pictures, newest upload first."""
+    return conn.execute(
+        "SELECT id, relpath, title, taken_at, mtime FROM images WHERE source_id = ? "
+        "ORDER BY mtime DESC, id DESC LIMIT ?", (SOURCE_ID, limit)).fetchall()

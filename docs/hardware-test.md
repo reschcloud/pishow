@@ -25,6 +25,15 @@ Note model, OS, display and the result of each step; `pishow doctor` and
       reboot without it: boots, pictures come back when it is plugged in again.
 - [ ] Nextcloud (WebDAV), SFTP and SMB source: "Test connection", sync, pictures appear;
       change something on the server, next sync picks it up.
+- [ ] Cache: the source page shows "N of M pictures"; cached files are scaled to the
+      screen (`identify` or file size); "Empty the cache of this picture source" works.
+      Delete half of a remote folder: the next sync removes these pictures from the frame.
+- [ ] USB cache drive: plug in a stick, Settings › System › USB drive for the cache shows
+      maker, model and size; erase it (checkbox needed); it is mounted at
+      `/media/pishow-cache` and the cache moves there. Pull it out: the frame keeps
+      running on the card; plug it in again: mounted again. Reboot with it: mounted.
+      "Remove safely" unmounts it. The SD card and a stick mounted elsewhere are never
+      offered for erasing.
 - [ ] Overlay: date, title and "years ago" from a photo with EXIF/XMP data.
 
 ## Display
@@ -41,6 +50,10 @@ Note model, OS, display and the result of each step; `pishow doctor` and
       web interface; the power button wakes it for 10 minutes; with the display switched
       on by hand it stays awake. On a Pi 4 the setting is not offered.
 - [ ] Pi Zero 2 W: transitions smooth enough, memory does not run out over an evening.
+- [ ] Favorite and hide from the phone (live view): the hidden picture leaves the screen
+      at once and comes back from Settings › Slideshow › Hidden pictures.
+- [ ] Ken Burns effect on (Settings › Slideshow): a landscape picture on a landscape screen
+      moves smoothly, also on a Pi Zero 2 W; text and QR code stay in place.
 
 ## System
 
@@ -56,5 +69,13 @@ Note model, OS, display and the result of each step; `pishow doctor` and
 - [ ] Forgotten password: `pishow-password.txt` on the boot partition from another
       computer; the new password works after boot; an empty file leads to `/setup`.
 - [ ] Power cut while the slideshow runs: the frame comes back by itself.
+- [ ] Name of the frame (Settings › System): shown beside "pishow" and in the browser tab.
+- [ ] Settings › System › "Written to the SD card": note the value per day after one day
+      (local folder only; remote folder with cache) in `docs/backlog.md`.
+- [ ] Telegram: token from @BotFather, write to the bot, "Send test message" with an empty
+      chat ID finds the chat and the message has the frame name in line 2. Switch off the
+      WLAN of a WebDAV server: one ❌ after the next sync, one ✅ when it is back. After a
+      self-update: one ✅ "Updated to pishow X.Y.Z".
+- [ ] SD card with less than 300 MB free: "Update now" says so (no error 500).
 - [ ] Uninstall: program and services gone; with "keep", `/etc/pishow` and
       `/var/lib/pishow` are still there.

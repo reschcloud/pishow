@@ -76,17 +76,20 @@ tried yet.
   switches them off.
 - Sources: folders on the Pi or a USB disk; a Nextcloud/ownCloud share link (read-only),
   a Dropbox link, picture addresses (webcams, single files on the web),
-  Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB), synchronized
-  at an interval into a local copy – the frame keeps running when the network is down. pishow only reads
+  Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB). The source is the truth: the
+  frame lists it at an interval, loads each picture when it shows it and removes what was
+  deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "on this day"; sources mixed by weight, a webcam's newest picture after every N
-  pictures; cross-fade; whole picture with a blurred background, black bars
+  folder, "on this day"; sources mixed by weight with a slider and a bar of the shares,
+  a webcam's newest picture after every N pictures; favorites and new pictures 2 or 4
+  times as often; hide single pictures from the live view; cross-fade; whole picture with a blurred background, black bars
   or cropped, or landscape filling the screen and portrait on a blurred background;
   rotation for portrait screens (Settings › Display › Rotation).
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
   place, camera, exposure, keywords, folder … with a template you can edit; distance from
-  the edges adjustable. Optionally a QR code with the address of the web interface.
+  the edges adjustable. Without a place in the picture, the nearest town to its GPS
+  position, looked up offline. Optionally a QR code with the address of the web interface.
 - Live view for the phone: the current picture with date, place, camera and source,
   previous / pause / next / screen off, and the recently shown pictures as a list. It
   follows the frame in real time and shows at once that a button works. Installable as
@@ -97,9 +100,11 @@ tried yet.
 - REST API for scripts and home automation, including shutdown and restart
   ([docs/api.md](docs/api.md)); Settings › System › For experts › Commands lists the most used commands ready to copy.
 - Large remote folders: the frame reads only the list and loads each picture when it
-  needs it, into a cache on the SD card or a USB stick with a size you set
-  ([Cache](#cache)).
+  needs it, scaled to the screen, into a cache on the SD card or a USB stick with a size
+  you set; its use is shown per source ([Cache](#cache)). Each picture shows for at
+  least 15 seconds while the next 3 load.
 - Hide pictures by words in the file name, folder or picture info (Settings › Slideshow).
+- Ken Burns effect: pictures that fill the screen move slowly across it (Settings › Slideshow).
 - Covered screen edges: a black border of its own size at each side, with a test picture
   (Settings › Screen).
 - WLAN in the web interface (Settings › WLAN), up to 3 networks tried in order. When no
@@ -110,9 +115,14 @@ tried yet.
   or off under Settings › System; off until you switch them on.
 - Updates itself from the web interface, by a click or automatically in a time window
   (off until you switch it on), and rolls back if the new version does not start.
+- Telegram messages when a picture source fails, the SD card is almost full, the screen
+  shows no pictures or an update ended (Settings › System › Notifications; off until you
+  set it up).
+- A name for each frame in the title bar and the browser tab (Settings › System; default
+  the host name).
 - A help page in the web interface (Help in the menu) explains every setting.
 - German and English, light and dark theme. Nothing is loaded from the internet except
-  the optional daily update check.
+  the optional daily update check; Telegram messages only when you set them up.
 
 ## Configuration
 
@@ -152,8 +162,14 @@ and keeps it only when it changed. To show a webcam regularly between the photos
 placeholder `{age}` shows "5 min ago".
 
 **Mixing sources:** under **Settings › Slideshow**, "Mix in shuffle" by weight gives each
-source its share (rarely, normal, often) however many pictures it has; the list shows the
-share of each source.
+source its share however many pictures it has: a slider per source (rare … often), and a
+bar shows the share of each source while you move it.
+
+**Favorites and hidden pictures:** the heart in the live view or on the picture page marks
+a favorite; in shuffle, favorites come 2 times as often (Settings › Slideshow › Favorites:
+also 4 times or as often as the others). "New pictures" does the same for the 30 days
+after a picture came to the frame. "Hide" takes a picture out of the slideshow; Settings ›
+Slideshow › Hidden pictures shows it again.
 
 **Google Photos/Drive, iCloud, OneDrive, Amazon Photos:** not built in. Their shared links
 can only be read with an account, an API key or undocumented web pages that change
@@ -269,14 +285,25 @@ your own certificate authority for the name of the frame.
 
 ### Cache
 
-Nextcloud, WebDAV, SFTP and SMB folders are not copied completely. A sync reads only the
-list of pictures; the frame loads a picture when it shows it, and the next one while the
-current one is on screen. Loaded pictures stay in the cache until it is full; then the
-pictures loaded first leave first. Without network the frame shows the cached pictures.
+Nextcloud, WebDAV, SFTP and SMB folders are not copied. A sync reads only the list of
+pictures; the frame loads a picture when it shows it (the next 3 while the current one is
+on screen), reads its picture info and keeps a copy scaled to the screen. A larger screen
+later loads the pictures again. Loaded pictures stay in the cache until it is full; then
+the pictures loaded first leave first. Without network the frame shows the cached
+pictures. What is deleted at the source leaves the frame at the next sync, also when it
+is most of the folder. The page of a source shows how many of its pictures are cached and
+empties its part of the cache; deleting a source deletes its pictures on the frame.
 **Settings › System › Cache** sets on/off, the size (0: automatic, half the card) and the
-storage place: the SD card or a USB drive mounted below `/media` or `/mnt`. The user
-`pishow` must be allowed to write on the drive (for FAT/exFAT sticks mount with
-`uid=pishow`). If the drive is missing, the frame uses the SD card until it is back.
+storage place: the SD card or a USB drive.
+
+**A USB stick or disk as cache drive** spares the SD card: plug it in and choose
+**Settings › System › USB drive for the cache › Erase and use as cache drive**. The frame
+erases it (ext4, label `pishow-cache`) and uses it only for the cache; from then on it is
+mounted whenever it is plugged in, also after a restart. Before you pull it out, choose
+**Remove safely**; without the drive the frame uses the SD card until it is back. Only USB
+drives can be erased there, never the drive the system runs from. A drive you mounted
+yourself below `/media` or `/mnt` also works (the user `pishow` must be allowed to write;
+for FAT/exFAT sticks mount with `uid=pishow`).
 
 ### WLAN
 

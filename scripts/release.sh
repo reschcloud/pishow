@@ -39,6 +39,7 @@ git rev-parse -q --verify "refs/tags/$tag" >/dev/null && die "tag $tag exists al
 
 [ -f "$notes" ] || die "$notes is missing (template: docs/release-notes/vX.Y.Z.md.template)"
 grep -Eq '^## (Upgrade notes|Beim Update beachten)' "$notes" || die "$notes has no '## Upgrade notes' section"
+grep -Eq '^## Update$' "$notes" || die "$notes has no '## Update' section"
 grep -q '{{' "$notes" && die "$notes still contains placeholders"
 
 last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)

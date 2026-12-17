@@ -1,0 +1,92 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
+#
+# pishow-usb: a USB drive as the cache drive of the frame (ADR 0024). Runs as root.
+#
+#   format DISK   erase the USB drive DISK (for example sda) and make it the cache drive:
+#                 one ext4 partition with the label pishow-cache, mounted by
+#                 media-pishow\x2dcache.mount below /media/pishow-cache
+#   eject         unmount the cache drive so that it can be pulled out
+#
+# install.sh copies this file to /usr/local/sbin; the sudoers rule allows only
+# "format *" and "eject". DISK is checked here: a whole disk on the USB bus, not the disk
+# of / or /boot, with nothing of it mounted, and no other cache drive connected.
+# Exit codes: 0 ok, 2 bad argument, 3 not a USB drive, 4 system disk, 5 in use,
+# 6 another cache drive is connected, 7 too small, 8 failed while formatting.
+set -u
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+LABEL=pishow-cache
+UNIT='media-pishow\x2dcache.mount'
+OWNER=pishow
+MIN_BYTES=1000000000         # 1 GB
+
+die() { echo "pishow-usb: $1" >&2; exit "$2"; }
+
+# the disk (sdX, mmcblkN, nvmeNnM) that holds a mounted file system
+disk_of() {
+  src=$(findmnt -no SOURCE "$1" 2>/dev/null) || return 0
+  case "$src" in /dev/*) lsblk -no PKNAME "$src" 2>/dev/null | head -n 1 ;; esac
+}
+
+format() {
+  disk=$1
+  case "$disk" in
+    sd[a-z]|sd[a-z][a-z]) ;;
+    *) die "not a disk name: $disk" 2 ;;
+  esac
+  [ -b "/dev/$disk" ] && [ -d "/sys/block/$disk" ] || die "no such disk: $disk" 2
+  # only the USB bus: never the SD card (mmcblk), NVMe or SATA disks
+  case "$(readlink -f "/sys/block/$disk")" in
+    */usb[0-9]*) ;;
+    *) die "$disk is not a USB drive" 3 ;;
+  esac
+  [ "$(lsblk -dno TRAN "/dev/$disk" 2>/dev/null | tr -d ' ')" = usb ] || die "$disk is not a USB drive" 3
+  for point in / /boot /boot/firmware /var /var/lib/pishow /opt; do
+    [ "$(disk_of "$point")" = "$disk" ] && die "$disk holds the system ($point)" 4
+  done
+  if grep -q "^/dev/$disk" /proc/swaps; then die "$disk holds swap space" 4; fi
+  size=$(lsblk -bdno SIZE "/dev/$disk" | tr -d ' ')
+  [ "${size:-0}" -ge "$MIN_BYTES" ] || die "$disk is too small" 7
+  # another drive with the label: /dev/disk/by-label would point at either of them
+  other=$(blkid -L "$LABEL" 2>/dev/null || true)
+  if [ -n "$other" ] && [ "$(lsblk -no PKNAME "$other" 2>/dev/null | head -n 1)" != "$disk" ]; then
+    die "another cache drive is connected ($other)" 6
+  fi
+  # the cache drive itself may be mounted: it is unmounted first; anything else is in use
+  systemctl stop "$UNIT" 2>/dev/null || true
+  if lsblk -nro MOUNTPOINT "/dev/$disk" | grep -q .; then
+    die "$disk is in use (mounted)" 5
+  fi
+  wipefs -aq "/dev/$disk" || die "wipefs failed" 8
+  printf 'label: gpt\n,,L\n' | sfdisk -q "/dev/$disk" >/dev/null || die "sfdisk failed" 8
+  udevadm settle 2>/dev/null || true
+  part=$(lsblk -nro NAME,TYPE "/dev/$disk" | awk '$2 == "part" { print $1; exit }')
+  [ -n "$part" ] && [ -b "/dev/$part" ] || die "no partition after sfdisk" 8
+  wipefs -aq "/dev/$part" 2>/dev/null || true
+  mkfs.ext4 -q -F -L "$LABEL" -m 0 -E lazy_itable_init=1,lazy_journal_init=1 "/dev/$part" \
+    || die "mkfs.ext4 failed" 8
+  # the top folder belongs to pishow: mount it once in a private place to set the owner
+  tmp=$(mktemp -d /run/pishow-usb.XXXXXX) || die "mktemp failed" 8
+  if mount -t ext4 "/dev/$part" "$tmp"; then
+    chown "$OWNER:$OWNER" "$tmp" && chmod 0750 "$tmp"
+    umount "$tmp"
+  fi
+  rmdir "$tmp"
+  udevadm settle 2>/dev/null || true
+  systemctl start "$UNIT" || die "mount failed" 8
+  echo "ok"
+}
+
+eject() {
+  sync
+  systemctl stop "$UNIT" || die "the cache drive is in use" 5
+  echo "ok"
+}
+
+case "${1:-}" in
+  format) [ $# -eq 2 ] || die "usage: pishow-usb format DISK" 2; format "$2" ;;
+  eject) [ $# -eq 1 ] || die "usage: pishow-usb eject" 2; eject ;;
+  *) die "usage: pishow-usb format DISK | eject" 2 ;;
+esac

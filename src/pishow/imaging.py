@@ -117,6 +117,43 @@ def write_jpeg_atomic(img: Image.Image, dest: Path, quality: int = 82) -> None:
         raise
 
 
+def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int]) -> None:
+    """Write ``src`` as a JPEG that just covers ``screen`` in either orientation (the
+    frame may be turned, and "fill" crops). A JPEG that is not larger stays as it is;
+    other formats (HEIC, PNG, …) always become a JPEG, which decodes faster on a Pi.
+    EXIF stays (orientation applied); XMP is read from the original before."""
+    long_side, short_side = max(screen), min(screen)
+    with Image.open(src) as probe:
+        width, height = probe.size
+        fmt = probe.format
+    w, h = (width, height) if width >= height else (height, width)
+    scale = max(long_side / w, short_side / h)
+    if scale >= 1 and fmt == "JPEG":
+        if src != dest:
+            os.replace(src, dest)
+        return
+    with Image.open(src) as raw:
+        exif = raw.getexif()
+    # draft decodes JPEGs at 1/2, 1/4 … but never below the long side of the screen
+    img = open_image(src, (long_side, long_side))
+    factor = max(long_side / max(img.size), short_side / min(img.size))
+    if factor < 1:
+        img = img.resize((max(1, round(img.width * factor)),
+                          max(1, round(img.height * factor))), Image.Resampling.LANCZOS)
+    exif[0x0112] = 1  # the pixels are turned already
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".scale-", suffix=".part")
+    os.close(fd)
+    try:
+        img.save(tmp, "JPEG", quality=90, exif=exif.tobytes())
+        with open(tmp, "rb") as fh:
+            os.fsync(fh.fileno())
+        os.replace(tmp, dest)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def make_preview(src: Path | str, dest: Path, max_px: int) -> None:
     """Scaled-down JPEG for the web pages (thumbnail or large preview)."""
     img = open_image(src, (max_px, max_px))

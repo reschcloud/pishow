@@ -102,10 +102,13 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         updatecheck.start(VERSION, enabled=lambda: (
             updatecheck.env_enabled() and core.config().system.update_check))
         core.updater.start()
+        core.notifier.start()
+        core.watcher.start()
         system.sd_notify("READY=1")
         log.info("pishow %s server ready", VERSION)
         yield
         core.updater.stop()
+        core.watcher.stop()
         core.sync.stop()
 
     static = StaticFiles(directory=str(resources.files("pishow").joinpath("server/static")))

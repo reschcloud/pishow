@@ -30,3 +30,15 @@ path = "src/pishow/server/static/mdi/LICENSE"
 precedence = "override"
 SPDX-FileCopyrightText = "Pictogrammers (Material Design Icons)"
 SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["src/pishow/geodata/places.tsv", "src/pishow/geodata/CC-BY-4.0.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "GeoNames (https://www.geonames.org/)"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = ["src/pishow/geodata/countries.json", "src/pishow/geodata/Unicode-3.0.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "Unicode, Inc. (Unicode CLDR)"
+SPDX-License-Identifier = "Unicode-3.0"

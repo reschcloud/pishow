@@ -28,6 +28,7 @@ jobs:
           test -f "$notes" || { echo "::error::$notes is missing"; exit 1; }
           grep -Eq '^## (Upgrade notes|Beim Update beachten)' "$notes" \
             || { echo "::error::$notes has no '## Upgrade notes'"; exit 1; }
+          grep -Eq '^## Update$' "$notes" || { echo "::error::$notes has no '## Update'"; exit 1; }
           if grep -q '{{' "$notes"; then echo "::error::$notes still contains placeholders"; exit 1; fi
       - name: Tag matches the version in the code
         run: |

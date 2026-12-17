@@ -56,6 +56,9 @@ ICONS = {
     "usb": "usb-flash-drive-outline",
     "webcam": "webcam",
     "nas": "nas",
+    "favorite": "heart",
+    "favorite_off": "heart-outline",
+    "unhide": "eye-outline",
 }
 
 

@@ -24,6 +24,7 @@ FALLBACK_VERSION="0.2.2"
 PREFIX=/opt/pishow
 CONF=/etc/pishow
 DATA=/var/lib/pishow
+USB_UNIT='media-pishow\x2dcache.mount'
 USER_NAME=pishow
 KEEP_RELEASES=3
 UPDATE_LOG=/var/log/pishow-update.log
@@ -174,7 +175,34 @@ AccuracySec=5s
 [Install]
 WantedBy=timers.target
 EOF
+  # the USB cache drive (ADR 0024): mounted whenever a drive with the label pishow-cache is
+  # plugged in (also at boot), unmounted when it is pulled; never needed to boot
+  cat >"/etc/systemd/system/$USB_UNIT" <<'EOF'
+[Unit]
+Description=pishow: USB cache drive
+BindsTo=dev-disk-by\x2dlabel-pishow\x2dcache.device
+After=dev-disk-by\x2dlabel-pishow\x2dcache.device
+
+[Mount]
+What=/dev/disk/by-label/pishow-cache
+Where=/media/pishow-cache
+Type=ext4
+Options=noatime,nofail,errors=remount-ro
+TimeoutSec=2min
+
+[Install]
+WantedBy=dev-disk-by\x2dlabel-pishow\x2dcache.device
+EOF
   systemctl daemon-reload
+}
+
+usb_helper() {
+  helper=$("$TARGET/bin/python" -c 'import pathlib, pishow; print(pathlib.Path(pishow.__file__).parent / "sbin" / "pishow-usb")')
+  if [ -f "$helper" ]; then
+    install -m 0755 "$helper" /usr/local/sbin/pishow-usb.new
+    mv /usr/local/sbin/pishow-usb.new /usr/local/sbin/pishow-usb
+  fi
+  systemctl enable --quiet "$USB_UNIT" 2>/dev/null || warn "USB cache drive: mount unit not enabled"
 }
 
 wifi_helper() {
@@ -345,6 +373,7 @@ if [ "$ACTION" = uninstall ]; then
   stop_services
   systemctl disable --quiet pishow-display.service pishow-server.service pishow-reset-password.service 2>/dev/null || true
   systemctl disable --quiet --now pishow-wifi.timer 2>/dev/null || true
+  systemctl disable --quiet "$USB_UNIT" 2>/dev/null || true
   if command -v nmcli >/dev/null 2>&1 && nmcli -t -f NAME connection show 2>/dev/null | grep -qx pishow-setup; then
     nmcli connection delete pishow-setup >/dev/null 2>&1 || true
   fi
@@ -353,7 +382,8 @@ if [ "$ACTION" = uninstall ]; then
     /usr/local/sbin/pishow-auto-updates /etc/systemd/system/pishow-update.service \
     /usr/local/sbin/pishow-self-update "$UPDATE_LOG" /usr/local/sbin/pishow-sleep \
     /usr/local/sbin/pishow-wifi /etc/systemd/system/pishow-wifi.service \
-    /etc/systemd/system/pishow-wifi.timer
+    /etc/systemd/system/pishow-wifi.timer /usr/local/sbin/pishow-usb \
+    "/etc/systemd/system/$USB_UNIT"
   rm -rf /var/lib/pishow-wifi
   systemctl daemon-reload
   rm -f /etc/sudoers.d/pishow /etc/udev/rules.d/70-pishow.rules /usr/local/bin/pishow
@@ -404,6 +434,14 @@ case "$CODENAME" in
 esac
 OLD_VERSION=$(current_version)
 
+# a full card stops the install halfway; the server also needs room for its database
+NEED_FREE_MB=300
+free_dir=/opt; [ -d "$free_dir" ] || free_dir=/
+FREE_MB=$(df -Pk "$free_dir" | awk 'NR == 2 { print int($4 / 1024) }')
+if [ -n "$FREE_MB" ] && [ "$FREE_MB" -lt "$NEED_FREE_MB" ]; then
+  die "only $FREE_MB MB free on the SD card, $NEED_FREE_MB MB needed. Make space first; the copies of picture sources are in $DATA/library (each folder is one source)."
+fi
+
 if systemctl is-active --quiet display-manager.service 2>/dev/null; then
   warn "a desktop is running. pishow draws directly on the screen and needs the desktop off."
   if ask "Switch the Pi to boot to the console (no desktop)? The desktop stays installed."; then
@@ -448,6 +486,7 @@ fi
 apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 \
   python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
   fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades openssl iw \
+  e2fsprogs fdisk \
   libgl1-mesa-dri libegl-mesa0 libegl1 libgbm1 libgles2 libgl1 libopengl0
 
 step "User and folders"
@@ -541,9 +580,10 @@ chmod 0755 /usr/local/bin/pishow
 cat >/etc/sudoers.d/.pishow.new <<EOF
 # pishow may shut down and restart the Pi, switch automatic security updates, start
 # its own update (web interface and API) and suspend the Pi (display schedule; the
-# helper accepts nothing but a number of seconds) and set up the WLAN (the helper reads
-# network name and password from stdin and checks them)
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi add, /usr/local/sbin/pishow-wifi order, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off
+# helper accepts nothing but a number of seconds), set up the WLAN (the helper reads
+# network name and password from stdin and checks them) and erase a USB drive for the
+# cache or unmount it (the helper accepts only a USB disk that the system does not use)
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/local/sbin/pishow-auto-updates on, /usr/local/sbin/pishow-auto-updates off, /usr/bin/systemctl start --no-block pishow-update.service, /usr/local/sbin/pishow-sleep *, /usr/local/sbin/pishow-wifi scan, /usr/local/sbin/pishow-wifi connect, /usr/local/sbin/pishow-wifi add, /usr/local/sbin/pishow-wifi order, /usr/local/sbin/pishow-wifi forget, /usr/local/sbin/pishow-wifi fallback on, /usr/local/sbin/pishow-wifi fallback off, /usr/local/sbin/pishow-usb format *, /usr/local/sbin/pishow-usb eject
 EOF
 chmod 0440 /etc/sudoers.d/.pishow.new
 if visudo -cf /etc/sudoers.d/.pishow.new >/dev/null; then
@@ -565,6 +605,7 @@ self_update_script
 sleep_script
 systemd_units
 wifi_helper
+usb_helper
 
 stop_services
 OLD_TARGET=$(readlink "$PREFIX/current" 2>/dev/null || true)

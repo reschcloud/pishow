@@ -5,13 +5,14 @@
 from __future__ import annotations
 
 import logging
+import socket
 import sqlite3
 import threading
 import time
 from typing import Any
 
 from pishow import config as config_mod
-from pishow import db, examples, ipc, selfupdate
+from pishow import db, examples, ipc, notify, selfupdate, system
 from pishow.config import Config
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
@@ -37,8 +38,32 @@ class Core:
         self.sync = SyncManager(paths, db.connect(paths.database), self.indexer,
                                 self.credentials, self.config)
         self.updater = selfupdate.AutoUpdater(paths.data_dir, self.config, VERSION)
+        self.notifier = notify.Notifier(self._notify_settings)
+        self.sync.on_finish = self._sync_finished
+        self.watcher = notify.Watcher(
+            self.notifier, paths.data_dir / "notify.json",
+            disk=lambda: system.info(paths.data_dir).get("disk"),
+            display_up=lambda: self.display("status") is not None,
+            update_state=selfupdate.state,
+            update_version=lambda: (self.updater.last_attempt() or {}).get("version"),
+            current=VERSION)
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
+
+    def _notify_settings(self) -> tuple[bool, str, list[str], str]:
+        cfg = self.config()
+        name = cfg.system.name.strip() or socket.gethostname()
+        return (cfg.notify.telegram, self.credentials.load().telegram_token,
+                cfg.notify.chat_id_list(), name)
+
+    def _sync_finished(self, src: Any, status: str, message: str) -> None:
+        if status == "ok":
+            self.notifier.change(f"sync:{src.id}", "ok",
+                                 f"Picture source '{src.name}' works again.")
+        else:  # rclone's text may hold addresses: the details stay on the frame
+            self.notifier.change(f"sync:{src.id}", "error",
+                                 f"Picture source '{src.name}': sync failed. Details: "
+                                 "Settings › Picture sources.")
 
     def _mtime(self) -> float:
         try:
@@ -56,10 +81,18 @@ class Core:
             return self._cfg
 
     def save_config(self, cfg: Config, sources_changed: bool = False) -> None:
+        old = self.config()
         with self._cfg_lock:
             config_mod.save(cfg, self.paths.config_file)
             self._cfg = cfg
             self._cfg_mtime = self._mtime()
+        kept = {s.id for s in cfg.sources}
+        for src in old.sources if hasattr(self, "sync") else ():
+            if src.remote and src.id not in kept:  # a removed source takes its pictures along
+                if self.sync.current == src.id:
+                    self.sync.cancel()
+                self.sync.remove_source_files(src.id)
+                self.notifier.forget(f"sync:{src.id}")
         if sources_changed:
             try:
                 self.sync.write_rclone_config()
@@ -79,6 +112,25 @@ class Core:
     # ------------------------------------------------------------------ queries
     def image(self, image_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
+
+    def mark(self, image_id: int, favorite: bool | None = None,
+             hidden: bool | None = None) -> bool:
+        """Set a picture as favorite or hidden (ADR 0027); the display reloads its list."""
+        sets = {k: int(v) for k, v in (("favorite", favorite), ("hidden", hidden))
+                if v is not None}
+        if not sets:
+            return self.image(image_id) is not None
+        cur = self.conn.execute(
+            f"UPDATE images SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
+            (*sets.values(), image_id))
+        if cur.rowcount:
+            self.display("reload")
+        return bool(cur.rowcount)
+
+    def hidden(self, limit: int = 500) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT id, source_id, relpath, title FROM images WHERE hidden = 1 "
+            "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
     def recent(self, limit: int) -> list[sqlite3.Row]:
         return self.conn.execute(

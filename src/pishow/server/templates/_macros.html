@@ -1,4 +1,4 @@
-{% macro field(f, section, has_password=False, sources=[], variant='', show_when='', options=[]) %}
+{% macro field(f, section, has_password=False, sources=[], variant='', show_when='', options=[], placeholder='') %}
 {# show_when "name=value&name2=a|b": app.js hides the field unless the form has these values #}
 {# variant (e.g. a source type) may have its own label and help: f_<section>_<field>__<variant> #}
 {% set label_key = 'f_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
@@ -12,24 +12,24 @@
   {% else %}
   <label for="f-{{ f.name }}">{{ label }}</label>
   {% if f.widget == 'select' %}
-  <select id="f-{{ f.name }}" name="{{ f.name }}">
+  <select id="f-{{ f.name }}" name="{{ f.name }}" {{ no_pm_input }}>
     {% for c in f.choices %}<option value="{{ c }}" {% if c == f.value %}selected{% endif %}>{{ t('o_' ~ f.name ~ '_' ~ c) }}</option>{% endfor %}
   </select>
   {% elif f.widget == 'number' %}
   {% set nv = f.value | int if f.value is number and f.value == f.value | int else f.value %}
-  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ nv }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} autocomplete="off">{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ nv }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} {{ no_pm_input }}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% elif f.widget == 'textarea' %}
-  <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" autocomplete="off">{{ f.value }}</textarea>
+  <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" {{ no_pm_input }}>{{ f.value }}</textarea>
   {% elif f.widget == 'time' %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}">
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}" {{ no_pm_input }}>
   {% elif f.widget == 'password' %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" autocomplete="new-password"{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" {{ no_pm_input }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
   {% elif f.widget == 'multi' %}
   <div class="checks" id="f-{{ f.name }}">
     {% for s in sources %}<label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ s.id }}" {% if s.id in f.value %}checked{% endif %}> {{ s.name }}</label>{% else %}<span class="muted">{{ t('no_sources') }}</span>{% endfor %}
   </div>
   {% else %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" autocomplete="off"{% if options %} list="l-{{ f.name }}"{% endif %}>
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" {{ no_pm_input }}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if options %} list="l-{{ f.name }}"{% endif %}>
   {% if options %}<datalist id="l-{{ f.name }}">{% for o in options %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
   {% endif %}
@@ -44,3 +44,15 @@
 
 {% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}
 {% macro badge(kind, text) %}<span class="badge {{ kind }}"><span class="dot"></span>{{ text }}</span>{% endmacro %}
+
+{% macro marks(image, back='') %}
+{# favorite and hide buttons of a picture (ADR 0027) #}
+<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  {% if image.favorite %}<button type="submit" name="mark" value="unfavorite" class="favorite" aria-pressed="true" title="{{ t('favorite_remove') }}">{{ icon('favorite') }}<span>{{ t('favorite') }}</span></button>
+  {% else %}<button type="submit" name="mark" value="favorite" aria-pressed="false" title="{{ t('favorite_add') }}">{{ icon('favorite_off') }}<span>{{ t('favorite') }}</span></button>{% endif %}
+</form>
+<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  {% if image.hidden %}<button type="submit" name="mark" value="unhide">{{ icon('unhide') }}<span>{{ t('hidden_show_one') }}</span></button>
+  {% else %}<button type="submit" name="mark" value="hide" title="{{ t('hide_help') }}">{{ icon('hide') }}<span>{{ t('hide') }}</span></button>{% endif %}
+</form>
+{% endmacro %}

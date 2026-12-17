@@ -4,7 +4,7 @@ Instructions for coding agents working on pishow. This file is the single source
 truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
 convention changes, change it here in the same commit.
 
-Follows the reschcloud project standard 1.0
+Follows the reschcloud project standard 1.7
 (<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
 
 ## Overview
@@ -27,7 +27,7 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev,display]'
 # verify: run all of these before finishing a change
 .venv/bin/pytest -q
 .venv/bin/ruff check src tests tools
-shellcheck -s sh -S warning install.sh scripts/*.sh src/pishow/sbin/pishow-wifi
+shellcheck -s sh -S warning install.sh scripts/*.sh src/pishow/sbin/pishow-wifi src/pishow/sbin/pishow-usb
 reuse lint
 
 # run locally (two terminals; PISHOW_SOCKET keeps the socket path under 107 bytes)
@@ -60,7 +60,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `kmsdrm` driver on it. `app.py` is a single-threaded loop: commands from the IPC thread
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time.
-  It also does the on/off schedule, suspend while the screen is off on the Pi 5
+  With `slideshow.motion` it pans over a picture prepared 15 % larger than the
+  screen (Ken Burns, ADR 0026). It also does the on/off schedule, suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
@@ -70,6 +71,13 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),
   `web.py` the HTML pages (live view `/`, settings `/settings/*`), `forms.py`
   generates settings forms from the config dataclasses.
+- **Places from GPS** (`geo.py`, ADR 0025): the server fills `geo_place`/`geo_country`
+  after each scan from the shipped GeoNames extract `geodata/places.tsv` (built by
+  `tools/geonames.py`); `{place}` uses it when the picture names no place.
+- **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
+  fails/works again, card almost full, display down, update result) in the six-line
+  format of the standard with the frame name (`system.name`, else the host name) in
+  line 2; sender and watcher threads in the server, token in `credentials.toml`.
 - **Link between them**: `ipc.py`, one JSON line per request over the Unix socket
   `/var/lib/pishow/display.sock`. The server never draws; the display never serves HTTP.
 - **Data**: `config.toml` (`config.py`, dataclasses, tolerant loading) and
@@ -83,9 +91,12 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   the examples off.
 - **Sources** (`sources/`): local folders are indexed in place. Remote folders
   (`cache.CACHED_TYPES`) are only listed (`rclone lsjson`); `cache.py` loads a picture
-  with `rclone cat` when it is needed (the display preloads the next one) into a cache
-  with a size limit, oldest loaded first out, on the card or a USB drive
-  (`system.cache_dir`, ADR 0018). A Nextcloud share
+  with `rclone cat` when it is needed (the display prepares the next one and loads 2 more
+  ahead), reads its metadata from the original and keeps only a copy scaled to the
+  screen (ADR 0021) in a cache with a size limit, oldest loaded first out, on the card or
+  a USB drive (`system.cache_dir`, ADR 0018; `usb.py` and the root helper `pishow-usb` set
+  up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024). The source is the truth: every listing is
+  applied fully, a picture the source no longer has leaves the frame (ADR 0022). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
   as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links, picture addresses
   `image_url`) are fetched by `sources/download.py` instead of rclone, inside the same
@@ -95,7 +106,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
   shows every image once per round. `mix = "weights"` picks the source by weight first,
   `every_n` brings a source's newest picture after N others; `peek_next` reserves the
-  pick that `next` returns (ADR 0017).
+  pick that `next` returns (ADR 0017). Favorites and new pictures (`added_at` within 30 days) come
+  2 or 4 times as often in shuffle from a bag of their own; hidden pictures are no
+  candidates (ADR 0027).
 - **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
   rule for poweroff/reboot, for `/usr/local/sbin/pishow-auto-updates on|off`
@@ -123,13 +136,18 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   display are skipped, not marked broken. Only decode errors mark an image `broken`.
 - Sources are read only: rclone gets only `sync`/`copy` from the remote to the Pi,
   `lsf`, `lsjson` and `cat`; never a command that writes to the remote.
-- A listing that would remove more than half of a source's rows (and more than 20) is
-  refused (`too_many_deletions`). The cache counts a drive folder only if it is on
-  another file system than the data folder (an unmounted stick must not fill the card).
+- Listings of remote folders are applied fully, also when they remove most pictures
+  (ADR 0022); only a source that does not answer or answers with an error keeps its rows.
+  Deleting a source always deletes its copy or cached pictures. The cache counts a drive
+  folder only if it is on another file system than the data folder (an unmounted stick
+  must not fill the card).
 - `indexer.META_REV`: raise it when `read_metadata` learns a new field; rows with an older
-  revision are read again at the next scan without dropping their previews.
-- Mirror syncs pass `--max-delete` (half the local files, at least 20) so that a wrong path
-  or an emptied remote folder cannot wipe the frame.
+  revision are read again at the next scan (cached remote pictures: at the next loading)
+  without dropping their previews.
+- Mirror syncs of copies (Dropbox links, picture addresses) pass `--max-delete` (half the
+  local files, at least 20) so that a wrong path cannot wipe them.
+- The display time has a fixed minimum of 15 s (`config.MIN_INTERVAL_S`, ADR 0021); do not
+  make it a setting.
 - SDL's kmsdrm driver needs Mesa EGL/GBM, `libGL.so.1` (its default renderer) and the
   vc4/v3d DRI driver; Pi OS Lite has none of them, so `install.sh` installs them and
   `screen.gl_problems` reports what is missing. Without them the screen stays black or on
@@ -138,7 +156,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
   poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block
-  pishow-update.service`, `pishow-sleep SECONDS`, `pishow-wifi …`); a helper that takes an argument
+  pishow-update.service`, `pishow-sleep SECONDS`, `pishow-wifi …`, `pishow-usb format DISK|eject`);
+  a helper that takes an argument
   validates it itself (only digits, a fixed range). Never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
 - HTTPS on all pages when the server has it (ADR 0019): `Guard` answers HTTP GET/HEAD
@@ -152,6 +171,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Live-view access without sign-in follows
   `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
+- Password managers react only to the sign-in fields (`/login`, `/setup`, the password
+  change): every other form gets `{{ no_pm }}`, every other input `{{ no_pm_input }}`
+  (`server/common.py`; checked by `tests/test_server.py`).
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links
@@ -175,7 +197,8 @@ HDMI-CEC, DPMS, rclone against real servers, `install.sh` (test it on a Pi with
 ## Release
 
 - Write `docs/release-notes/vX.Y.Z.md` first (user's point of view, section
-  `## Upgrade notes`, "None." if there are none), then run `./scripts/release.sh X.Y.Z`.
+  `## Upgrade notes`, "None." if there are none; it ends with the mandatory `## Update`
+  section from the template), then run `./scripts/release.sh X.Y.Z`.
   It sets `VERSION` in `src/pishow/version.py` and `FALLBACK_VERSION` in `install.sh`.
 - The tag starts `.github/workflows/release.yml`; it builds the wheel and attaches it with
   `install.sh` and `deploy/requirements.txt`, and publishes the GitHub release after them,
@@ -204,9 +227,10 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
   and English (keep both dictionaries in sync); README and release notes in English.
 - UI texts follow ASD-STE100 (English) and the tekom rules for rule-based writing
   (German): instructions imperative / infinitive, no "please"/"bitte", active voice,
+  one instruction per sentence, at most 20 words per instruction and 25 per description,
   numbers as digits with unit, one term per thing. Fixed terms (EN – DE): frame –
   Bilderrahmen; screen – Bildschirm; picture – Bild; picture source – Bildquelle; live
-  view – Live-Ansicht; picture info – Bildinfo; sync – Abgleich; cache – Zwischenspeicher;
+  view – Live-Ansicht; picture info – Bildinfo; sync – Abgleich; cache – Cache;
   setup network – Einrichtungsnetz; sign in – anmelden; shut down – ausschalten; switch
   on/off (screen) – ein-/ausschalten.
 <!-- REUSE-IgnoreStart -->
@@ -222,7 +246,9 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
 - UI follows the shared design principles (ADR 0005) with the accent British racing green
   (ADR 0012); new colors need a token for both themes.
 - The browser loads nothing from third parties; the server fetches only what it needs and
-  sends nothing that identifies the installation.
+  sends nothing that identifies the installation (exception: Telegram messages, only
+  after the admin set them up, ADR 0023). The bot token is never logged, rendered or
+  returned; error texts show only the HTTP status or the exception type.
 - Never commit `.env` or other secrets (API keys, tokens, passwords, private keys,
   certificates), files from `data/` or `backups/`, or real personal data or photos. Use
   generated test images.

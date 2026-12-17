@@ -29,7 +29,7 @@ same origin; requests with a token are not checked for that.
 
 | Method | Path | Level | Answer |
 |---|---|---|---|
-| GET | `/status` | view | `version`, `display` (see below), `image` (the picture on screen, like `/images/{id}`), `sync.running` (source id or null), `index` |
+| GET | `/status` | view | `version`, `name` (of this frame: setting or host name), `display` (see below), `image` (the picture on screen, like `/images/{id}`), `sync.running` (source id or null), `index` |
 | GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, within about 0.5 s whenever picture, pause, display power, sync state or reachability of a source change (`retry: 2000`) |
 | GET | `/healthz` (no prefix) | – | `{"ok": true}` when the server runs |
 
@@ -59,7 +59,9 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | Method | Path | Level | Answer |
 |---|---|---|---|
 | GET | `/images/recent?limit=N` | view | `{"images": [...]}`: the last N different pictures shown, newest first, each with `shown_at` |
-| GET | `/images/{id}` | view | `id`, `source_id`, `relpath`, `taken_at`, `width`, `height`, `camera`, `lens`, `exposure_time`, `f_number`, `iso`, `focal_length`, `gps_lat`, `gps_lon`, `title`, `description`, `keywords` (list), `rating`, `place`, `urls` |
+| GET | `/images/{id}` | view | `id`, `source_id`, `relpath`, `taken_at`, `width`, `height`, `camera`, `lens`, `exposure_time`, `f_number`, `iso`, `focal_length`, `gps_lat`, `gps_lon`, `title`, `description`, `keywords` (list), `rating`, `place`, `favorite`, `hidden`, `urls` |
+| PATCH | `/images/{id}` | control | `{"favorite": true}` and/or `{"hidden": true}` (or `false`): favorites come more often in shuffle, hidden pictures never; answers the picture |
+| DELETE | `/images/{id}` | admin | delete an uploaded picture (file, previews, index); `409` for pictures of other sources |
 | GET | `/images/{id}/thumb` | view | JPEG, at most 480 px |
 | GET | `/images/{id}/preview` | view | JPEG, at most 1600 px |
 | GET | `/images/{id}/original` | view | the original file |
@@ -77,7 +79,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | GET | `/system` | admin | model, addresses, CPU temperature, storage, memory, clock state, `auto_updates` (`available`, `enabled`, `last_run`), `self_update` (as below) |
 | POST | `/system/auto-updates/on` · `/system/auto-updates/off` | admin | switch the automatic security updates of the OS (unattended-upgrades); answers the new state, `503` if not installed with install.sh |
 | GET | `/system/update` | admin | pishow's own update: `version`, `latest` (newer release or `null`), `available` (installed with install.sh), `running`, `last_result` (`ok`, `rolled back`, `failed`), `last_run`, `log` (last lines), `last_attempt` |
-| POST | `/system/update` | admin | install the newer release now (ADR 0010); `202` started, `409` none known or already running, `503` not installed with install.sh. The server restarts during the update: poll `GET /system/update` until `running` is false |
+| POST | `/system/update` | admin | install the newer release now (ADR 0010); `202` started, `409` none known or already running, `503` not installed with install.sh, `507` less than 300 MB free on the SD card. The server restarts during the update: poll `GET /system/update` until `running` is false |
 | POST | `/system/reboot` · `/system/poweroff` | admin | restart / shut down the Pi |
 
 ## Examples

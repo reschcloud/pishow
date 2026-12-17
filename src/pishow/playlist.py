@@ -10,6 +10,10 @@ Mix (ADR 0017): with ``mix = "weights"`` shuffle first picks a source by its wei
 the next picture of that source's round, so a small source gets its share of the time.
 A source with ``every`` = N is left out of that and its newest picture comes after every
 N other pictures (webcams), in every order.
+
+Favorites and new pictures (ADR 0027): in shuffle they come ``favorite`` or ``new`` times
+as often as the other pictures. They keep their place in the round and come again in
+between, from a bag of their own.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import random
 import sqlite3
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 HISTORY_LIMIT = 500
@@ -30,6 +34,8 @@ class Candidate:
     taken_at: str | None  # ISO date-time or None
     folder_key: str  # source id + relative path
     source_id: str = ""
+    favorite: bool = False
+    added_at: str | None = None  # ISO date-time when it came to the frame; None: long ago
 
 
 def shares(counts: Mapping[str, int], weights: Mapping[str, float],
@@ -82,11 +88,13 @@ def load_candidates(conn: sqlite3.Connection,
     for source_id, stars in sources.items():
         params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
-        f"SELECT id, taken_at, source_id, remote, cached_at, {', '.join(EXCLUDE_COLUMNS)} "
-        f"FROM images WHERE status = 'ok' AND ({clauses})",
+        f"SELECT id, taken_at, source_id, remote, cached_at, favorite, added_at, "
+        f"{', '.join(EXCLUDE_COLUMNS)} "
+        f"FROM images WHERE status = 'ok' AND hidden = 0 AND ({clauses})",
         params,
     ).fetchall()
-    return [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"])
+    return [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
+                      bool(r["favorite"]), r["added_at"])
             for r in rows
             if not excluded(r, exclude)
             and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
@@ -107,7 +115,8 @@ class Playlist:
     def __init__(self, loader: Callable[[], list[Candidate]], order: str,
                  today: Callable[[], date] = date.today, rng: random.Random | None = None,
                  mix: str = "pictures", weights: Mapping[str, float] | None = None,
-                 every: Mapping[str, int] | None = None) -> None:
+                 every: Mapping[str, int] | None = None, favorite: float = 1.0,
+                 new: float = 1.0, new_days: int = 30) -> None:
         self._loader = loader
         self.order = order
         self._today = today
@@ -115,6 +124,9 @@ class Playlist:
         self.mix = mix
         self.weights: dict[str, float] = dict(weights or {})
         self.every: dict[str, int] = dict(every or {})
+        self.boost = (favorite, new, new_days)
+        self._boosted: dict[int, float] = {}  # shuffle: picture -> how many times as often
+        self._boost_bag: list[int] = []
         self._cands: dict[int, Candidate] = {}
         self._sources: dict[str, list[int]] = {}  # source id -> its candidates
         self._active_every: dict[str, int] = {}  # every-N sources that have pictures
@@ -125,7 +137,7 @@ class Playlist:
         self._bag: list[int] = []  # shuffle orders: still to show in this round, popped from end
         self._source_bags: dict[str, list[int]] = {}  # shuffle by weight: per source
         self._round: set[int] = set()  # shuffle orders: shown in this round
-        self._planned: int | None = None  # picked by peek_next, returned by next
+        self._planned: list[int] = []  # picked by peek_ahead, returned by next in order
         self.history: list[int] = []
         self.cursor = -1
         self.refresh()
@@ -143,8 +155,10 @@ class Playlist:
             self._active_every, self._pool = {}, list(self._cands)
         self.history = [i for i in self.history if i in self._cands]
         self.cursor = min(self.cursor, len(self.history) - 1)
-        if self._planned is not None and self._planned not in self._cands:
+        if any(i not in self._cands for i in self._planned):
             self._discard_planned()
+        self._boosted = self._boosts()
+        self._boost_bag = [i for i in self._boost_bag if i in self._boosted]
         if self.order in ("shuffle", "on_this_day"):
             self._round &= set(self._pool)
             self._source_bags.clear()
@@ -152,6 +166,30 @@ class Playlist:
         else:
             pool = [self._cands[i] for i in self._pool]
             self._sequence = [c.id for c in _ordered(pool, self.order)]
+
+    def _boosts(self) -> dict[int, float]:
+        favorite, new, days = self.boost
+        if self.order != "shuffle" or (favorite <= 1 and new <= 1):
+            return {}
+        since = (datetime.combine(self._today(), datetime.min.time(), UTC)
+                 - timedelta(days=days)).isoformat()
+        out = {}
+        for i in self._pool:
+            c = self._cands[i]
+            factor = max(favorite if c.favorite else 1.0,
+                         new if c.added_at and c.added_at >= since else 1.0)
+            if factor > 1:
+                out[i] = factor
+        if len(out) == len(self._pool):  # all alike: nothing to prefer
+            return {}
+        return out
+
+    def set_boost(self, favorite: float, new: float, new_days: int = 30) -> None:
+        if (favorite, new, new_days) != self.boost:
+            self.boost = (favorite, new, new_days)
+            self._discard_planned()
+            self._boost_bag = []
+            self.refresh()
 
     def set_order(self, order: str) -> None:
         if order != self.order:
@@ -169,9 +207,9 @@ class Playlist:
             self.refresh()
 
     def _discard_planned(self) -> None:
-        if self._planned is not None:
-            self._round.discard(self._planned)  # it comes again in this round
-            self._planned = None
+        for image_id in self._planned:
+            self._round.discard(image_id)  # it comes again in this round
+        self._planned = []
 
     def __len__(self) -> int:
         return len(self._cands)
@@ -188,15 +226,16 @@ class Playlist:
             today_set = set(today)
             rest = [i for i in remaining if i not in today_set]
             remaining = rest + today  # popped from the end: today's first
-        current = self.current
+        current = self._last()
         if len(remaining) > 1 and remaining[-1] == current:  # never the same image twice
             remaining[0], remaining[-1] = remaining[-1], remaining[0]
         self._bag = remaining
 
     def _pick_new(self) -> int | None:
-        planned, self._planned = self._planned, None
-        if planned is not None and planned in self._cands:
-            return planned
+        while self._planned:
+            planned = self._planned.pop(0)
+            if planned in self._cands:
+                return planned
         return self._choose()
 
     def _choose(self) -> int | None:
@@ -206,10 +245,32 @@ class Playlist:
             if self._since.get(source_id, 0) >= n:
                 self._since[source_id] = 0
                 return max(self._sources[source_id])  # the newest picture of that source
-        image_id = self._pick_normal()
+        image_id = self._pick_boosted()
+        if image_id is None:
+            image_id = self._pick_normal()
         for source_id in self._active_every:
             self._since[source_id] = self._since.get(source_id, 0) + 1
         return image_id
+
+    def _pick_boosted(self) -> int | None:
+        """An extra appearance of a favorite or new picture, or None for the normal pick.
+
+        A picture with factor f comes f - 1 times more in between its normal turns: the
+        extra picks are that share of all picks."""
+        if not self._boosted:
+            return None
+        extra = sum(f - 1 for f in self._boosted.values())
+        if self._rng.random() >= extra / (extra + len(self._pool)):
+            return None
+        current = self._last()
+        if not self._boost_bag:
+            bag = [i for i, f in self._boosted.items() for _ in range(max(1, round(f - 1)))]
+            self._rng.shuffle(bag)
+            self._boost_bag = bag
+        for pos in range(len(self._boost_bag) - 1, -1, -1):
+            if self._boost_bag[pos] != current:
+                return self._boost_bag.pop(pos)
+        return None  # only the picture on the screen is left
 
     def _pick_normal(self) -> int | None:
         if self.order == "shuffle" and self.mix == "weights":
@@ -219,6 +280,9 @@ class Playlist:
                 if not self._bag:
                     self._fill_bag()
                 image_id = self._bag.pop()
+                if image_id == self._last() and self._bag:  # after an extra pick of it
+                    self._bag.insert(0, image_id)
+                    image_id = self._bag.pop()
                 if image_id in self._cands and image_id not in self._round:
                     self._round.add(image_id)
                     return image_id
@@ -238,7 +302,7 @@ class Playlist:
                    and any(i in pool for i in ids)]
         if not sources:
             return None
-        current = self.current
+        current = self._last()
         choice = sources
         for _ in range(3):  # avoid showing the same picture twice in a row
             source_id = self._rng.choices(choice, [self.weights.get(s, 3.0) for s in choice])[0]
@@ -260,6 +324,10 @@ class Playlist:
                 return image_id
             choice = [s for s in choice if s != source_id]
         return image_id
+
+    def _last(self) -> int | None:
+        """The picture before the one being picked: the last planned one, or the current."""
+        return self._planned[-1] if self._planned else self.current
 
     # ------------------------------------------------------------------ navigation
     @property
@@ -292,8 +360,8 @@ class Playlist:
     def drop(self, image_id: int) -> None:
         """Forget an image that turned out to be unreadable."""
         cand = self._cands.pop(image_id, None)
-        if self._planned == image_id:
-            self._planned = None
+        if image_id in self._planned:
+            self._planned.remove(image_id)
         if cand is not None and image_id in self._sources.get(cand.source_id, []):
             self._sources[cand.source_id].remove(image_id)
             if not self._sources[cand.source_id]:
@@ -301,6 +369,8 @@ class Playlist:
                 self._active_every.pop(cand.source_id, None)
         if image_id in self._pool:
             self._pool.remove(image_id)
+        self._boosted.pop(image_id, None)
+        self._boost_bag = [i for i in self._boost_bag if i != image_id]
         self.history = [i for i in self.history if i != image_id]
         self.cursor = min(self.cursor, len(self.history) - 1)
         if image_id in self._sequence:
@@ -315,8 +385,18 @@ class Playlist:
 
     def peek_next(self) -> int | None:
         """The image ``next`` would return, for prefetching (may differ after a refresh)."""
+        ahead = self.peek_ahead(1)
+        return ahead[0] if ahead else None
+
+    def peek_ahead(self, n: int) -> list[int]:
+        """The next ``n`` images in the order ``next`` returns them, so that pictures from
+        the network can be loaded in time. They stay reserved until ``next`` takes them."""
         if self.cursor < len(self.history) - 1:
-            return self.history[self.cursor + 1]
-        if self._planned is None or self._planned not in self._cands:
-            self._planned = self._choose()
-        return self._planned
+            return self.history[self.cursor + 1 : self.cursor + 1 + n]
+        self._planned = [i for i in self._planned if i in self._cands]
+        while len(self._planned) < n:
+            image_id = self._choose()
+            if image_id is None or (self._planned and image_id == self._planned[-1]):
+                break
+            self._planned.append(image_id)
+        return self._planned[:n]

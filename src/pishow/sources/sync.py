@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 LOCAL_RESCAN_S = 15 * 60
 TICK_S = 20
 SYNC_TIMEOUT_S = 6 * 3600
+LIST_TIMEOUT_S = 30 * 60  # only a list of files: much longer means the server hangs
 INDEX_DURING_SYNC_S = 60  # a long first sync shows pictures while it copies
 LOG_LIMIT = 200_000
 RUNS_KEPT = 30
@@ -72,6 +73,8 @@ class SyncManager:
         self._cancelled = False
         self.rescan_requested = False
         self.current: str | None = None
+        # called after each run with (source, status, message); notifications (ADR 0023)
+        self.on_finish: Callable[[Source, str, str], None] | None = None
         self._process: subprocess.Popen[str] | None = None
         self._wake = threading.Event()
         self._stop = threading.Event()
@@ -239,7 +242,7 @@ class SyncManager:
             if code != 0:
                 status = "error"
                 message = message or self._last_error(log_path) or f"rclone exit {code}"
-        except (OSError, rclone.RcloneError) as exc:
+        except (OSError, sqlite3.Error, rclone.RcloneError) as exc:
             status, message = "error", str(exc)
         finally:
             self._process = None
@@ -256,23 +259,25 @@ class SyncManager:
         self.current = src.id
         self._cancelled = False
         log_path = self.paths.sync_logs / f"{src.id}.log"
-        listing = self.paths.sync_logs / f".{src.id}.json"
         status, message = "ok", ""
+        text = ""
         try:
             self.write_rclone_config()
             cmd = cache.list_command(src, self.paths.rclone_config)
-            with log_path.open("w") as log_file, listing.open("w") as out:
+            # the list stays in memory: written to the card it would cost a few MB per run
+            with log_path.open("w") as log_file:
                 log_file.write(f"{_iso(started)} lsjson {cmd[2]}\n")
                 log_file.flush()
                 self._process = subprocess.Popen(
-                    cmd, stdout=out, stderr=log_file, text=True,
+                    cmd, stdout=subprocess.PIPE, stderr=log_file, text=True,
                     preexec_fn=lambda: os.nice(10),  # noqa: PLW1509 – no threads in the child
                 )
                 try:
-                    code = self._process.wait(timeout=SYNC_TIMEOUT_S)
+                    text, _ = self._process.communicate(timeout=LIST_TIMEOUT_S)
+                    code = self._process.returncode
                 except subprocess.TimeoutExpired:
                     self._process.kill()
-                    self._process.wait()
+                    self._process.communicate()
                     code, message = -1, "timeout"
             if self._cancelled:
                 code, message = -1, "cancelled"
@@ -280,7 +285,7 @@ class SyncManager:
                 status = "error"
                 message = message or self._last_error(log_path) or f"rclone exit {code}"
             else:
-                entries = cache.parse_listing(listing.read_text())
+                entries = cache.parse_listing(text)
                 result = cache.apply_listing(self.conn, self.paths, src, entries,
                                              cache.root(self.get_config(), self.paths))
                 with log_path.open("a") as log_file:
@@ -288,24 +293,31 @@ class SyncManager:
                                    f" {result.changed} changed, {result.removed} removed\n")
                 cache.evict(self.conn, self.paths,
                             cache.limit_bytes(self.get_config(), self.paths, self.conn))
-        except (OSError, rclone.RcloneError, cache.ListingError) as exc:
+        except (OSError, sqlite3.Error, rclone.RcloneError, cache.ListingError) as exc:
             status, message = "error", str(exc)
         finally:
             self._process = None
             self.current = None
-            listing.unlink(missing_ok=True)
         self._finish(src, run_id, status, message, log_path)
 
     def _finish(self, src: Source, run_id: int | None, status: str, message: str,
                 log_path: os.PathLike[str]) -> None:
         self._trim_log(log_path)
-        self.conn.execute(
-            "UPDATE sync_runs SET status = ?, message = ?, finished_at = ? WHERE id = ?",
-            (status, message[:500], _iso(_now()), run_id))
-        self.conn.execute(
-            "DELETE FROM sync_runs WHERE source_id = ? AND id NOT IN "
-            "(SELECT id FROM sync_runs WHERE source_id = ? ORDER BY id DESC LIMIT ?)",
-            (src.id, src.id, RUNS_KEPT))
+        try:
+            self.conn.execute(
+                "UPDATE sync_runs SET status = ?, message = ?, finished_at = ? WHERE id = ?",
+                (status, message[:500], _iso(_now()), run_id))
+            self.conn.execute(
+                "DELETE FROM sync_runs WHERE source_id = ? AND id NOT IN "
+                "(SELECT id FROM sync_runs WHERE source_id = ? ORDER BY id DESC LIMIT ?)",
+                (src.id, src.id, RUNS_KEPT))
+        except sqlite3.Error as exc:  # full card: the next start marks the run interrupted
+            log.error("sync %s: cannot note the result: %s", src.id, exc)
+        if self.on_finish is not None and message != "cancelled":
+            try:
+                self.on_finish(src, status, message)
+            except Exception:
+                log.exception("sync %s: notification", src.id)
         log.info("sync %s: %s %s", src.id, status, message)
 
     @staticmethod

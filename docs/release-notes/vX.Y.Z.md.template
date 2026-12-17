@@ -18,11 +18,19 @@
 
 None.
 
+## Update
+
+In the web interface: Settings › System › Update now. Or on the Pi:
+
+```sh
+curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh | sudo sh
+```
+
+The frame reports new versions itself. If the new version misbehaves:
+`sudo sh install.sh --rollback` (README › Update).
+
 <!--
-Mandatory section; setup.sh shows it before an update. Write "None." or list what operators
-must know or do, for example:
-- New setting `APP_FOO` in `.env.example`; setup.sh adds it with the default.
-- `compose.yaml` changed: setup.sh replaces it; port the change into
-  `compose.override.yaml` if you had edited the old file.
-- The first start migrates the database and takes a few minutes.
+Mandatory sections: "Upgrade notes" (write "None." or list what operators must know or
+do: changed units, env file, sudoers or udev rules, a first start that takes long) and
+"Update" with the exact update steps.
 -->

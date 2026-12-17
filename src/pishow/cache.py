@@ -28,7 +28,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,11 +54,13 @@ THUMB_PX = 480
 
 
 class FetchError(Exception):
-    """The picture could not be loaded. ``offline``: the source did not answer."""
+    """The picture could not be loaded. ``offline``: the source did not answer;
+    ``gone``: the source answered that the file is not there (any more)."""
 
-    def __init__(self, message: str, offline: bool = True) -> None:
+    def __init__(self, message: str, offline: bool = True, gone: bool = False) -> None:
         super().__init__(message)
-        self.offline = offline
+        self.offline = offline and not gone
+        self.gone = gone
 
 
 class ListingError(Exception):
@@ -152,7 +154,7 @@ def root(cfg: Config, paths: Paths) -> Path:
 # ---------------------------------------------------------------------------- size
 def usage(conn: sqlite3.Connection, under: Path | None = None) -> tuple[int, int]:
     """(pictures, bytes) in the cache; with ``under`` only the files in that folder."""
-    sql = ("SELECT COUNT(*), COALESCE(SUM(size), 0) FROM images "
+    sql = ("SELECT COUNT(*), COALESCE(SUM(COALESCE(cached_bytes, size)), 0) FROM images "
            "WHERE remote = 1 AND cached_at IS NOT NULL")
     args: tuple[str, ...] = ()
     if under is not None:
@@ -182,7 +184,8 @@ def limit_bytes(cfg: Config, paths: Paths, conn: sqlite3.Connection) -> int:
 def evict(conn: sqlite3.Connection, paths: Paths, limit: int) -> int:
     """Delete the pictures loaded first until the cache fits ``limit``; returns how many."""
     rows = conn.execute(
-        "SELECT id, path, size, cached_at FROM images WHERE remote = 1 "
+        "SELECT id, path, COALESCE(cached_bytes, size) AS size, cached_at FROM images "
+        "WHERE remote = 1 "
         "AND cached_at IS NOT NULL ORDER BY cached_at DESC, id DESC").fetchall()
     total = removed = 0
     fresh = time.time() - FRESH_S
@@ -199,10 +202,21 @@ def evict(conn: sqlite3.Connection, paths: Paths, limit: int) -> int:
     return removed
 
 
-def clear(conn: sqlite3.Connection) -> int:
-    """Empty the cache (the rows and the previews stay)."""
-    rows = conn.execute(
-        "SELECT id, path FROM images WHERE remote = 1 AND cached_at IS NOT NULL").fetchall()
+def usage_by_source(conn: sqlite3.Connection) -> dict[str, tuple[int, int]]:
+    """Source id -> (pictures, bytes) in the cache."""
+    return {r[0]: (int(r[1]), int(r[2])) for r in conn.execute(
+        "SELECT source_id, COUNT(*), COALESCE(SUM(COALESCE(cached_bytes, size)), 0) "
+        "FROM images WHERE remote = 1 AND cached_at IS NOT NULL GROUP BY source_id")}
+
+
+def clear(conn: sqlite3.Connection, source_id: str | None = None) -> int:
+    """Empty the cache, or only the part of one source (the rows and the previews stay)."""
+    sql = "SELECT id, path FROM images WHERE remote = 1 AND cached_at IS NOT NULL"
+    args: tuple[str, ...] = ()
+    if source_id is not None:
+        sql += " AND source_id = ?"
+        args = (source_id,)
+    rows = conn.execute(sql, args).fetchall()
     for row in rows:
         conn.execute("UPDATE images SET cached_at = NULL WHERE id = ?", (row["id"],))
         Path(row["path"]).unlink(missing_ok=True)
@@ -241,14 +255,58 @@ def read_fields(src: Source, full: Path, st: os.stat_result | None = None
     return "ok", fields
 
 
+DEFAULT_SCREEN = (1920, 1080)
+
+
+def screen_size(paths: Paths) -> tuple[int, int]:
+    """The screen the display uses (written by it), for loading on the server side."""
+    try:
+        w, h = (int(x) for x in (paths.data_dir / "screen").read_text().strip().split("x"))
+        if w > 0 and h > 0:
+            return w, h
+    except (OSError, ValueError):
+        pass
+    return DEFAULT_SCREEN
+
+
+def remember_screen(paths: Paths, size: tuple[int, int]) -> None:
+    """Display: tell the server which size cached pictures need (only when it changed)."""
+    text = f"{size[0]}x{size[1]}"
+    target = paths.data_dir / "screen"
+    with contextlib.suppress(OSError):
+        if target.read_text().strip() == text:
+            return
+    with contextlib.suppress(OSError):
+        tmp = target.with_name(f".screen.{os.getpid()}")
+        tmp.write_text(text)
+        os.replace(tmp, target)
+
+
+def fits(cached_for: str | None, screen: tuple[int, int]) -> bool:
+    """Is a picture made for ``cached_for`` large enough for ``screen`` (any orientation)?
+    Only a larger screen needs a new load; a smaller one scales the picture down."""
+    if not cached_for:
+        return True  # an original of an older release
+    try:
+        w, h = (int(x) for x in cached_for.split("x"))
+    except ValueError:
+        return False
+    return max(w, h) >= max(screen) and min(w, h) >= min(screen)
+
+
 def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row | dict[str, Any],
-          timeout: float = FETCH_TIMEOUT_S) -> Path:
-    """The file of an image row on the card: loaded from its source if it is not there.
-    Raises FetchError. Local pictures are returned as they are."""
+          timeout: float = FETCH_TIMEOUT_S, screen: tuple[int, int] | None = None) -> Path:
+    """The file of an image row on the card: loaded from its source if it is not there, or
+    if it was made for a smaller screen (ADR 0021). Raises FetchError. Local pictures are
+    returned as they are. ``screen``: the display's size; None: the last one it reported."""
     from pishow.indexer import META_REV, preview_path
 
+    screen = screen or screen_size(paths)
     path = Path(row["path"])
-    if not row["remote"] or (row["cached_at"] and path.is_file()):
+    if not row["remote"]:
+        return path
+    if row["cached_at"] and path.is_file() and fits(_get(row, "cached_for"), screen) \
+            and row["meta_rev"] >= META_REV:
         return path
     src = cfg.source(row["source_id"])
     if not is_cached_source(src):
@@ -256,26 +314,53 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
     assert src is not None
     path = root(cfg, paths) / src.id / row["relpath"]  # the drive may have changed
     with _lock(path):  # two requests for one picture in this process load it once
-        now = conn.execute("SELECT cached_at FROM images WHERE id = ? AND path = ?",
+        now = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND path = ?",
                            (row["id"], str(path))).fetchone()
-        if now is not None and now[0] and path.is_file():
+        if now is not None and now[0] and path.is_file() and fits(now[1], screen) \
+                and row["meta_rev"] >= META_REV:
             return path
-        _download(paths, src, row["relpath"], path, timeout)
-        fields: dict[str, Any] = {}
-        status = "ok"
-        if row["meta_rev"] < META_REV:
-            status, fields = read_fields(src, path)
-            fields["meta_rev"] = META_REV
-        fields.update(status=status, cached_at=time.time(), path=str(path))
+        try:
+            original = _download(paths, src, row["relpath"], path, timeout)
+        except FetchError as exc:
+            if exc.gone:  # the source is the truth: removed there, removed here
+                log.info("%s is gone at the source, removing it", row["relpath"])
+                forget(conn, paths, row["id"])
+            raise
+        try:
+            fields: dict[str, Any] = {}
+            status = "ok"
+            if row["meta_rev"] < META_REV:  # XMP and IPTC only exist in the original
+                status, fields = read_fields(src, original)
+                fields["meta_rev"] = META_REV
+            made_for: str | None = f"{screen[0]}x{screen[1]}"
+            try:
+                imaging.scale_for_screen(original, path, screen)
+            except Exception as exc:  # keep the original: the display can still try it
+                log.warning("cannot scale %s: %s", row["relpath"], exc)
+                os.replace(original, path)
+                made_for = None
+        except OSError as exc:
+            raise FetchError(f"local: {exc}", offline=False) from exc
+        finally:
+            original.unlink(missing_ok=True)
+        fields.update(status=status, cached_at=time.time(), path=str(path),
+                      cached_for=made_for, cached_bytes=path.stat().st_size)
         sets = ", ".join(f"{c} = :{c}" for c in fields)
         conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**fields, "id": row["id"]})
-    if status == "ok" and not preview_path(paths, row["id"], "t").exists():
+    if status == "ok":  # the thumbnail of the web pages, from the new file
         try:
             imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
         except Exception as exc:
             log.warning("preview of %s failed: %s", path, exc)
     evict(conn, paths, limit_bytes(cfg, paths, conn))
     return path
+
+
+def _get(row: Any, key: str) -> Any:
+    try:
+        return row[key]
+    except (IndexError, KeyError):
+        return None
 
 
 _locks: dict[str, threading.Lock] = {}
@@ -290,9 +375,10 @@ def _lock(path: Path) -> threading.Lock:
         return _locks.setdefault(str(path), threading.Lock())
 
 
-def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: float) -> None:
-    """``rclone cat`` into a temporary file of its own, then rename. A local write error
-    (full card, pulled stick) is not the source's fault: FetchError(offline=False)."""
+def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: float) -> Path:
+    """``rclone cat`` into a temporary file of its own beside ``path``; returns it (the
+    caller scales it into ``path``). A local write error (full card, pulled stick) is not
+    the source's fault: FetchError(offline=False)."""
     from pishow.sources import rclone
 
     cmd = [rclone.binary(), "cat", remote_file(src, relpath),
@@ -318,14 +404,38 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
         if result.returncode != 0:
             message = result.stderr.decode(errors="replace").strip().splitlines()
             text = message[-1] if message else f"rclone exit {result.returncode}"
-            raise FetchError(text, offline="not found" not in text.lower())
+            low = text.lower()
+            if "not found" in low and "directory not found" not in low:
+                raise FetchError(text, gone=True)  # a missing folder is a moved source
+            raise FetchError(text, offline="not found" not in low)
         if tmp.stat().st_size == 0:
             raise FetchError("empty file", offline=False)
-        os.replace(tmp, path)
     except OSError as exc:
-        raise FetchError(f"local: {exc}", offline=False) from exc
-    finally:
         tmp.unlink(missing_ok=True)
+        raise FetchError(f"local: {exc}", offline=False) from exc
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return tmp
+
+
+def stream_original(paths: Paths, src: Source, relpath: str,
+                    chunk: int = 256 * 1024) -> Iterator[bytes]:
+    """The original file from its source, piece by piece (``rclone cat``; read only). It
+    is not stored: the cache keeps the copy in screen size."""
+    from pishow.sources import rclone
+
+    cmd = [rclone.binary(), "cat", remote_file(src, relpath),
+           "--config", str(paths.rclone_config), "--contimeout", "10s", "--timeout", "60s",
+           "--low-level-retries", "2", "--retries", "1"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert proc.stdout is not None
+    try:
+        while data := proc.stdout.read(chunk):
+            yield data
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 # ---------------------------------------------------------------------------- listing
@@ -383,11 +493,9 @@ def parse_listing(text: str) -> list[tuple[str, int, int]]:
 def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
                   entries: Iterable[tuple[str, int, int]],
                   place: Path | None = None) -> ListingResult:
-    """Bring the rows of ``src`` in line with the listing of its folder.
-
-    Like ``--max-delete`` for copies: if the listing would remove more than half of the
-    pictures (and more than 20), nothing is removed and ListingError is raised, so that a
-    wrong path or an emptied folder cannot empty the frame."""
+    """Bring the rows of ``src`` in line with the listing of its folder. The source is
+    the truth (ADR 0022): what is no longer listed leaves the frame, however much it is.
+    A source that does not answer raises before this and keeps its rows."""
     from pishow.indexer import preview_path
 
     folder = (place or paths.library) / src.id
@@ -410,11 +518,11 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
                 on_card = full.is_file() and full.stat().st_size == size
                 conn.execute(
                     "INSERT INTO images (source_id, path, relpath, size, mtime, taken_at, "
-                    "status, indexed_at, scan, meta_rev, remote, cached_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, 0, 0, 1, ?)",
+                    "status, indexed_at, scan, meta_rev, remote, cached_at, added_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, 0, 0, 1, ?, ?)",
                     (src.id, str(full), rel, size, mtime,
                      datetime.fromtimestamp(mtime).isoformat(timespec="seconds") if mtime
-                     else None, now, (full.stat().st_mtime if on_card else None)))
+                     else None, now, (full.stat().st_mtime if on_card else None), now))
                 result.added += 1
             elif row["size"] != size or int(row["mtime"]) != mtime:
                 # changed at the source: load it again when it is needed
@@ -431,13 +539,8 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
                 conn.execute("UPDATE images SET remote = 1, cached_at = ? WHERE id = ?",
                              (Path(row["path"]).stat().st_mtime if on_card else None, row["id"]))
         gone = [r for rel, r in existing.items() if rel not in listed]
-        if len(gone) > max(20, len(existing) // 2):
-            raise ListingError("too_many_deletions")
         for row in gone:
-            conn.execute("DELETE FROM images WHERE id = ?", (row["id"],))
-            Path(row["path"]).unlink(missing_ok=True)
-            for kind in ("t", "l"):
-                preview_path(paths, row["id"], kind).unlink(missing_ok=True)
+            forget(conn, paths, row["id"], row["path"])
         result.removed = len(gone)
         conn.execute("COMMIT")
     except BaseException:
@@ -446,6 +549,21 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
     for base in {paths.library, place or paths.library}:
         remove_strays(conn, base / src.id)
     return result
+
+
+def forget(conn: sqlite3.Connection, paths: Paths, image_id: int,
+           path: str | None = None) -> None:
+    """Remove a picture of a remote folder: its row, its cached file and its previews."""
+    from pishow.indexer import preview_path
+
+    if path is None:
+        row = conn.execute("SELECT path FROM images WHERE id = ?", (image_id,)).fetchone()
+        path = row[0] if row else None
+    conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
+    if path:
+        Path(path).unlink(missing_ok=True)
+    for kind in ("t", "l"):
+        preview_path(paths, image_id, kind).unlink(missing_ok=True)
 
 
 def remove_strays(conn: sqlite3.Connection, root: Path) -> None:

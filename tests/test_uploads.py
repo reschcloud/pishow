@@ -86,3 +86,31 @@ def test_new_source_switches_examples_off(client, paths, tmp_path):  # noqa: F81
 def test_three_examples_are_shipped():
     assert [p.name for p in examples.shipped()] == [
         "example-1-las-vegas.jpg", "example-2-isle-of-skye.jpg", "example-3-alta.jpg"]
+
+
+def test_delete_single_uploaded_pictures(client, paths, tmp_path):  # noqa: F811
+    login(client)
+    files = [("files", (f"{n}.jpg", jpeg_bytes(tmp_path, f"{n}.jpg"), "image/jpeg"))
+             for n in ("a", "b", "c")]
+    client.post("/settings/sources", headers=ORIGIN, files=files)
+    core = client.app.state.core
+    rows = {r["relpath"]: r["id"] for r in core.conn.execute(
+        "SELECT id, relpath FROM images WHERE source_id = 'uploads'")}
+    assert "Uploaded pictures (3)" in client.get("/settings/sources").text
+    page = client.get("/settings/uploads").text
+    assert page.count('name="id"') == 3
+    r = client.post("/settings/uploads", headers=ORIGIN, data={"id": [rows["a.jpg"], "x"]})
+    assert "1 picture deleted." in r.text
+    assert sorted(p.name for p in uploads.folder(paths).iterdir()) == ["b.jpg", "c.jpg"]
+    b = rows["b.jpg"]
+    assert f'action="/image/{b}/delete"' in client.get(f"/image/{b}").text
+    r = client.post(f"/image/{rows['b.jpg']}/delete", headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    assert client.delete(f"/api/v1/images/{rows['c.jpg']}", headers=headers).json()["ok"]
+    assert list(uploads.folder(paths).iterdir()) == []
+    # a picture of another source is never deleted here
+    other = core.conn.execute("SELECT id FROM images WHERE source_id != 'uploads'").fetchone()
+    if other is not None:
+        assert client.delete(f"/api/v1/images/{other[0]}", headers=headers).status_code == 409
+        assert uploads.delete(paths, core.conn, [other[0]]) == 0

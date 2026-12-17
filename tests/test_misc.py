@@ -154,6 +154,26 @@ def test_auto_update_only_in_window_and_once_per_version(tmp_path, monkeypatch):
     assert started == [1]
 
 
+def test_self_update_needs_room_on_the_card(tmp_path, monkeypatch):
+    import shutil
+    from collections import namedtuple
+
+    from pishow import selfupdate
+
+    updater, started, datetime = _updater(tmp_path, monkeypatch)
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(selfupdate.shutil, "disk_usage", lambda path: usage(10**10, 10**10, 0))
+    assert updater.install_now() == "disk_full"
+    assert not updater.tick(datetime(2026, 12, 16, 3, 30))
+    assert started == [] and updater.last_attempt() is None
+    # room enough, but the note cannot be written (full for the pishow user, read only)
+    monkeypatch.setattr(selfupdate.shutil, "disk_usage", shutil.disk_usage)
+    updater.attempts_file = tmp_path / "missing" / "self-update.json"
+    assert updater.install_now() == "disk_full"
+    assert not updater.tick(datetime(2026, 12, 16, 3, 30))
+    assert started == []
+
+
 def test_auto_update_window_past_midnight_and_switches(tmp_path, monkeypatch):
     from pishow import selfupdate, updatecheck
 
@@ -288,3 +308,16 @@ def test_dates_in_european_order():
     assert i18n.format_date("en", taken, "short") == "06/12/2026"
     assert i18n.format_time("en", taken) == "15:04"
     assert i18n.format_date("de", taken, "short") == "06.12.2026"
+
+
+def test_bytes_written_to_the_card(tmp_path):
+    import os
+
+    from pishow import system
+
+    dev = os.stat(tmp_path).st_dev
+    stat = tmp_path / "sys" / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}" / "stat"
+    stat.parent.mkdir(parents=True)
+    stat.write_text("  100 0 2000 50  300 0 4096 70 0 100 120\n")
+    assert system.disk_writes(tmp_path, str(tmp_path / "sys")) == 4096 * 512
+    assert system.disk_writes(tmp_path, str(tmp_path / "nothing")) is None

@@ -22,7 +22,14 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0014](0014-https-with-a-self-signed-certificate.md) | Settings only over HTTPS with a self-signed certificate | superseded by 0019 |
 | [0015](0015-public-links-of-cloud-services.md) | Cloud services only through public links that need no account | accepted |
 | [0016](0016-wlan-setup-network.md) | WLAN set in the web interface, with a setup network as fallback | accepted, extended by 0020 |
-| [0017](0017-picture-addresses-and-source-mix.md) | Picture addresses as a source, and how the slideshow mixes sources | accepted |
-| [0018](0018-picture-cache-for-remote-folders.md) | Remote folders are listed, and pictures are loaded into a limited cache (SD card or USB drive) | accepted |
+| [0017](0017-picture-addresses-and-source-mix.md) | Picture addresses as a source, and how the slideshow mixes sources | accepted, weights extended by 0027 |
+| [0018](0018-picture-cache-for-remote-folders.md) | Remote folders are listed, and pictures are loaded into a limited cache (SD card or USB drive) | accepted, deletion check superseded by 0022 |
 | [0019](0019-https-on-all-pages-and-own-certificate.md) | HTTPS on all pages, with an optional own certificate | accepted |
 | [0020](0020-several-wlans-tried-in-order.md) | Up to 3 saved WLANs, tried in order before the setup network | accepted |
+| [0021](0021-cache-scaled-to-the-screen.md) | Cached pictures are scaled to the screen, and each picture shows at least 15 s | accepted |
+| [0022](0022-the-picture-source-is-the-truth.md) | The picture source is the truth: what it removes, the frame removes | accepted |
+| [0023](0023-telegram-notifications.md) | Telegram messages to the operator, on state changes only | accepted |
+| [0024](0024-usb-cache-drive.md) | A USB drive becomes the cache drive in the web interface: erased, ext4, mounted by label | accepted |
+| [0025](0025-places-from-gps-offline.md) | Place names from GPS positions are looked up offline in a shipped GeoNames extract | accepted |
+| [0026](0026-ken-burns-as-slow-pan.md) | The Ken Burns effect is a slow pan over a slightly larger picture | accepted |
+| [0027](0027-favorites-hidden-and-boosts.md) | Favorites, hidden pictures, and new pictures more often | accepted |

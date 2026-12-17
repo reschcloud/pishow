@@ -16,7 +16,7 @@ from datetime import date, datetime
 from pathlib import PurePath
 from typing import Any
 
-from pishow import i18n
+from pishow import geo, i18n
 
 PLACEHOLDERS = (
     "title", "description", "date", "date_short", "time", "year", "month", "years_ago", "age",
@@ -52,7 +52,7 @@ def _exposure(row: Mapping[str, Any]) -> str:
 
 
 def values(row: Mapping[str, Any], lang: str, source_name: str = "",
-           today: date | None = None) -> dict[str, str]:
+           today: date | None = None, gps_place: bool = True) -> dict[str, str]:
     """All placeholder values of an image row (sqlite3.Row or dict)."""
     taken = _taken(row)
     relpath = PurePath(row.get("relpath") or "")
@@ -65,7 +65,8 @@ def values(row: Mapping[str, Any], lang: str, source_name: str = "",
         lens=row.get("lens") or "",
         exposure=_exposure(row),
         keywords=row.get("keywords") or "",
-        place=row.get("place") or "",
+        place=row.get("place") or (
+            geo.label(lang, row.get("geo_place"), row.get("geo_country")) if gps_place else ""),
         rating="★" * rating if rating > 0 else "",
         filename=relpath.name,
         folder=relpath.parent.name if str(relpath.parent) != "." else "",

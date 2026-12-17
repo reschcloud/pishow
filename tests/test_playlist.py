@@ -104,3 +104,44 @@ def test_shares():
     s = shares({"a": 90, "b": 10, "cam": 1}, {"a": 3.0, "b": 9.0}, {"cam": 3}, weighted=True)
     assert round(s["cam"], 3) == 0.25 and round(s["b"], 3) == 0.562
     assert shares({"cam": 1}, {}, {"cam": 3}, weighted=False) == {"cam": 1.0}
+
+
+def test_favorites_and_new_pictures_come_more_often():
+    items = [Candidate(i, None, f"src/{i:03d}.jpg", "src", favorite=i <= 5) for i in range(1, 51)]
+    pl = Playlist(lambda: items, "shuffle", rng=random.Random(4), favorite=4.0)
+    shown = [pl.next() for _ in range(2000)]
+    fav = sum(1 for i in shown if i <= 5) / 5
+    other = sum(1 for i in shown if i > 5) / 45
+    assert 3 < fav / other < 5
+    assert all(a != b for a, b in pairwise(shown))
+    # every picture still comes once per round
+    assert set(shown[:200]) == set(range(1, 51))
+    # new: came to the frame within the last days
+    today = date(2026, 12, 17)
+    items = [Candidate(i, None, f"src/{i:03d}.jpg", "src",
+                       added_at="2026-12-10T08:00:00+00:00" if i <= 5 else "2025-01-01T00:00:00")
+             for i in range(1, 51)]
+    pl = Playlist(lambda: items, "shuffle", rng=random.Random(5), new=2.0, today=lambda: today)
+    shown = [pl.next() for _ in range(2000)]
+    ratio = (sum(1 for i in shown if i <= 5) / 5) / (sum(1 for i in shown if i > 5) / 45)
+    assert 1.6 < ratio < 2.5
+    # not in the sequential orders, and nothing to prefer when all are alike
+    pl.set_order("folder")
+    assert [pl.next() for _ in range(50)] == list(range(1, 51))
+    pl = Playlist(lambda: items[:5], "shuffle", rng=random.Random(6), new=4.0,
+                  today=lambda: today)
+    assert sorted(pl.next() for _ in range(5)) == [1, 2, 3, 4, 5]
+
+
+def test_hidden_pictures_are_not_candidates(tmp_path):
+    from pishow import db
+    from pishow.playlist import load_candidates
+
+    conn = db.open_db(tmp_path / "x.db")
+    for i, hidden in enumerate((0, 1, 0)):
+        conn.execute("INSERT INTO images (source_id, path, relpath, size, mtime, status, "
+                     "indexed_at, hidden, favorite) VALUES ('s', ?, ?, 1, 0, 'ok', '', ?, ?)",
+                     (f"/p/{i}", f"{i}.jpg", hidden, i == 2))
+    got = load_candidates(conn, ["s"])
+    assert [c.folder_key for c in got] == ["s/0.jpg", "s/2.jpg"]
+    assert [c.favorite for c in got] == [False, True]

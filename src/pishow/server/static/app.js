@@ -536,17 +536,27 @@
       if (!pool.length) { pool = active; every = []; }
       var base = function (r) {
         if (!weighted) return +r.getAttribute("data-count");
-        var sel = r.querySelector("[data-weight]");
-        return +sel.options[sel.selectedIndex].getAttribute("data-value");
+        var slider = r.querySelector("[data-weight]");
+        return +slider.getAttribute("data-values").split(",")[+slider.value];
       };
       var total = pool.reduce(function (s, r) { return s + base(r); }, 0) || 1;
       var extra = every.reduce(function (s, r) { return s + 1 / +r.querySelector("[data-every]").value; }, 0);
+      var bar = form.querySelector("[data-mix-bar]"), x = 0;
       rows.forEach(function (r) {
         var share = null;
         if (pool.indexOf(r) >= 0) share = base(r) / total / (1 + extra);
         else if (every.indexOf(r) >= 0) share = (1 / +r.querySelector("[data-every]").value) / (1 + extra);
         r.querySelector("[data-share]").textContent = share === null ? "–" :
           (share < 0.01 && share > 0 ? "< 1 %" : Math.round(share * 100) + " %");
+        var slider = r.querySelector("[data-weight]");
+        r.querySelector("[data-weight-label]").textContent =
+          slider.getAttribute("data-labels").split("|")[+slider.value];
+        var rect = bar && bar.querySelector('[data-bar="' + r.getAttribute("data-source") + '"]');
+        if (rect) {
+          rect.setAttribute("x", x.toFixed(2));
+          rect.setAttribute("width", ((share || 0) * 100).toFixed(2));
+          x += (share || 0) * 100;
+        }
       });
     };
     form.addEventListener("input", update);

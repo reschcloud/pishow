@@ -36,6 +36,9 @@ RESULT_PREFIX = "pishow-self-update: "
 RESULTS = ("ok", "failed", "rolled back")
 LOG_LINES = 40
 TICK_S = 5 * 60
+# install.sh needs room for the wheel, a new venv and apt packages; with less it fails
+# halfway (and an older release cannot even note the attempt, see ADR 0010)
+NEED_FREE_BYTES = 300 * 1024**2
 
 
 def available() -> bool:
@@ -110,12 +113,31 @@ class AutoUpdater:
                 return data
         return None
 
-    def record(self, version: str, trigger: str) -> None:
+    def record(self, version: str, trigger: str) -> bool:
+        """Note the attempt; False if the card does not take it (full, read only)."""
         data = {"version": version, "trigger": trigger,
                 "at": datetime.now(UTC).isoformat(timespec="seconds")}
         tmp = self.attempts_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
-        tmp.replace(self.attempts_file)
+        try:
+            tmp.write_text(json.dumps(data))
+            tmp.replace(self.attempts_file)
+        except OSError as exc:
+            log.error("self-update: cannot write %s: %s", self.attempts_file, exc)
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            return False
+        return True
+
+    def enough_room(self) -> bool:
+        try:
+            free = shutil.disk_usage(self.attempts_file.parent).free
+        except OSError:
+            return True  # cannot tell: let install.sh decide
+        if free < NEED_FREE_BYTES:
+            log.warning("self-update: only %d MB free on the card, %d MB needed",
+                        free // 1024**2, NEED_FREE_BYTES // 1024**2)
+            return False
+        return True
 
     def due(self, now: datetime) -> updatecheck.Release | None:
         """The release to install now, or None. ``now`` is local time."""
@@ -135,7 +157,8 @@ class AutoUpdater:
     def install_now(self) -> str:
         """"Update now": install the newer release found by the update check. Returns
         ``started``, ``none`` (no newer release known), ``running``, ``unavailable`` (not
-        installed with install.sh) or ``failed``."""
+        installed with install.sh), ``disk_full`` (less than NEED_FREE_BYTES free) or
+        ``failed``."""
         release = updatecheck.available(self.current)
         if release is None:
             return "none"
@@ -143,17 +166,22 @@ class AutoUpdater:
             return "unavailable"
         if running():
             return "running"
+        if not self.enough_room():
+            return "disk_full"
         log.info("self-update: installing pishow %s (by hand)", release.version)
-        self.record(release.version, "manual")
+        if not self.record(release.version, "manual"):
+            return "disk_full"
         return "started" if start() else "failed"
 
     def tick(self, now: datetime | None = None) -> bool:
         release = self.due(now or datetime.now())
         if release is None:
             return False
+        if not self.enough_room():
+            return False
         log.info("self-update: installing pishow %s (time window)", release.version)
-        self.record(release.version, "auto")
-        return start()
+        # without the note the window would start the same update every 5 minutes
+        return self.record(release.version, "auto") and start()
 
     def start(self) -> threading.Thread:
         def loop() -> None:

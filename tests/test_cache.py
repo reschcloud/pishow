@@ -9,6 +9,7 @@ import sys
 import pytest
 
 from pishow import cache, config, db
+from pishow.indexer import preview_path
 from pishow.playlist import load_candidates
 from pishow.sources import rclone
 
@@ -85,13 +86,17 @@ def test_listing_adds_rows_without_files_and_loading_fills_them(paths, conn, rem
     assert not list((paths.library / "cloud").rglob("*.part"))
 
 
-def test_a_listing_that_would_empty_the_frame_is_refused(paths, conn, remote):
+def test_the_source_is_the_truth_also_when_it_was_emptied(paths, conn, remote):
     for i in range(30):
         make_jpeg(remote / f"{i}.jpg")
     cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
-    with pytest.raises(cache.ListingError):
-        cache.apply_listing(conn, paths, SRC, [])
-    assert conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 30
+    row = conn.execute("SELECT * FROM images WHERE relpath = '0.jpg'").fetchone()
+    cached = cache.fetch(conn, paths, cfg(), row)
+    result = cache.apply_listing(conn, paths, SRC, [])
+    assert result.removed == 30
+    assert conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 0
+    assert not cached.exists()
+    assert not preview_path(paths, row["id"], "t").exists()
 
 
 def test_oldest_loaded_pictures_leave_first_and_the_last_two_stay(paths, conn, remote,
@@ -133,7 +138,9 @@ def test_offline_source_fails_fast_and_only_cached_pictures_remain(paths, conn, 
     (remote / "b.jpg").unlink()
     with pytest.raises(cache.FetchError) as err:
         cache.fetch(conn, paths, cfg(), b)
-    assert not err.value.offline  # removed at the source: not a network problem
+    assert not err.value.offline and err.value.gone  # removed at the source
+    # the source is the truth: the picture leaves the frame before the next listing
+    assert conn.execute("SELECT COUNT(*) FROM images WHERE id = ?", (b["id"],)).fetchone()[0] == 0
 
 
 def test_copies_of_older_releases_become_the_cache(paths, conn, remote, monkeypatch):
@@ -270,3 +277,51 @@ def test_listing_times_do_not_depend_on_the_local_time_zone(tz, monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_cached_pictures_are_scaled_to_the_screen_and_reloaded_for_a_larger_one(
+        paths, conn, remote):
+    from PIL import Image
+
+    make_jpeg(remote / "big.jpg", size=(1600, 1200), exif={0x9003: "2021:03:04 05:06:07"})
+    make_jpeg(remote / "small.jpg", size=(320, 240))
+    Image.new("RGB", (800, 600), (10, 20, 30)).save(remote / "art.png")
+    items = json.loads(listing(remote)) + [{
+        "Path": "art.png", "Size": (remote / "art.png").stat().st_size,
+        "ModTime": "2024-05-01T10:00:00Z"}]
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(json.dumps(items)))
+    rows = {r["relpath"]: r for r in conn.execute("SELECT * FROM images")}
+
+    big = cache.fetch(conn, paths, cfg(), rows["big.jpg"], screen=(400, 300))
+    with Image.open(big) as img:
+        assert img.size == (400, 300) and img.format == "JPEG"  # covers the screen, no more
+    row = conn.execute("SELECT * FROM images WHERE relpath = 'big.jpg'").fetchone()
+    assert row["cached_for"] == "400x300" and row["cached_bytes"] == big.stat().st_size
+    assert row["taken_at"].startswith("2021-03-04")  # read from the original
+    assert cache.usage(conn)[1] == big.stat().st_size
+
+    # a smaller screen uses the copy; a larger one loads the picture again
+    assert cache.fetch(conn, paths, cfg(), row, screen=(200, 150)) == big
+    big = cache.fetch(conn, paths, cfg(), row, screen=(800, 600))
+    with Image.open(big) as img:
+        assert img.size == (800, 600)
+
+    small = cache.fetch(conn, paths, cfg(), rows["small.jpg"], screen=(400, 300))
+    assert small.read_bytes() == (remote / "small.jpg").read_bytes()  # never enlarged
+    art = cache.fetch(conn, paths, cfg(), rows["art.png"], screen=(400, 300))
+    with Image.open(art) as img:
+        assert img.format == "JPEG" and img.size == (400, 300)  # faster to decode
+    assert not list((paths.library / "cloud").rglob("*.part"))
+
+
+def test_the_server_loads_for_the_screen_the_display_reported(paths):
+    assert cache.screen_size(paths) == cache.DEFAULT_SCREEN
+    cache.remember_screen(paths, (1280, 1024))
+    assert cache.screen_size(paths) == (1280, 1024)
+    assert cache.fits("1920x1080", (1080, 1920)) and not cache.fits("1280x720", (1920, 1080))
+
+
+def test_the_original_comes_from_the_source_piece_by_piece(paths, remote):
+    make_jpeg(remote / "2020" / "a.jpg", size=(900, 700))
+    data = b"".join(cache.stream_original(paths, SRC, "2020/a.jpg", chunk=1000))
+    assert data == (remote / "2020" / "a.jpg").read_bytes()
