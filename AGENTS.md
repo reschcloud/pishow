@@ -43,6 +43,9 @@ sudo sh install.sh --source .
 # icons: after adding one to src/pishow/server/icons.py
 curl -sL https://registry.npmjs.org/@mdi/svg/-/svg-7.4.47.tgz | tar xz && python tools/mdi_icons.py package
 
+# overlay fonts: after adding or replacing one in src/pishow/server/static/fonts/<id>/
+.venv/bin/pip install fonttools && .venv/bin/python tools/fonts.py
+
 # release (see "Release")
 ./scripts/release.sh X.Y.Z
 
@@ -59,7 +62,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   finds the DRM card with a connected output in `/sys/class/drm` and opens SDL's
   `kmsdrm` driver on it. `app.py` is a single-threaded loop: commands from the IPC thread
   arrive through a queue; a one-thread executor decodes and lays out the next picture
-  (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time.
+  (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time,
+  in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034).
   It also does the on/off schedule, suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
@@ -192,6 +196,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   passwords, tokens) are text fields with `class="secret"` and `{{ secret_input }}`.
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
+- Forms that change something and reload the page answer a successful POST with a redirect
+  (303, the result as `?msg=…`), so that reloading the page does not repeat the action.
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links
   in the same order (checked by `tests/test_misc.py`). A new setting gets a line there.
 - Percent values are whole numbers (`*_pct` fields); the unit comes from the field

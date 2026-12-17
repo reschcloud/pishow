@@ -44,7 +44,7 @@
 {% endmacro %}
 
 {% macro error_summary(errors) %}
-{% if errors %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('form_has_errors') }}</p>{% endif %}
+{% if errors %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('form_has_errors') }}</span></p>{% endif %}
 {% endmacro %}
 
 {% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}

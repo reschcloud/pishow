@@ -42,3 +42,33 @@ path = ["src/pishow/geodata/countries.json", "src/pishow/geodata/Unicode-3.0.txt
 precedence = "override"
 SPDX-FileCopyrightText = "Unicode, Inc. (Unicode CLDR)"
 SPDX-License-Identifier = "Unicode-3.0"
+
+[[annotations]]
+path = "src/pishow/server/static/fonts/arvo/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2010-2013 Anton Koovit (Arvo)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "src/pishow/server/static/fonts/atkinson/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Braille Institute of America, Inc. (Atkinson Hyperlegible)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "src/pishow/server/static/fonts/cabin/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2016 The Cabin Project Authors (Cabin Condensed)"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "src/pishow/server/static/fonts/comic/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2014 The Comic Neue Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = "src/pishow/server/static/fonts/crimson/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2010 The Crimson Text Project Authors"
+SPDX-License-Identifier = "OFL-1.1"

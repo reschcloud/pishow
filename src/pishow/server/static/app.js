@@ -19,10 +19,14 @@
     noAnswer: "Der Bilderrahmen antwortet nicht. Später erneut versuchen.",
     lost: "Verbindung zum Bilderrahmen unterbrochen. Neuer Versuch läuft.",
     failed: "Das hat nicht funktioniert. Erneut versuchen.",
+    unsaved: "Andere Abschnitte haben ungespeicherte Änderungen. Sie gehen verloren, wenn die Seite neu lädt. Fortfahren?",
+    updated: "Das Update ist fertig. Die Seite neu laden.",
   } : {
     noAnswer: "The frame does not answer. Try again later.",
     lost: "Connection to the frame lost. Trying again.",
     failed: "That did not work. Try again.",
+    unsaved: "Other sections have changes that are not saved. They are lost when the page loads again. Continue?",
+    updated: "The update is complete. Load the page again.",
   };
 
   // leaving a page with changes that are not saved: the browser asks first. Picking
@@ -39,9 +43,6 @@
   }
   document.addEventListener("input", markDirty, true);
   document.addEventListener("change", markDirty, true);
-  document.addEventListener("submit", function (event) {
-    dirty = dirty.filter(function (form) { return form !== event.target; });
-  }, true);
   window.addEventListener("beforeunload", function (event) {
     if (!dirty.length) return;
     event.preventDefault();
@@ -245,6 +246,15 @@
     button.classList.toggle("busy", on);
     if (on) button.setAttribute("aria-busy", "true"); else button.removeAttribute("aria-busy");
   }
+  // only buttons that a submit blocked; the server may disable others on purpose
+  function unbusyAll() {
+    document.querySelectorAll("[data-sent]").forEach(function (b) {
+      busy(b, false);
+      b.disabled = false;
+      b.removeAttribute("aria-disabled");
+      b.removeAttribute("data-sent");
+    });
+  }
   document.addEventListener("submit", function (event) {
     var form = event.target;
     var button = event.submitter || form.querySelector("[type=submit]");
@@ -254,27 +264,46 @@
       toast(needs);
       return;
     }
+    // a normal form loads the page again: changes in the other sections would go
+    var reloads = !form.hasAttribute("data-fetch");
+    var others = dirty.filter(function (f) { return f !== form && document.contains(f); });
+    if (reloads && others.length && !window.confirm(T.unsaved)) {
+      event.preventDefault();
+      return;
+    }
     var question = form.getAttribute("data-confirm") ||
       (button && button.getAttribute("data-confirm-button"));
     if (question && !window.confirm(question)) {
       event.preventDefault();
       return;
     }
-    if (!form.hasAttribute("data-fetch")) {
-      // a normal form: the page loads again; block a second press meanwhile
-      setTimeout(function () { busy(button, true); if (button) button.disabled = true; }, 0);
+    if (reloads) {
+      dirty = [];  // sent, or given up above
+      // block a second press of any of its buttons while the page loads again
+      setTimeout(function () {
+        busy(button, true);
+        Array.prototype.forEach.call(form.querySelectorAll("[type=submit]"), function (b) {
+          b.disabled = true;
+          b.setAttribute("data-sent", "");
+        });
+      }, 0);
       return;
     }
+    dirty = dirty.filter(function (f) { return f !== form; });
     event.preventDefault();
     // blocked with aria-disabled, not disabled: a disabled button loses the focus
     if (button && (button.disabled || button.getAttribute("aria-disabled") === "true")) return;
     busy(button, true);
-    if (button) button.setAttribute("aria-disabled", "true");
+    if (button) { button.setAttribute("aria-disabled", "true"); button.setAttribute("data-sent", ""); }
+    var shownImg = null, shownSrc = "";
     if (live && form.hasAttribute("data-expect")) {
+      ++generation;  // a refresh that started before this press must not end its wait
       var frame = live.querySelector(".frame");
       var img = live.querySelector(".frame img");
       if (form.hasAttribute("data-optimistic") && img && ahead && ahead.complete &&
           ahead.naturalWidth) {
+        shownImg = img;
+        shownSrc = img.src;
         img.src = ahead.src;  // the frame shows this picture next: show it at once
         var side = live.querySelector(".now-side");
         if (side) side.classList.add("changing");
@@ -298,19 +327,20 @@
       settle();
       toast(T.failed);
       busy(button, false);
-      if (button) button.removeAttribute("aria-disabled");
-      if (live) refresh();
+      if (button) { button.removeAttribute("aria-disabled"); button.removeAttribute("data-sent"); }
+      if (shownImg) shownImg.src = shownSrc;  // the press did not reach the frame
+      if (live) {
+        live.querySelectorAll(".changing").forEach(function (el) { el.classList.remove("changing"); });
+        refresh();
+      }
     });
   });
 
   // back/forward cache: a page that comes back must not keep its buttons blocked
   window.addEventListener("pageshow", function (event) {
     if (!event.persisted) return;
-    document.querySelectorAll("button.busy").forEach(function (b) {
-      busy(b, false);
-      b.disabled = false;
-      b.removeAttribute("aria-disabled");
-    });
+    unbusyAll();
+    if (live) startWait();
   });
 
   // fields that only matter for some choices: data-show-when="name=value&other=a|b".
@@ -332,6 +362,13 @@
         return parts[1].split("|").indexOf(valueOf(form, parts[0])) >= 0;
       });
       el.hidden = !show;
+      if (!show) {  // a hidden field must not block the form with an invalid value
+        el.querySelectorAll("input, select, textarea").forEach(function (input) {
+          if (input.checkValidity && !input.checkValidity() && "defaultValue" in input) {
+            input.value = input.defaultValue;
+          }
+        });
+      }
     });
   }
   document.querySelectorAll("form").forEach(function (form) {
@@ -347,6 +384,7 @@
     var save = el.form.querySelector(".lang-save");
     if (save) save.hidden = true;  // shown only after a choice by keyboard
     el.closest("label").addEventListener("pointerdown", function () { pointer = true; });
+    el.addEventListener("keydown", function () { pointer = false; });
     el.addEventListener("change", function () {
       if (pointer) el.form.submit();
       else if (save) save.hidden = false;
@@ -377,14 +415,18 @@
   if (updating) {
     var logBox = updating.querySelector("[data-update-log]");
     var doneOnce = false;
+    // "due" starts the update a little later: an end counts only after it ran, or 60 s
+    var seenRunning = false, since = Date.now();
     // the page loads again only when the server answers for sure: the update restarts
     // it, and a browser that loads the page in that moment shows its own error page
     var reloadWhenUp = function () {
       var target = window.location.pathname + "?updated=" + Date.now() + "#update";
       fetch(window.location.pathname, { method: "HEAD", cache: "no-store" })
         .then(function (r) {
-          if (r.ok) window.location.assign(target);
-          else setTimeout(poll, 2000);
+          if (!r.ok) { setTimeout(poll, 2000); return; }
+          // unsaved changes: the browser would ask, and "Stay" would end the polling
+          if (dirty.length) toast(T.updated, true);
+          else window.location.assign(target);
         })
         .catch(function () { setTimeout(poll, 3000); });
     };
@@ -400,7 +442,8 @@
               if (atEnd) logBox.scrollTop = logBox.scrollHeight;  // stay at the newest line
             }
           }
-          if (s && !s.running) {
+          if (s && s.running) seenRunning = true;
+          if (s && !s.running && (seenRunning || Date.now() - since > 60000)) {
             // finished: the log has its result, or "not running" twice in a row
             if (s.last_result || doneOnce) { reloadWhenUp(); return; }
             doneOnce = true;
@@ -476,7 +519,19 @@
     };
     var box = diagram.querySelector("[data-box]");
     var lines = Array.prototype.map.call(box.querySelectorAll("text"), function (t) { return t.textContent; });
+    var fontOf = function () {  // the font and weight of the settings, for the text
+      var name = (field("font") || {}).value || "";
+      var boldEl = field("bold");
+      var bold = boldEl ? boldEl.checked : diagram.hasAttribute("data-bold");
+      diagram.setAttribute("data-font", name);
+      if (bold) diagram.setAttribute("data-bold", ""); else diagram.removeAttribute("data-bold");
+      return name ? (bold ? "700 " : "400 ") + "10px pishow-" + name : "";
+    };
     var draw = function () {
+      var wanted = fontOf();
+      if (wanted && document.fonts && !document.fonts.check(wanted)) {
+        document.fonts.load(wanted).then(draw, function () {});  // measure once it is there
+      }
       var pos = (field("position") || {}).value || "bottom-left";
       var qpos = (field("qr_position") || {}).value || "off";
       var switchEl = diagram.closest("form").querySelector("[name=enabled]");
@@ -546,6 +601,60 @@
     form.addEventListener("input", function (e) { if (e.target.name === "template") resample(); else draw(); });
     form.addEventListener("change", draw);
     draw();
+
+    // drag the text box or the QR code: the corner nearest to it becomes its position, its
+    // distance from the edges the margins (shared by both, as on the frame)
+    var svg = diagram.querySelector("svg");
+    var toSvg = function (e) {
+      var m = svg.getScreenCTM();
+      if (!m) return null;
+      var p = svg.createSVGPoint();
+      p.x = e.clientX; p.y = e.clientY;
+      return p.matrixTransform(m.inverse());
+    };
+    var put = function (name, val) {
+      var el = field(name);
+      if (!el || el.value === String(val)) return;
+      el.value = String(val);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    var drag = null;
+    [[box, "position"], [diagram.querySelector("[data-qr]"), "qr_position"]].forEach(function (pair) {
+      var el = pair[0], posName = pair[1];
+      if (!field(posName)) return;
+      el.classList.add("draggable");
+      el.addEventListener("pointerdown", function (e) {
+        var p = toSvg(e), r = el.getBBox(), t = el.transform.baseVal.consolidate();
+        if (!p || !t) return;
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        drag = { el: el, posName: posName, dx: p.x - t.matrix.e, dy: p.y - t.matrix.f, w: r.width, h: r.height };
+        el.classList.add("dragging");
+      });
+      el.addEventListener("pointermove", function (e) {
+        if (!drag || drag.el !== el) return;
+        var p = toSvg(e);
+        if (!p) return;
+        var x = p.x - drag.dx, y = p.y - drag.dy;
+        var right = x + drag.w / 2 > W / 2, top = y + drag.h / 2 < H / 2;
+        var pos = (top ? "top" : "bottom") + "-" + (right ? "right" : "left");
+        var other = field(posName === "position" ? "qr_position" : "position");
+        // only the box moves beside the QR code when they share a corner
+        var reserve = posName === "position" && other && other.value === pos ? Q * 1.1 : 0;
+        var gapX = (right ? W - x - drag.w : x) - reserve, gapY = top ? y : H - y - drag.h;
+        put(posName, pos);
+        put("margin_x_pct", Math.round(Math.min(25, Math.max(0, gapX * 100 / W))));
+        put("margin_y_pct", Math.round(Math.min(25, Math.max(0, gapY * 100 / H))));
+      });
+      var stop = function () {
+        if (drag && drag.el === el) { el.classList.remove("dragging"); drag = null; }
+      };
+      el.addEventListener("pointerup", stop);
+      el.addEventListener("pointercancel", stop);
+    });
+    var hint = diagram.querySelector("[data-drag-hint]");
+    if (hint) hint.hidden = false;
   }
 
   // placeholder chips: a click puts the placeholder into the template where the cursor is
@@ -611,7 +720,30 @@
         button.hidden = false;
         button.addEventListener("click", function () { step(+button.getAttribute("data-step")); });
       });
+      // with the buttons the value is shown as text; the field stays for forms without script
+      var shown = document.createElement("output");
+      shown.setAttribute("for", input.id);
+      shown.setAttribute("aria-live", "polite");
+      var show = function () { shown.textContent = (parseInt(input.value, 10) || 0) + " %"; };
+      show();
+      input.addEventListener("input", show);
+      input.insertAdjacentElement("afterend", shown);
+      wrap.classList.add("stepped");
     });
+    var reset = edges.querySelector("[data-edges-reset]");
+    if (reset) {
+      reset.hidden = false;
+      reset.addEventListener("click", function () {
+        sides.forEach(function (s) {
+          var input = document.getElementById("f-edge_" + s + "_pct");
+          if (input && input.value !== "0") {
+            input.value = "0";
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+      });
+    }
   }
 
   // Settings › Slideshow: share of each source while weights and selection change

@@ -105,8 +105,8 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   or cropped, or landscape filling the screen and portrait on a blurred background;
   rotation for portrait screens (Settings › Display › Rotation).
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
-  place, camera, exposure, keywords, folder … with a template you can edit; distance from
-  the edges adjustable. Without a place in the picture, the nearest town to its GPS
+  place, camera, exposure, keywords, folder … with a template you can edit; one of 6
+  fonts, bold if you like; position and distance from the edges set by dragging. Without a place in the picture, the nearest town to its GPS
   position, looked up offline. Optionally a QR code with the address of the web interface.
 - Live view for the phone: the current picture with date, place, camera and source,
   previous / pause / next / screen off, and the recently shown pictures as a list. It

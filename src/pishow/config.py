@@ -44,6 +44,8 @@ BOOST_VALUES = {"normal": 1.0, "more": 2.0, "often": 4.0}
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5
 QR_POSITIONS = ("off", *POSITIONS)
+# fonts of the picture info: "" the system font, or one shipped in server/static/fonts
+FONTS = ("", "atkinson", "cabin", "crimson", "arvo", "comic")
 SYNC_MODES = ("mirror", "copy")
 WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
 PUBLIC_ACCESS = ("off", "view", "control")
@@ -93,6 +95,8 @@ class Overlay:
     margin_x_pct: int = field(default=2, metadata=_range(0, 25))  # of the screen width
     margin_y_pct: int = field(default=3, metadata=_range(0, 25))  # of the screen height
     size_pct: float = field(default=3.0, metadata=_range(1, 10))
+    font: str = field(default="", metadata=_choice(*FONTS))
+    bold: bool = False
     background_pct: int = field(default=45, metadata=_range(0, 100))  # opacity of the box
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
     qr_position: str = field(default="off", metadata=_choice(*QR_POSITIONS))  # web address

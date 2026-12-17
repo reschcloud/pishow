@@ -39,3 +39,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0031](0031-live-status-by-long-polling.md) | Live status by long polling the display; one shared poller in the server | accepted |
 | [0032](0032-one-switch-per-source.md) | One switch per picture source: the check box in the slideshow settings | accepted |
 | [0033](0033-picture-addresses-on-demand.md) | Picture addresses are loaded just before they are shown; one file limit for all sources | accepted |
+| [0034](0034-shipped-overlay-fonts.md) | Ship five OFL fonts for the picture info | accepted |

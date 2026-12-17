@@ -3,7 +3,7 @@
 <section class="card narrow">
   <h1>{{ t('setup_title') }}</h1>
   <p>{{ t('setup_text') }}</p>
-  {% if error %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('err_' ~ error) }}</p>{% endif %}
+  {% if error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('err_' ~ error) }}</span></p>{% endif %}
   <form method="post" action="/setup">
     <div class="field"><label for="password">{{ t('new_password') }}</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
     <div class="field"><label for="password2">{{ t('repeat_password') }}</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required></div>

@@ -480,7 +480,17 @@
   "h_slideshow_exclude": "One word or expression per line. Capital and small letters are the same. The frame does not load or show a picture whose file name, folder or picture info contains it. For picture sources in the network, the frame knows the picture info only after it loaded the picture once.",
   "h_overlay_margin_x_pct": "Percent of the screen width.",
   "overlay_diagram_sample": "text with sample data",
+  "overlay_diagram_drag": "Drag the picture info or the QR code to move it.",
   "h_overlay_size_pct": "Percent of the screen height.",
+  "f_overlay_font": "Font",
+  "h_overlay_font": "Characters that the font does not have come from the standard font.",
+  "o_font_": "Standard (DejaVu Sans)",
+  "o_font_atkinson": "Atkinson Hyperlegible (very easy to read)",
+  "o_font_cabin": "Cabin Condensed (narrow)",
+  "o_font_crimson": "Crimson Text (serif)",
+  "o_font_arvo": "Arvo (slab serif)",
+  "o_font_comic": "Comic Neue (handwritten)",
+  "f_overlay_bold": "Bold text",
   "f_overlay_background_pct": "Background opacity",
   "h_overlay_background_pct": "0 %: no background; the text gets a shadow. 100 %: black.",
   "f_overlay_qr_opacity_pct": "QR code opacity",
@@ -488,9 +498,10 @@
   "f_overlay_qr_text": "QR code content",
   "h_overlay_qr_text": "Default: the address of the live view. For other content, enter the text or the address. Leave the field empty to use the default again.",
   "edges_title": "Covered screen edges",
-  "edges_help": "If a frame or the TV covers the edge of the picture: for each side, enter how much is covered. This part stays black.",
+  "edges_help": "If a frame or the TV covers the edge of the picture: for each side, set how much is covered. This part stays black.",
   "edges_live": "The screen now shows a test picture for 2 minutes. Save to stop it.",
   "edges_drawing": "Drawing: visible part of the screen",
+  "edges_reset": "Reset all edges to 0",
   "f_display_edge_top_pct": "Top",
   "f_display_edge_bottom_pct": "Bottom",
   "f_display_edge_left_pct": "Left",
@@ -643,7 +654,8 @@
         ]
       ],
       "items": [
-        "Place: from the picture info (XMP/IPTC) or, without it, the nearest town to the GPS position. The frame looks it up itself, without the internet (data: GeoNames, CC BY 4.0)."
+        "Place: from the picture info (XMP/IPTC) or, without it, the nearest town to the GPS position. The frame looks it up itself, without the internet (data: GeoNames, CC BY 4.0).",
+        "Font and bold text of the picture info: Settings › Picture info › Font. The drawing shows the font."
       ]
     },
     {

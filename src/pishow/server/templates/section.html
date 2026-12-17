@@ -3,7 +3,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_' ~ section) }}</h1>
-{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
 {{ m.error_summary(errors) }}
 <form {{ no_pm }} method="post" class="card form{% if section == 'overlay' %} with-preview{% endif %}">
   {% if section == 'overlay' %}<div class="preview">{% include '_overlay_diagram.html' %}</div>

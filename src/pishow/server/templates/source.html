@@ -3,12 +3,12 @@
 {% block content %}
 {{ m.back('/settings/sources', t('s_sources')) }}
 <h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}</h1>
-{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
 {% if not is_new and not src.enabled %}<p class="banner warn" role="status">{{ icon('alert') }} <span>{{ t('source_not_in_slideshow') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
-{% if cleared %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('msg_cache_cleared') }}</p>{% endif %}
+{% if cleared %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('msg_cache_cleared') }}</span></p>{% endif %}
 {% if test is defined %}
-  {% if test[0] %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('test_ok') }}{% if test[1] %} ({{ t('test_found', folders=test[1].split('/')[0], images=test[1].split('/')[1]) }}){% endif %}</p>
-  {% else %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('test_failed') }}{% if test[1] %}: {{ test[1] }}{% endif %}</p>{% endif %}
+  {% if test[0] %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('test_ok') }}{% if test[1] %} ({{ t('test_found', folders=test[1].split('/')[0], images=test[1].split('/')[1]) }}){% endif %}</span></p>
+  {% else %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('test_failed') }}{% if test[1] %}: {{ test[1] }}{% endif %}</span></p>{% endif %}
 {% endif %}
 {{ m.error_summary(fields | selectattr('error') | list) }}
 <form {{ no_pm }} method="post" action="{{ '/settings/sources/new?type=' ~ src.type if is_new else '/settings/sources/' ~ src.id }}" class="card form">
@@ -46,18 +46,18 @@
   {% else %}<p class="muted">{{ t('never_synced') }}</p>{% endif %}
   {% if log %}<details><summary>{{ t('sync_log') }}</summary><pre class="log">{{ log }}</pre></details>{% endif %}
   {% endif %}
-</section>
-{% if cached %}
-<section class="card">
-  <h2>{{ t('cache_title') }}</h2>
+  {% if cached %}
+  <div class="sub">
+  <h3>{{ t('cache_title') }}</h3>
   <p class="help">{{ t('source_cache_help') }}</p>
   <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/clear_cache" class="used" data-confirm="{{ t('source_cache_clear_confirm', name=src.name) }}">
     <span>{{ t('cache_used') }}: {{ t('source_cache_value', n=cached.count, used=size(cached.used), listed=cached.listed) }}</span>
     <meter min="0" max="{{ [cached.listed, 1] | max }}" value="{{ cached.count }}" aria-label="{{ t('cache_used') }}"></meter>
     <button type="submit" class="ghost"{% if not cached.count %} disabled{% endif %}>{{ icon('delete') }}<span>{{ t('source_cache_clear') }}</span></button>
   </form>
+  </div>
+  {% endif %}
 </section>
-{% endif %}
 <section class="card">
   <h2>{{ t('delete_source') }}</h2>
   <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/delete" data-confirm="{{ t('delete_confirm', name=src.name) }}">

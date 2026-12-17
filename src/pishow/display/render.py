@@ -5,11 +5,14 @@ and it does not depend on pygame's optional SDL_ttf module, which some builds la
 
 from __future__ import annotations
 
+import bisect
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
+
+from pishow.paths import PACKAGE_DIR
 
 FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -17,6 +20,10 @@ FONT_CANDIDATES = (
     "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
     "/usr/share/fonts/dejavu/DejaVuSans.ttf",
 )
+BOLD_CANDIDATES = tuple(c.replace("DejaVuSans.ttf", "DejaVuSans-Bold.ttf")
+                        for c in FONT_CANDIDATES)
+# overlay fonts shipped with pishow (OFL), also served to the browser for the preview
+FONT_DIR = PACKAGE_DIR / "server" / "static" / "fonts"
 WHITE = (255, 255, 255, 255)
 MUTED = (200, 200, 200, 255)
 
@@ -30,6 +37,88 @@ def font(px: int) -> Any:
         return ImageFont.load_default(size=px)  # Pillow >= 10.1
     except TypeError:
         return ImageFont.load_default()
+
+
+@lru_cache(maxsize=16)
+def bold_font(px: int) -> Any:
+    for candidate in BOLD_CANDIDATES:
+        if Path(candidate).exists():
+            return ImageFont.truetype(candidate, px)
+    return font(px)
+
+
+@lru_cache(maxsize=8)
+def _coverage(name: str) -> tuple[list[int], list[int]]:
+    """Code point ranges of a shipped font (coverage.txt, made by tools/fonts.py)."""
+    starts: list[int] = []
+    ends: list[int] = []
+    for line in (FONT_DIR / name / "coverage.txt").read_text().split():
+        lo, hi = line.split("-")
+        starts.append(int(lo, 16))
+        ends.append(int(hi, 16))
+    return starts, ends
+
+
+class Face:
+    """A shipped font with the system font for the characters it lacks (★, other
+    scripts). Offers what the drawing below needs: getbbox, getmetrics, runs."""
+
+    def __init__(self, name: str, bold: bool, px: int) -> None:
+        self.primary = ImageFont.truetype(str(FONT_DIR / name / ("bold.ttf" if bold else
+                                                                    "regular.ttf")), px)
+        self.fallback = bold_font(px) if bold else font(px)
+        self.starts, self.ends = _coverage(name)
+
+    def _has(self, ch: str) -> bool:
+        i = bisect.bisect_right(self.starts, ord(ch)) - 1
+        return i >= 0 and ord(ch) <= self.ends[i]
+
+    def runs(self, text: str) -> list[tuple[Any, str]]:
+        out: list[tuple[Any, str]] = []
+        for ch in text:
+            f = self.primary if self._has(ch) or ch.isspace() else self.fallback
+            if out and out[-1][0] is f:
+                out[-1] = (f, out[-1][1] + ch)
+            else:
+                out.append((f, ch))
+        return out
+
+    def getlength(self, text: str) -> float:
+        return sum(f.getlength(part) for f, part in self.runs(text))
+
+    def getbbox(self, text: str) -> tuple[int, int, int, int]:
+        return 0, 0, round(self.getlength(text)), sum(self.getmetrics())
+
+    def getmetrics(self) -> tuple[int, int]:
+        a1, d1 = self.primary.getmetrics()
+        a2, d2 = self.fallback.getmetrics()
+        return max(a1, a2), max(d1, d2)
+
+
+@lru_cache(maxsize=32)
+def overlay_font(name: str, bold: bool, px: int) -> Any:
+    """The font of the picture info: a shipped one, or the system font ("")."""
+    if name and (FONT_DIR / name / "regular.ttf").is_file():
+        try:
+            return Face(name, bold, px)
+        except OSError:  # a damaged file: the system font still works
+            pass
+    return bold_font(px) if bold else font(px)
+
+
+def _text(draw: Any, xy: tuple[int, int], text: str, f: Any, fill: Any) -> None:
+    """Draw ``text``; a Face part by part on one baseline."""
+    if not isinstance(f, Face):
+        draw.text(xy, text, font=f, fill=fill)
+        return
+    x, y = xy
+    baseline = y + f.getmetrics()[0]
+    for part_font, part in f.runs(text):
+        if isinstance(part_font, ImageFont.FreeTypeFont):
+            draw.text((x, baseline), part, font=part_font, fill=fill, anchor="ls")
+        else:  # Pillow's built-in bitmap font knows no anchors
+            draw.text((x, y), part, font=part_font, fill=fill)
+        x += part_font.getlength(part)
 
 
 def _width(f: Any, text: str) -> int:
@@ -120,7 +209,8 @@ def qr_image(text: str, side: int) -> Image.Image | None:
 
 def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
                 background_pct: int, margin_pct: tuple[float, float] = (2.0, 3.0),
-                reserve_x: int = 0) -> tuple[Image.Image, tuple[int, int]] | None:
+                reserve_x: int = 0, font_name: str = "", bold: bool = False
+                ) -> tuple[Image.Image, tuple[int, int]] | None:
     """The overlay as a small RGBA image and where it goes on the picture.
 
     ``background_pct``: opacity of the box (0: no box, 100: black).
@@ -136,7 +226,8 @@ def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct
     margin_x, margin_y = margins(size, margin_pct)
     margin_x += reserve_x
     pad_x, pad_y = round(px * 0.8), round(px * 0.5)
-    fonts = [font(px)] + [font(max(10, round(px * 0.8)))] * (len(lines) - 1)
+    fonts = [overlay_font(font_name, bold, px)] + [
+        overlay_font(font_name, bold, max(10, round(px * 0.8)))] * (len(lines) - 1)
     max_text_w = max(px, w - 2 * margin_x - 2 * pad_x)
     texts = []
     for line, f in zip(lines, fonts, strict=True):
@@ -157,8 +248,8 @@ def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct
     for i, (text, f, lh) in enumerate(zip(texts, fonts, heights, strict=True)):
         x = box_w - pad_x - _width(f, text) if right else pad_x
         if background < 0.3:  # no or faint box: a shadow keeps the text readable
-            draw.text((x + 2, y + 2), text, font=f, fill=(0, 0, 0, 200))
-        draw.text((x, y), text, font=f, fill=WHITE if i == 0 else MUTED)
+            _text(draw, (x + 2, y + 2), text, f, (0, 0, 0, 200))
+        _text(draw, (x, y), text, f, WHITE if i == 0 else MUTED)
         y += lh
     x = w - margin_x - box_w if right else margin_x
     y = margin_y if position.startswith("top") else h - margin_y - box_h

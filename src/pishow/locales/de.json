@@ -480,7 +480,17 @@
   "h_slideshow_exclude": "Ein Ausdruck pro Zeile. Groß- und Kleinschreibung spielt keine Rolle. Der Bilderrahmen lädt und zeigt kein Bild, dessen Dateiname, Ordner oder Bildinfo den Ausdruck enthält. Bei Bildquellen im Netz kennt er die Bildinfo erst nach dem ersten Laden.",
   "h_overlay_margin_x_pct": "In Prozent der Bildschirmbreite.",
   "overlay_diagram_sample": "Text mit Beispieldaten",
+  "overlay_diagram_drag": "Bildinfo oder QR-Code mit der Maus oder dem Finger verschieben.",
   "h_overlay_size_pct": "In Prozent der Bildschirmhöhe.",
+  "f_overlay_font": "Schriftart",
+  "h_overlay_font": "Zeichen, die der Schriftart fehlen, kommen aus der Standardschrift.",
+  "o_font_": "Standard (DejaVu Sans)",
+  "o_font_atkinson": "Atkinson Hyperlegible (sehr gut lesbar)",
+  "o_font_cabin": "Cabin Condensed (schmal)",
+  "o_font_crimson": "Crimson Text (mit Serifen)",
+  "o_font_arvo": "Arvo (Serifenbetont)",
+  "o_font_comic": "Comic Neue (handschriftlich)",
+  "f_overlay_bold": "Fette Schrift",
   "f_overlay_background_pct": "Deckkraft des Hintergrunds",
   "h_overlay_background_pct": "0 %: kein Hintergrund, der Text erhält einen Schatten. 100 %: schwarz.",
   "f_overlay_qr_opacity_pct": "Deckkraft des QR-Codes",
@@ -488,9 +498,10 @@
   "f_overlay_qr_text": "Inhalt des QR-Codes",
   "h_overlay_qr_text": "Standard: die Adresse der Live-Ansicht. Für einen anderen Inhalt den Text oder die Adresse eingeben. Feld leer lassen, um wieder den Standard zu verwenden.",
   "edges_title": "Verdeckte Bildschirmränder",
-  "edges_help": "Wenn ein Rahmen oder der Fernseher den Bildrand verdeckt: Für jede Seite eingeben, wie viel verdeckt ist. Dieser Teil bleibt schwarz.",
+  "edges_help": "Wenn ein Rahmen oder der Fernseher den Bildrand verdeckt: Für jede Seite einstellen, wie viel verdeckt ist. Dieser Teil bleibt schwarz.",
   "edges_live": "Der Bildschirm zeigt jetzt 2 Minuten lang ein Testbild. Speichern beendet es.",
   "edges_drawing": "Zeichnung: sichtbarer Teil des Bildschirms",
+  "edges_reset": "Alle Ränder auf 0 setzen",
   "f_display_edge_top_pct": "Oben",
   "f_display_edge_bottom_pct": "Unten",
   "f_display_edge_left_pct": "Links",
@@ -643,7 +654,8 @@
         ]
       ],
       "items": [
-        "Ort: aus der Bildinfo (XMP/IPTC) oder, ohne sie, der nächste Ort zur GPS-Position. Der Bilderrahmen ermittelt ihn selbst, ohne Internet (Daten: GeoNames, CC BY 4.0)."
+        "Ort: aus der Bildinfo (XMP/IPTC) oder, ohne sie, der nächste Ort zur GPS-Position. Der Bilderrahmen ermittelt ihn selbst, ohne Internet (Daten: GeoNames, CC BY 4.0).",
+        "Schriftart und fette Schrift der Bildinfo: Einstellungen › Bildinfo › Schriftart. Die Zeichnung zeigt die Schriftart."
       ]
     },
     {

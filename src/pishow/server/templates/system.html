@@ -4,7 +4,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
-{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}{% endmacro %}
+{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ icon('alert' if failed else 'check') }} <span>{{ t('msg_' ~ message) }}</span></p>{% endif %}{% endmacro %}
 {% if not message_at %}{{ message_banner() }}{% endif %}
 {{ m.error_summary(errors) }}
 <section class="card">
@@ -40,6 +40,13 @@
     {% for f in name_fields %}{{ m.field(f, 'system', placeholder=info.hostname) }}{% endfor %}
     <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   </form>
+  <div class="sub">
+    <h3>{{ t('power') }}</h3>
+    <div class="actions">
+      <form {{ no_pm }} method="post" data-confirm="{{ t('reboot_confirm') }}"><input type="hidden" name="form" value="reboot"><button type="submit">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
+      <form {{ no_pm }} method="post" data-confirm="{{ t('poweroff_confirm') }}"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
+    </div>
+  </div>
 </section>
 <section class="card" id="perf">
   <h2>{{ t('perf_title') }}</h2>
@@ -47,13 +54,6 @@
   {% if perf.empty %}<p class="muted">{{ t('perf_empty') }}</p>{% else %}
   <div class="charts">{% for c in perf.charts %}{{ ch.chart(c) }}{% endfor %}</div>
   {% endif %}
-</section>
-<section class="card">
-  <h2>{{ t('power') }}</h2>
-  <div class="actions">
-    <form {{ no_pm }} method="post" data-confirm="{{ t('reboot_confirm') }}"><input type="hidden" name="form" value="reboot"><button type="submit">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
-    <form {{ no_pm }} method="post" data-confirm="{{ t('poweroff_confirm') }}"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
-  </div>
 </section>
 <section class="card" id="update"{% if self_update.running or message in ('self_update_started', 'self_update_due') %} data-update-running="/api/v1/system/update"{% endif %}>
   <h2>{{ t('updates_title') }}</h2>
@@ -101,10 +101,11 @@
   {% endif %}
 </div>
 </section>
-<form {{ no_pm }} method="post" action="#cache" class="card form" id="cache">
+<section class="card" id="cache">
   <h2>{{ t('cache_title') }}</h2>
   {% if message_at == 'cache' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('cache_help') }}</p>
+<form {{ no_pm }} method="post" action="#cache" class="form">
   <input type="hidden" name="form" value="cache">
   {{ m.field(cache_fields[0], 'system') }}
   {% if cache_info.count %}
@@ -144,11 +145,11 @@
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% if usb.available %}
-<section class="card" id="usb">
-  <h2>{{ t('usb_title') }}</h2>
+<div class="sub" id="usb">
+  <h3>{{ t('usb_title') }}</h3>
   {% if message_at == 'usb' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('usb_help') }}</p>
-  {% if usb_error %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('usb_err_' ~ usb_error) }}</p>{% endif %}
+  {% if usb_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('usb_err_' ~ usb_error) }}</span></p>{% endif %}
   {% for d in usb.drives %}
   <div class="usb-drive">
     <p><strong>{{ d.title or t('usb_drive') }}</strong> · {{ d.size_gb }} GB ·
@@ -172,13 +173,14 @@
   {% else %}
   <p class="muted">{{ t('usb_none') }}</p>
   {% endfor %}
-</section>
+</div>
 {% endif %}
+</section>
 <form {{ no_pm }} method="post" action="#notify" class="card form" id="notify">
   <h2>{{ t('notify_title') }}</h2>
   {% if message_at == 'notify' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('notify_help') }}</p>
-  {% if notify_error %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('notify_test_failed') }}: {{ notify_error }}</p>{% endif %}
+  {% if notify_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('notify_test_failed') }}: {{ notify_error }}</span></p>{% endif %}
   <input type="hidden" name="form" value="notify">
   {{ m.field(notify_fields[0], 'notify') }}
   <div class="field{% if errors.telegram_token %} has-error{% endif %}" data-show-when="telegram=on">

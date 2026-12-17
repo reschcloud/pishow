@@ -3,7 +3,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_wifi') }}</h1>
-{% if message %}<p class="banner {{ 'ok' if ok else 'err' }}">{{ icon('check' if ok else 'alert') }} {{ message }}</p>{% endif %}
+{% if message %}<p class="banner {{ 'ok' if ok else 'err' }}">{{ icon('check' if ok else 'alert') }} <span>{{ message }}</span></p>{% endif %}
 {% if not st.available %}
 <p class="banner info">{{ icon('info') }} <span>{{ t('wifi_unavailable') }}</span></p>
 {% elif not st.device %}
@@ -16,6 +16,13 @@
     {% if st.ap.active %}<dt>{{ t('wifi_setup_network') }}</dt><dd>{{ m.badge('warn', st.ap.ssid) }}</dd>{% endif %}
     {% if st.result %}<dt>{{ t('wifi_last_attempt') }}</dt><dd>{{ m.badge('ok' if st.result[0] == 'ok' else 'err', st.result[2]) }} {{ t('wifi_result_' ~ st.result[0]) }} <time class="muted" data-local="{{ st.result[1] }}">{{ st.result[1] }}</time></dd>{% endif %}
   </dl>
+  <form {{ no_pm }} method="post" class="form sub">
+    <h3>{{ t('wifi_setup_network') }}</h3>
+    <input type="hidden" name="form" value="fallback">
+    <label class="switch"><input type="checkbox" name="fallback" {% if st.fallback %}checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>
+    <p class="help">{{ t('wifi_fallback_help') }}</p>
+    <div class="actions"><button type="submit">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  </form>
 </section>
 <section class="card">
   <h2>{{ t('wifi_saved') }}</h2>
@@ -42,7 +49,7 @@
     <label for="ssid">{{ t('wifi_network') }}</label>
     <span class="with-button">
     <select {{ no_pm_input }} id="ssid" name="ssid">
-      {% for n in st.networks if n.ssid not in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
+      {% for n in st.networks if n.ssid not in st.saved %}<option value="{{ n.ssid }}"{% if n.ssid == entered.ssid %} selected{% endif %}>{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
       <option value="">{{ t('wifi_other') }}</option>
       {% for n in st.networks if n.ssid in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} % · {{ t('wifi_is_saved') }}</option>{% endfor %}
     </select>
@@ -52,7 +59,7 @@
   </div>
   <div class="field" data-show-when="ssid=">
     <label for="ssid_other">{{ t('wifi_other_name') }}</label>
-    <input id="ssid_other" name="ssid_other" type="text" maxlength="32" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true">
+    <input id="ssid_other" name="ssid_other" type="text" maxlength="32" value="{{ entered.ssid_other }}" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true">
     <p class="help">{{ t('wifi_other_help') }}</p>
   </div>
   <div class="field">
@@ -65,13 +72,6 @@
     <button type="submit" name="form" value="add" class="primary"{% if full %} disabled{% endif %}>{{ icon('add') }}<span>{{ t('wifi_add_button') }}</span></button>
     <button type="submit" name="form" value="connect" data-confirm-button="{{ t('wifi_connect_confirm') }}">{{ icon('wifi') }}<span>{{ t('wifi_connect_button') }}</span></button>
   </div>
-</form>
-<form {{ no_pm }} method="post" class="card form">
-  <h2>{{ t('wifi_setup_network') }}</h2>
-  <input type="hidden" name="form" value="fallback">
-  <label class="switch"><input type="checkbox" name="fallback" {% if st.fallback %}checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>
-  <p class="help">{{ t('wifi_fallback_help') }}</p>
-  <div class="actions"><button type="submit">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% endif %}
 {% endblock %}

@@ -4,8 +4,8 @@
 {% block content %}
 {{ m.back('/settings/sources', t('s_sources')) }}
 <h1>{{ t('uploads_title') }}</h1>
-{% if deleted %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('msg_uploads_deleted', n=deleted) }}</p>{% endif %}
-{% if none_selected %}<p class="banner warn" role="alert">{{ icon('alert') }} {{ t('select_pictures_first') }}</p>{% endif %}
+{% if deleted %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('msg_uploads_deleted', n=deleted) }}</span></p>{% endif %}
+{% if none_selected %}<p class="banner warn" role="alert">{{ icon('alert') }} <span>{{ t('select_pictures_first') }}</span></p>{% endif %}
 {% if pictures %}
 <form {{ no_pm }} method="post" class="card form" data-needs-selection="{{ t('select_pictures_first') }}" data-confirm="{{ t('uploads_delete_confirm') }}">
   <p class="help">{{ t('uploads_help') }}</p>

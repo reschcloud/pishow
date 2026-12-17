@@ -3,7 +3,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_sources') }}</h1>
-{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('msg_uploaded', n=saved | length) }}</p>{% endif %}
+{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('msg_uploaded', n=saved | length) }}</span></p>{% endif %}
 {% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
 {% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam'} %}
 {% if rows %}
@@ -32,7 +32,7 @@
 </form>
 <form {{ no_pm }} method="post" action="/settings/sources#limits" class="card form" id="limits">
   <h2>{{ t('sources_limits') }}</h2>
-  {% if limit_saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+  {% if limit_saved %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
   {{ m.field(limit_field, 'system') }}
   <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>

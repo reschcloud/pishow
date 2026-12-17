@@ -728,6 +728,24 @@ def test_slideshow_check_boxes_are_the_only_source_switch(client, paths):
     assert config.load(paths.config_file).sources[0].enabled
 
 
+def test_system_actions_redirect_and_errors_keep_what_was_entered(client, monkeypatch):
+    from pishow import system
+
+    login(client)
+    calls = []
+    monkeypatch.setattr(system, "power", lambda what: calls.append(what) or True)
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "reboot"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/system?msg=reboot_started"
+    assert "msg=" in r.headers["location"] and calls == ["reboot"]
+    page = client.get(r.headers["location"]).text  # a reload shows the result only
+    assert calls == ["reboot"] and 'role="status"' in page
+    assert 'id="f-name"' in client.get("/settings/system?msg=nonsense").text
+    r = client.post("/settings/system", headers=ORIGIN, data={
+        "form": "notify", "telegram": "on", "chat_ids": "12345", "telegram_token": "bad"})
+    assert r.status_code == 422 and 'value="12345"' in r.text  # not reset to the saved value
+
+
 def test_ejected_cache_drive_can_be_used_again_without_replugging(client, monkeypatch):
     from pishow import usb
 
@@ -1016,3 +1034,25 @@ def test_status_hub_waits_on_the_display_instead_of_polling():
         display.changed.set()
 
     asyncio.run(scenario())
+
+
+def test_overlay_font_and_bold_are_settings(client, paths):
+    login(client)
+    r = client.get("/settings/overlay")
+    assert '<option value="crimson"' in r.text and 'name="bold"' in r.text
+    assert "data-drag-hint hidden" in r.text
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
+        "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0",
+        "font": "crimson", "bold": "on"})
+    assert r.status_code == 200
+    ov = config.load(paths.config_file).overlay
+    assert (ov.font, ov.bold) == ("crimson", True)
+    assert 'data-font="crimson" data-bold' in r.text
+    # the browser loads the font for the drawing from the server itself
+    assert client.get("/static/fonts/crimson/bold.ttf").status_code == 200
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
+        "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0",
+        "font": "papyrus"})
+    assert r.status_code == 422

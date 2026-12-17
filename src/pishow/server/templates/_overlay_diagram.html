@@ -21,7 +21,7 @@
 {% set qx = W - mx - Q if qpos.endswith('right') else mx %}{% set qy = my if qpos.startswith('top') else H - my - Q %}
 {% set ex = W if right else 0 %}{% set ey = 0 if top else H %}
 {% set near_x = (W - mx if right else mx) if reserve else (bx + BW if right else bx) %}
-<figure class="diagram" data-overlay-diagram data-sample="/settings/overlay/sample">
+<figure class="diagram" data-overlay-diagram data-sample="/settings/overlay/sample" data-font="{{ v.font or '' }}"{% if v.bold %} data-bold{% endif %}>
   <svg viewBox="-4 -4 168 98" role="img" aria-label="{{ t('overlay_diagram') }}">
     <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop class="sky-1" offset="0"/><stop class="sky-2" offset="1"/></linearGradient></defs>
     <rect class="screen" x="0" y="0" width="160" height="90" rx="3" fill="url(#sky)"/>
@@ -41,5 +41,5 @@
     <line class="dim" data-dim-x="" x1="{{ ex }}" y1="{{ (by + BH / 2) | round(1) }}" x2="{{ near_x | round(1) }}" y2="{{ (by + BH / 2) | round(1) }}"/>
     <line class="dim" data-dim-y="" x1="{{ (bx + BW / 2) | round(1) }}" y1="{{ ey }}" x2="{{ (bx + BW / 2) | round(1) }}" y2="{{ (by if top else by + BH) | round(1) }}"/>
   </svg>
-  <figcaption><span><span class="key x"></span>{{ t('overlay_diagram_x') }}</span> <span><span class="key y"></span>{{ t('overlay_diagram_y') }}</span> <span class="muted">{{ t('overlay_diagram_sample') }}</span></figcaption>
+  <figcaption><span><span class="key x"></span>{{ t('overlay_diagram_x') }}</span> <span><span class="key y"></span>{{ t('overlay_diagram_y') }}</span> <span class="muted">{{ t('overlay_diagram_sample') }}</span> <span class="muted" data-drag-hint hidden>{{ t('overlay_diagram_drag') }}</span></figcaption>
 </figure>

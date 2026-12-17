@@ -337,7 +337,8 @@ class DisplayApp:
                 lines = overlay.render(ov.template, values)
                 reserve = qr_width if ov.qr_position == ov.position else 0
                 box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background_pct,
-                                  (ov.margin_x_pct, ov.margin_y_pct), reserve)
+                                  (ov.margin_x_pct, ov.margin_y_pct), reserve,
+                                  font_name=ov.font, bold=ov.bold)
             except Exception:  # the picture is fine; show it without text
                 log.exception("overlay of image %s", image_id)
         if box is not None:

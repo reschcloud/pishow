@@ -15,6 +15,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
@@ -193,8 +194,9 @@ async def uploads_page(request: Request) -> Response:
         deleted = await run_in_threadpool(uploads.delete, c.paths, c.conn, ids)
         if deleted:
             await run_in_threadpool(c.display, "reload")
-    elif request.query_params.get("deleted"):
-        deleted = 1
+            return _redirect(f"/settings/uploads?deleted={deleted}")
+    elif request.query_params.get("deleted", "").isdigit():
+        deleted = int(request.query_params["deleted"])
     return render(request, "uploads.html", deleted=deleted, none_selected=none_selected,
                   pictures=await run_in_threadpool(uploads.pictures, c.conn))
 
@@ -247,6 +249,10 @@ async def hidden_page(request: Request) -> Response:
             if str(value).isdigit() and await run_in_threadpool(c.mark, int(value),
                                                                   hidden=False):
                 shown += 1
+        if shown:
+            return _redirect(f"/settings/hidden?shown={shown}")
+    elif request.query_params.get("shown", "").isdigit():
+        shown = int(request.query_params["shown"])
     return render(request, "hidden.html", shown=shown, none_selected=none_selected,
                   pictures=await run_in_threadpool(c.hidden))
 
@@ -512,9 +518,15 @@ async def sources(request: Request) -> Response:
                                            ["max_file_mb"], cfg.system)
         if not limit_errors:
             await run_in_threadpool(c.save_config, replace(cfg, system=system))
-            limit_saved = True
+            return _redirect("/settings/sources?limit=saved#limits")
     elif request.method == "POST":
         saved, rejected = await receive_uploads(request)
+        if saved and not rejected:  # a reload must not upload them again
+            return _redirect(f"/settings/sources?uploaded={len(saved)}")
+    else:
+        limit_saved = request.query_params.get("limit") == "saved"
+        count = request.query_params.get("uploaded", "")
+        saved = [""] * min(int(count), MAX_UPLOAD_FILES) if count.isdigit() else []
     limit_field = forms.section_fields(c.config().system, ["max_file_mb"])[0]
     limit_field.error = limit_errors.get("max_file_mb", "")
     counts = c.counts()
@@ -701,6 +713,13 @@ async def system_page(request: Request) -> Response:
     cfg = c.config()
     message, errors, notify_error, usb_error = "", {}, "", ""
     message_at = ""  # the card that shows the message: the page comes back to it
+    if request.method == "GET":  # the result of an action, after its redirect
+        message = request.query_params.get("msg", "")
+        message = message if message in SYSTEM_MESSAGES else ""
+        message_at = request.query_params.get("at", "")
+        message_at = message_at if message_at in MESSAGE_AT.values() else ""
+    # what the forms show: after a 422 the values that were sent, not the saved ones
+    shown_companion, shown_system, shown_notify = cfg.companion, cfg.system, cfg.notify
     if request.method == "POST":
         form = await request.form()
         what = form.get("form")
@@ -708,6 +727,7 @@ async def system_page(request: Request) -> Response:
         if what == "access":
             companion, errors = forms.parse(form, config_mod.Companion,
                                             ["public", "recent_count"], cfg.companion)
+            shown_companion = companion
             if not errors:
                 cfg = replace(cfg, companion=companion)
                 c.save_config(cfg)
@@ -721,6 +741,7 @@ async def system_page(request: Request) -> Response:
                 errors["cache_dir"] = "absolute_path"
             elif not errors:
                 system_cfg = replace(system_cfg, cache_dir=folder)
+            shown_system = system_cfg
             if not errors:
                 cfg = replace(cfg, system=system_cfg)
                 c.save_config(cfg)
@@ -760,6 +781,7 @@ async def system_page(request: Request) -> Response:
             message = "token_renewed"
         elif what in ("notify", "notify_test"):
             notify_cfg, errors = forms.parse(form, config_mod.Notify, NOTIFY_FIELDS, cfg.notify)
+            shown_notify = notify_cfg
             token = str(form.get("telegram_token", "")).strip()
             if token and not TELEGRAM_TOKEN.match(token):
                 errors["telegram_token"] = "invalid"
@@ -805,12 +827,14 @@ async def system_page(request: Request) -> Response:
                 message = "usb_mounted"
         elif what == "name":
             system_cfg, errors = forms.parse(form, config_mod.System, ["name"], cfg.system)
+            shown_system = system_cfg
             if not errors:
                 cfg = replace(cfg, system=system_cfg)
                 c.save_config(cfg)
                 message = "saved"
         elif what == "updates":
             system_cfg, errors = forms.parse(form, config_mod.System, UPDATE_FIELDS, cfg.system)
+            shown_system = system_cfg
             if not errors:
                 cfg = replace(cfg, system=system_cfg)
                 c.save_config(cfg)
@@ -832,11 +856,15 @@ async def system_page(request: Request) -> Response:
             ok = await run_in_threadpool(system.set_auto_updates, on)
             message = ("auto_updates_on" if on else "auto_updates_off") if ok else \
                 "auto_updates_failed"
-    fields_ = forms.section_fields(cfg.companion, ["public", "recent_count"])
-    cache_fields = forms.section_fields(cfg.system, CACHE_FIELDS)
-    update_fields = forms.section_fields(cfg.system, UPDATE_FIELDS)
-    name_fields = forms.section_fields(cfg.system, ["name"])
-    notify_fields = forms.section_fields(cfg.notify, NOTIFY_FIELDS)
+        if not errors and not usb_error and not notify_error and message in SYSTEM_MESSAGES:
+            # a reload or Back must not send the action again (reboot, token, format …)
+            at = f"&at={message_at}#{message_at}" if message_at else ""
+            return _redirect(f"/settings/system?msg={message}{at}")
+    fields_ = forms.section_fields(shown_companion, ["public", "recent_count"])
+    cache_fields = forms.section_fields(shown_system, CACHE_FIELDS)
+    update_fields = forms.section_fields(shown_system, UPDATE_FIELDS)
+    name_fields = forms.section_fields(shown_system, ["name"])
+    notify_fields = forms.section_fields(shown_notify, NOTIFY_FIELDS)
     for f in fields_ + update_fields + cache_fields + name_fields + notify_fields:
         f.error = errors.get(f.name, "")
     span = request.query_params.get("range", "24h")
@@ -875,6 +903,14 @@ async def _nothing(value: Any) -> Any:
     return value
 
 
+# results of the forms of Settings › System, shown after the redirect (?msg=)
+SYSTEM_MESSAGES = {
+    "saved", "password_changed", "cert_installed", "cert_reset", "cache_cleared",
+    "token_renewed", "notify_test_sent", "usb_formatted", "usb_ejected", "usb_mounted",
+    "self_update_started", "self_update_running", "self_update_failed", "self_update_none",
+    "self_update_disk_full",
+    "update_checked", "self_update_due", "poweroff_started", "reboot_started",
+    "power_failed", "auto_updates_on", "auto_updates_off", "auto_updates_failed"}
 # form of Settings › System -> the card (id) it belongs to; its forms post to that anchor
 MESSAGE_AT = {"check_update": "update", "self_update": "update", "updates": "update",
               "auto_updates": "update", "cache": "cache", "clear_cache": "cache",
@@ -972,10 +1008,15 @@ async def wifi_page(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
     lang = language(request)
-    ok, message = True, ""
+    ok, message, entered = True, "", {"ssid": "", "ssid_other": ""}
+    if request.method == "GET" and request.query_params.get("msg") in WIFI_MESSAGES:
+        message = i18n.t(lang, request.query_params["msg"],
+                         ssid=request.query_params.get("ssid", "")[:32])
     if request.method == "POST":
         form = await request.form()
         kind = str(form.get("form", ""))
+        entered = {"ssid": str(form.get("ssid", "")), "ssid_other": str(form.get("ssid_other", ""))}
+        done = ""
         if kind == "scan":
             ok, message = await run_in_threadpool(wifi.scan)
             message = "" if ok else message
@@ -985,25 +1026,30 @@ async def wifi_page(request: Request) -> Response:
             ok, message = await run_in_threadpool(
                 how, ssid, str(form.get("password", "")), form.get("hidden") == "on")
             if ok:
-                message = i18n.t(lang, "wifi_connecting" if kind == "connect" else "wifi_added",
-                                 ssid=ssid)
+                done = "wifi_connecting" if kind == "connect" else "wifi_added"
             elif message.startswith("already"):
                 message = i18n.t(lang, "wifi_full", n=wifi.MAX_NETWORKS)
         elif kind == "up":
             st = await run_in_threadpool(wifi.state)
             ok, message = await run_in_threadpool(
                 wifi.order, wifi.move_up(st.saved, str(form.get("name", ""))))
-            message = i18n.t(lang, "wifi_order_saved") if ok else message
+            done = "wifi_order_saved" if ok else ""
         elif kind == "forget":
             ok, message = await run_in_threadpool(wifi.forget, str(form.get("name", "")))
-            message = i18n.t(lang, "wifi_forgotten") if ok else message
+            done = "wifi_forgotten" if ok else ""
         elif kind == "fallback":
             ok, message = await run_in_threadpool(wifi.set_fallback, form.get("fallback") == "on")
-            message = i18n.t(lang, "saved") if ok else message
+            done = "saved" if ok else ""
+        if done:  # a reload or Back must not send it again
+            ssid = entered["ssid_other"].strip() or entered["ssid"]
+            return _redirect(f"/settings/wifi?msg={done}&ssid={quote(ssid)}")
     st = await run_in_threadpool(wifi.state)
-    return render(request, "wifi.html", st=st, ok=ok, message=message,
+    return render(request, "wifi.html", st=st, ok=ok, message=message, entered=entered,
                   max_networks=wifi.MAX_NETWORKS,
                   status_code=200 if ok else 422)
+
+
+WIFI_MESSAGES = {"wifi_connecting", "wifi_added", "wifi_order_saved", "wifi_forgotten", "saved"}
 
 
 # the commands shown in Settings › API: (label key, method, path, needs the token)

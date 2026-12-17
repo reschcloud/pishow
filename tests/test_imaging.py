@@ -73,3 +73,27 @@ def test_qr_code_in_a_corner_and_text_beside_it():
         1000 - 20 - qr.width, 500 - 15 - qr.height)
     box, (x, _) = overlay_box(["Titel"], (1000, 500), "bottom-right", 4, 50, (2, 3), 130)
     assert x + box.width == 1000 - 20 - 130
+
+
+@pytest.mark.parametrize("name", ["atkinson", "cabin", "crimson", "arvo", "comic"])
+def test_overlay_fonts_are_shipped_and_fall_back_for_missing_signs(name):
+    from pishow.display.render import overlay_box, overlay_font
+
+    for bold in (False, True):
+        face = overlay_font(name, bold, 40)
+        # ★ is in none of the shipped fonts: it comes from the fallback, not as a box
+        runs = face.runs("Fjord ★★★")
+        assert runs[0][0] is face.primary and runs[-1] == (face.fallback, "★★★")
+        assert face.getlength("Fjord ★") > face.getlength("Fjord")
+    plain, _ = overlay_box(["Fjord ★"], (1000, 500), "bottom-left", 4, 50, font_name=name)
+    bold, _ = overlay_box(["Fjord ★"], (1000, 500), "bottom-left", 4, 50, font_name=name,
+                          bold=True)
+    assert bold.width >= plain.width and bold.tobytes() != plain.tobytes()
+
+
+def test_unknown_overlay_font_uses_the_default():
+    from pishow.display.render import overlay_box
+
+    a, _ = overlay_box(["Fjord"], (1000, 500), "bottom-left", 4, 50, font_name="nothing")
+    b, _ = overlay_box(["Fjord"], (1000, 500), "bottom-left", 4, 50)
+    assert a.tobytes() == b.tobytes()
