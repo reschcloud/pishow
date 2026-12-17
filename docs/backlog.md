@@ -10,6 +10,15 @@ go into an ADR.
       Checklist: `docs/hardware-test.md`.
 - [ ] Screenshot for the README (`docs/screenshots/main.png`).
 - [ ] SFTP: verify the host key (store it at the first connection, `known_hosts_file`).
+- [ ] Check pishow against the current reschcloud project standard and DESIGN.md
+      (<https://github.com/reschcloud/project-template>): AGENTS.md still names standard
+      1.0, the template is at 1.6. Go through the CHANGELOG of the standard from 1.1 on,
+      apply what is missing, then raise the version in AGENTS.md.
+- [ ] Telegram notifications (standard section 12, required since 1.4 for apps that run
+      unattended): automatic update done or rolled back, sync errors, source offline, setup
+      network started, disk almost full. Admin settings with write-only token, off switch and
+      test message; fixed five-line format and status emojis; reference
+      `snippets/telegram/` in the template.
 
 ## Later
 

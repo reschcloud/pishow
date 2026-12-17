@@ -254,3 +254,19 @@ def test_cache_size_never_fills_the_drive(paths, conn, monkeypatch):
     monkeypatch.setattr(shutil, "disk_usage", lambda p: disk(32 * 1024**3, 0, 6 * 1024**3))
     limit = cache.limit_bytes(cfg(cache_gb=50), paths, conn)
     assert limit == 5 * 1024**3  # free space minus 1 GB, not the 50 GB that were set
+
+
+@pytest.mark.parametrize("tz", ["UTC", "Europe/Berlin", "America/New_York"])
+def test_listing_times_do_not_depend_on_the_local_time_zone(tz, monkeypatch):
+    import time
+
+    monkeypatch.setenv("TZ", tz)
+    time.tzset()
+    try:
+        assert cache._mtime("2024-05-01T10:00:00.5+02:00") == 1714550400
+        assert cache._mtime("2024-05-01T08:00:00.123456789Z") == 1714550400
+        assert cache._mtime("2024-05-01T08:00:00") == 1714550400
+        assert cache._mtime("garbage") == 0
+    finally:
+        monkeypatch.undo()
+        time.tzset()

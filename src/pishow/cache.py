@@ -21,6 +21,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -346,13 +347,14 @@ def list_command(src: Source, conf: Path) -> list[str]:
 
 def _mtime(value: str) -> int:
     """Seconds of an RFC 3339 time as rclone writes it (nanoseconds, Z or an offset)."""
-    text = value.strip().replace("Z", "+00:00")
-    if "." in text:
-        head, rest = text.split(".", 1)
-        digits = "".join(ch for ch in rest if ch.isdigit())
-        zone = rest[len(digits):]
-        text = f"{head}.{digits[:6].ljust(6, '0')}{zone}"
-    try:
+    text = value.strip().replace("Z", "+00:00").replace("z", "+00:00")
+    # Python 3.11 reads at most 6 decimals: cut the fraction, keep the offset after it
+    match = re.fullmatch(r"([^.]+)(?:\.(\d+))?([+-]\d\d:\d\d)?", text)
+    if match is None:
+        return 0
+    head, fraction, zone = match.groups()
+    text = head + (f".{fraction[:6].ljust(6, '0')}" if fraction else "") + (zone or "+00:00")
+    try:  # without an offset rclone means UTC, not the local time of the Pi
         return int(datetime.fromisoformat(text).timestamp())
     except ValueError:
         return 0
