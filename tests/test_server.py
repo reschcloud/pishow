@@ -804,3 +804,41 @@ def test_qr_field_shows_the_default_address(client, paths, monkeypatch):
     assert config.load(paths.config_file).overlay.qr_text == ""  # stays the default
     client.post("/settings/overlay", headers=ORIGIN, data={**form, "qr_text": "Hallo"})
     assert config.load(paths.config_file).overlay.qr_text == "Hallo"
+
+
+def test_live_view_with_the_screen_off(client, monkeypatch):
+    core = client.app.state.core
+    image_id = core.conn.execute("SELECT id FROM images").fetchone()[0]
+    status = {"ok": True, "display_on": False, "image_id": image_id, "paused": False,
+              "image_count": 1, "power_ready_in": 0, "power_pending": False,
+              "interval_s": 30, "seconds_left": 10, "can_go_back": False,
+              "offline_sources": [], "next_image_id": None}
+    monkeypatch.setattr(core, "display", lambda cmd, **kw: status if cmd == "status" else None)
+    page = client.get("/").text
+    assert f"/api/v1/images/{image_id}/medium" not in page  # no picture while it is off
+    assert page.count('action="/control/on"') == 2  # in the frame and in the controls
+    assert "<span>Switch the screen on</span>" in page
+    status["display_on"] = True
+    page = client.get("/").text
+    assert f"/api/v1/images/{image_id}/medium" in page and 'action="/control/on"' not in page
+
+
+def test_check_update_stays_at_its_card_and_starts_a_due_update(client, monkeypatch):
+    from pishow import updatecheck
+
+    core = client.app.state.core
+    monkeypatch.setattr(updatecheck, "check_now", lambda version: None)
+    woken = []
+    monkeypatch.setattr(core.updater, "wake", lambda: woken.append(1))
+    monkeypatch.setattr(core.updater, "due", lambda now: None)
+    login(client)
+    page = client.get("/settings/system").text
+    assert 'action="#update"><input type="hidden" name="form" value="check_update">' in page
+    page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
+    update = page[page.index('id="update"'):page.index('id="cache"')]
+    assert 'class="banner ok"' in update and woken == []
+    assert 'class="banner ok"' not in page[:page.index('id="update"')]
+    monkeypatch.setattr(core.updater, "due", lambda now: object())  # in the time window
+    page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
+    assert woken == [1] and "installs the update automatically now" in page
+    assert "Installs automatically now" in page and "data-update-running" in page

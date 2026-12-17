@@ -755,8 +755,6 @@
   "h_display_cec": "The TV must support HDMI-CEC. Other names for it: Anynet+, Bravia Sync, SimpLink.",
   "h_source_max_file_mb": "The frame does not load larger files.",
   "h_source_domain": "Usually leave empty.",
-  "screen_on_short": "On",
-  "screen_off_short": "Off",
   "wifi_badge_connected": "Connected",
   "examples_hint": "The frame shows example pictures.",
   "examples_upload": "Upload pictures",
@@ -897,5 +895,7 @@
   "perf_loads_failed": "{n} not loaded",
   "perf_average": "average {value}",
   "perf_highest": "highest {value}",
-  "h_display_language": "“Automatic”: the language of the system (LANG in /etc/pishow/pishow.env). The installer takes it from Raspberry Pi OS."
+  "h_display_language": "“Automatic”: the language of the system (LANG in /etc/pishow/pishow.env). The installer takes it from Raspberry Pi OS.",
+  "self_update_due": "Installs automatically now",
+  "msg_self_update_due": "The frame installs the update automatically now. The screen goes black for a short time."
 }

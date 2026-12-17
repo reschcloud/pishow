@@ -107,6 +107,7 @@ class AutoUpdater:
         self.config = config
         self.current = current
         self._stop = threading.Event()
+        self._wake = threading.Event()  # look now, not only every TICK_S
 
     def last_attempt(self) -> dict[str, Any] | None:
         with contextlib.suppress(OSError, ValueError):
@@ -194,7 +195,11 @@ class AutoUpdater:
 
     def start(self) -> threading.Thread:
         def loop() -> None:
-            while not self._stop.wait(TICK_S):
+            while True:
+                self._wake.wait(TICK_S)
+                self._wake.clear()
+                if self._stop.is_set():
+                    return
                 try:
                     self.tick()
                 except Exception:  # never let the scheduler die
@@ -204,5 +209,10 @@ class AutoUpdater:
         thread.start()
         return thread
 
+    def wake(self) -> None:
+        """Look at once (after "Check now"): a due update starts within seconds."""
+        self._wake.set()
+
     def stop(self) -> None:
         self._stop.set()
+        self._wake.set()

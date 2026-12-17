@@ -755,8 +755,6 @@
   "h_display_cec": "Der Fernseher muss HDMI-CEC können. Andere Namen dafür: Anynet+, Bravia Sync, SimpLink.",
   "h_source_max_file_mb": "Größere Dateien lädt der Bilderrahmen nicht.",
   "h_source_domain": "Meist leer lassen.",
-  "screen_on_short": "An",
-  "screen_off_short": "Aus",
   "wifi_badge_connected": "Verbunden",
   "examples_hint": "Der Bilderrahmen zeigt Beispielbilder.",
   "examples_upload": "Bilder hochladen",
@@ -897,5 +895,7 @@
   "perf_loads_failed": "{n} nicht geladen",
   "perf_average": "Durchschnitt {value}",
   "perf_highest": "höchstens {value}",
-  "h_display_language": "„Automatisch“: die Sprache des Systems (LANG in /etc/pishow/pishow.env). Der Installer übernimmt sie aus Raspberry Pi OS."
+  "h_display_language": "„Automatisch“: die Sprache des Systems (LANG in /etc/pishow/pishow.env). Der Installer übernimmt sie aus Raspberry Pi OS.",
+  "self_update_due": "Wird jetzt automatisch installiert",
+  "msg_self_update_due": "Der Bilderrahmen installiert das Update jetzt automatisch. Der Bildschirm wird dabei kurz schwarz."
 }

@@ -11,6 +11,7 @@ import re
 import time
 import unicodedata
 from dataclasses import fields, replace
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -649,9 +650,11 @@ async def system_page(request: Request) -> Response:
     c = core(request)
     cfg = c.config()
     message, errors, notify_error, usb_error = "", {}, "", ""
+    message_at = ""  # the card that shows the message: the page comes back to it
     if request.method == "POST":
         form = await request.form()
         what = form.get("form")
+        message_at = MESSAGE_AT.get(str(what), "")
         if what == "access":
             companion, errors = forms.parse(form, config_mod.Companion,
                                             ["public", "recent_count"], cfg.companion)
@@ -764,6 +767,9 @@ async def system_page(request: Request) -> Response:
         elif what == "check_update":
             await run_in_threadpool(updatecheck.check_now, VERSION)
             message = "update_checked"
+            if await run_in_threadpool(c.updater.due, datetime.now()) is not None:
+                c.updater.wake()  # in the time window: the update starts right away
+                message = "self_update_due"
         elif what in ("poweroff", "reboot"):
             ok = await run_in_threadpool(system.power, what)
             message = f"{what}_started" if ok else "power_failed"
@@ -789,7 +795,7 @@ async def system_page(request: Request) -> Response:
     self_update = await run_in_threadpool(selfupdate.state)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
                   info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
-                  perf=perf, span=span, usage=_usage(info, cache_info, perf),
+                  perf=perf, span=span, message_at=message_at, usage=_usage(info, cache_info, perf),
                   token=c.credentials.load().api_token,
                   auto_updates=auto_updates, self_update=self_update,
                   update_fields=update_fields, name_fields=name_fields,
@@ -800,11 +806,18 @@ async def system_page(request: Request) -> Response:
                   telegram_token_set=bool(c.credentials.load().telegram_token),
                   disk_low=system.disk_low(info.get("disk")),
                   update_available=updatecheck.available(VERSION),
+                  update_due=not self_update["running"] and await run_in_threadpool(
+                      c.updater.due, datetime.now()) is not None,
                   update_command=updatecheck.UPDATE_COMMAND,
                   tls_info=tls.info(c.paths) if request.app.state.https_port else {},
                   status_code=422 if errors else 200)
 
 
+# form of Settings › System -> the card (id) it belongs to; its forms post to that anchor
+MESSAGE_AT = {"check_update": "update", "self_update": "update", "updates": "update",
+              "auto_updates": "update", "cache": "cache", "clear_cache": "cache",
+              "notify": "notify", "notify_test": "notify", "usb_format": "usb",
+              "usb_eject": "usb"}
 TEMP_LIMIT_C = 85  # the Pi slows down at 80–85 °C
 
 

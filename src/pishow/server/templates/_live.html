@@ -13,7 +13,12 @@
   {% if current %}
   <a class="frame {{ shape }}" href="/image/{{ current.id }}"><img src="/api/v1/images/{{ current.id }}/medium" alt="{{ current.title }}" decoding="sync"></a>
   {% else %}
-  <div class="frame {{ shape }} empty">{{ icon('display_off' if d.ok and not d.display_on else 'image') }}</div>
+  <div class="frame {{ shape }} empty">
+    {% if d.ok and not d.display_on and can_control %}
+    {% set wake_wait = d.power_ready_in or 0 %}
+    <form {{ no_pm }} method="post" action="/control/on" data-fetch data-expect="state"><button type="submit" class="primary" {% if wake_wait or d.power_pending %}disabled{% endif %}>{{ icon('display_on') }}<span>{{ t('display_on') }}</span></button></form>
+    {% else %}{{ icon('display_off' if d.ok and not d.display_on else 'image') }}{% endif %}
+  </div>
   {% endif %}
   {% if d.ok and d.display_on and not d.paused and d.seconds_left is not none %}
   <div class="progress" data-progress data-left="{{ d.seconds_left }}" data-total="{{ d.interval_s }}" role="progressbar" aria-label="{{ t('next_in') }}" aria-valuemin="0" aria-valuemax="{{ d.interval_s }}" aria-valuenow="{{ d.interval_s - d.seconds_left }}"><span></span></div>
@@ -49,7 +54,7 @@
       <form {{ no_pm }} method="post" action="/control/next" data-fetch data-expect="image" data-optimistic><button type="submit" title="{{ t('next') }}" aria-label="{{ t('next') }}" {% if not d.display_on or d.image_count <= 1 %}disabled{% endif %}>{{ icon('next') }}</button></form>
       {% set locked = power_wait or d.power_pending %}
       {% set power_label = t('power_wait') if locked else (t('display_off') if d.display_on else t('display_on')) %}
-      <form {{ no_pm }} method="post" action="/control/{{ 'off' if d.display_on else 'on' }}" data-fetch data-expect="state"><button type="submit" class="power" title="{{ power_label }}" aria-label="{{ power_label }}" aria-pressed="{{ 'true' if d.display_on else 'false' }}" {% if locked %}disabled data-wait="{{ power_wait }}"{% endif %}>{{ icon('display_on' if d.display_on else 'display_off') }}<span>{{ t('screen_on_short' if d.display_on else 'screen_off_short') }}</span>{% if locked %}<span class="count" data-count></span>{% endif %}</button></form>
+      <form {{ no_pm }} method="post" action="/control/{{ 'off' if d.display_on else 'on' }}" data-fetch data-expect="state"><button type="submit" class="power" title="{{ power_label }}" aria-label="{{ power_label }}" aria-pressed="{{ 'true' if d.display_on else 'false' }}" {% if locked %}disabled data-wait="{{ power_wait }}"{% endif %}>{{ icon('display_on' if d.display_on else 'display_off') }}{% if locked %}<span class="count" data-count></span>{% endif %}</button></form>
     </div>
     {% if current %}<div class="actions marks">{{ m.marks(current, back='/') }}</div>{% endif %}
     {% endif %}

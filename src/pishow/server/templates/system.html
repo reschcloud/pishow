@@ -4,7 +4,8 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
-{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}
+{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}{% endmacro %}
+{% if not message_at %}{{ message_banner() }}{% endif %}
 {{ m.error_summary(errors) }}
 <section class="card">
   <h2>{{ t('s_status') }}</h2>
@@ -54,24 +55,26 @@
     <form {{ no_pm }} method="post" data-confirm="{{ t('poweroff_confirm') }}"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
   </div>
 </section>
-<section class="card" id="update"{% if self_update.running or message == 'self_update_started' %} data-update-running="/api/v1/system/update"{% endif %}>
+<section class="card" id="update"{% if self_update.running or message in ('self_update_started', 'self_update_due') %} data-update-running="/api/v1/system/update"{% endif %}>
   <h2>{{ t('updates_title') }}</h2>
+  {% if message_at == 'update' %}{{ message_banner() }}{% endif %}
   <dl class="meta">
     <dt>{{ t('version') }}</dt><dd>pishow {{ version }}{% if update_available %} · {{ m.badge('warn', t('update_available', version=update_available.version)) }} <a href="{{ update_available.url }}" target="_blank" rel="noopener">{{ t('release_notes') }}</a>{% endif %}</dd>
     {% if self_update.running %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('warn', t('self_update_running')) }}</dd>
+    {% elif update_due or message == 'self_update_due' %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('accent', t('self_update_due')) }}</dd>
     {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
   </dl>
   {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
-  {% set updating = self_update.running or message == 'self_update_started' %}
+  {% set updating = self_update.running or message in ('self_update_started', 'self_update_due') %}
   {% if self_update.log or updating %}<details{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
   <div class="actions">
-    <form {{ no_pm }} method="post"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
+    <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
     {% if update_available and self_update.available and not self_update.running %}
-    <form {{ no_pm }} method="post" data-confirm="{{ t('self_update_confirm', version=update_available.version) }}"><input type="hidden" name="form" value="self_update"><button type="submit" class="primary">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
+    <form {{ no_pm }} method="post" action="#update" data-confirm="{{ t('self_update_confirm', version=update_available.version) }}"><input type="hidden" name="form" value="self_update"><button type="submit" class="primary">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
     {% endif %}
   </div>
   {% if not self_update.available %}<p>{{ m.badge('warn', t('self_update_unavailable')) }}{% if update_available %} <code>{{ update_command }}</code>{% endif %}</p>{% endif %}
-<form {{ no_pm }} method="post" class="form sub">
+<form {{ no_pm }} method="post" action="#update" class="form sub">
   <h3>{{ t('self_update_settings') }}</h3>
   <input type="hidden" name="form" value="updates">
   {% for f in update_fields %}{{ m.field(f, 'system') }}{% endfor %}
@@ -85,7 +88,7 @@
     {% if auto_updates.enabled %}{{ m.badge('ok', t('auto_updates_state_on')) }}{% else %}{{ m.badge('idle', t('auto_updates_state_off')) }}{% endif %}
     {% if auto_updates.last_run %}<span class="muted">{{ t('auto_updates_last_run') }} <time data-local="{{ auto_updates.last_run }}">{{ auto_updates.last_run }}</time></span>{% endif %}
   </p>
-  <form {{ no_pm }} method="post" class="actions">
+  <form {{ no_pm }} method="post" action="#update" class="actions">
     <input type="hidden" name="form" value="auto_updates">
     {% if auto_updates.enabled %}
     <input type="hidden" name="state" value="off"><button type="submit">{{ icon('close') }}<span>{{ t('auto_updates_switch_off') }}</span></button>
@@ -98,8 +101,9 @@
   {% endif %}
 </div>
 </section>
-<form {{ no_pm }} method="post" class="card form" id="cache">
+<form {{ no_pm }} method="post" action="#cache" class="card form" id="cache">
   <h2>{{ t('cache_title') }}</h2>
+  {% if message_at == 'cache' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('cache_help') }}</p>
   <input type="hidden" name="form" value="cache">
   {{ m.field(cache_fields[0], 'system') }}
@@ -142,6 +146,7 @@
 {% if usb.available %}
 <section class="card" id="usb">
   <h2>{{ t('usb_title') }}</h2>
+  {% if message_at == 'usb' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('usb_help') }}</p>
   {% if usb_error %}<p class="banner err">{{ icon('alert') }} {{ t('usb_err_' ~ usb_error) }}</p>{% endif %}
   {% for d in usb.drives %}
@@ -150,7 +155,7 @@
       {% if d.is_cache and d.mounted %}{{ m.badge('ok', t('usb_state_cache')) }}{% elif d.is_cache %}{{ m.badge('warn', t('usb_state_cache_off')) }}{% elif d.used_at %}{{ m.badge('idle', t('usb_state_used')) }}{% else %}{{ m.badge('idle', t('usb_state_other')) }}{% endif %}</p>
     {% if d.is_cache and not d.mounted %}<p class="help">{{ t('usb_replug_help') }}</p>{% endif %}
     {% if d.is_cache and d.mounted %}
-    <form {{ no_pm }} method="post" class="actions"><input type="hidden" name="form" value="usb_eject"><button type="submit">{{ icon('usb') }}<span>{{ t('usb_eject') }}</span></button></form>
+    <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_eject"><button type="submit">{{ icon('usb') }}<span>{{ t('usb_eject') }}</span></button></form>
     {% elif not d.used_at %}
     <details class="more">
     <summary>{{ t('usb_format') }}</summary>
@@ -167,8 +172,9 @@
   {% endfor %}
 </section>
 {% endif %}
-<form {{ no_pm }} method="post" class="card form" id="notify">
+<form {{ no_pm }} method="post" action="#notify" class="card form" id="notify">
   <h2>{{ t('notify_title') }}</h2>
+  {% if message_at == 'notify' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('notify_help') }}</p>
   {% if notify_error %}<p class="banner err">{{ icon('alert') }} {{ t('notify_test_failed') }}: {{ notify_error }}</p>{% endif %}
   <input type="hidden" name="form" value="notify">

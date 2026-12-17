@@ -356,3 +356,22 @@ def test_listen_takes_ipv4_and_ipv6():
     sock = listen("127.0.0.1", 0)
     assert sock.family == socket.AF_INET
     sock.close()
+
+
+def test_auto_updater_wakes_up_at_once(tmp_path, monkeypatch):
+    import time as time_mod
+
+    from pishow import selfupdate
+
+    updater, started, datetime = _updater(tmp_path, monkeypatch)
+    ticks = []
+    monkeypatch.setattr(updater, "tick", lambda now=None: ticks.append(1))
+    thread = updater.start()
+    updater.wake()
+    for _ in range(50):
+        if ticks:
+            break
+        time_mod.sleep(0.02)
+    updater.stop()
+    thread.join(2)
+    assert ticks and not thread.is_alive() and selfupdate.TICK_S > 60
