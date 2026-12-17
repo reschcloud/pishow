@@ -42,7 +42,7 @@ from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
 from pishow.playlist import load_candidates, shares
 from pishow.server import charts, forms, tls
-from pishow.server.api import MAX_UPLOAD_FILES, receive_uploads, status_data
+from pishow.server.api import MAX_UPLOAD_FILES, live_key, receive_uploads, status_data
 from pishow.server.common import (
     LANG_COOKIE,
     LEVELS,
@@ -100,7 +100,7 @@ async def home(request: Request) -> Response:
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
     only_examples = [s.id for s in cfg.sources if s.enabled] == [examples.SOURCE_ID]
     return render(request, template, status=status, recent=recent, portrait=portrait,
-                  only_examples=only_examples,
+                  only_examples=only_examples, live_key=live_key(c, display),
                   current=_summary(request, status["image"]) if status["image"] else None,
                   next_url=f"/api/v1/images/{next_id}/medium" if next_id else "")
 
@@ -164,15 +164,17 @@ async def uploads_page(request: Request) -> Response:
         return r
     c = core(request)
     deleted = 0
+    none_selected = False
     if request.method == "POST":
         form = await request.form()
         ids = [int(v) for v in form.getlist("id") if str(v).isdigit()]
+        none_selected = not ids
         deleted = await run_in_threadpool(uploads.delete, c.paths, c.conn, ids)
         if deleted:
             await run_in_threadpool(c.display, "reload")
     elif request.query_params.get("deleted"):
         deleted = 1
-    return render(request, "uploads.html", deleted=deleted,
+    return render(request, "uploads.html", deleted=deleted, none_selected=none_selected,
                   pictures=await run_in_threadpool(uploads.pictures, c.conn))
 
 
@@ -216,13 +218,15 @@ async def hidden_page(request: Request) -> Response:
         return r
     c = core(request)
     shown = 0
+    none_selected = False
     if request.method == "POST":
         form = await request.form()
+        none_selected = not form.getlist("id")
         for value in form.getlist("id"):
             if str(value).isdigit() and await run_in_threadpool(c.mark, int(value),
                                                                   hidden=False):
                 shown += 1
-    return render(request, "hidden.html", shown=shown,
+    return render(request, "hidden.html", shown=shown, none_selected=none_selected,
                   pictures=await run_in_threadpool(c.hidden))
 
 
@@ -785,14 +789,20 @@ async def system_page(request: Request) -> Response:
     notify_fields = forms.section_fields(cfg.notify, NOTIFY_FIELDS)
     for f in fields_ + update_fields + cache_fields + name_fields + notify_fields:
         f.error = errors.get(f.name, "")
-    info = await run_in_threadpool(system.info, c.paths.data_dir)
     span = request.query_params.get("range", "24h")
     span = span if span in stats.RANGES else "24h"
-    perf = await run_in_threadpool(_perf, c, span, language(request))
+    # independent probes (subprocesses, IPC, their own database connection) run side by
+    # side: one after the other they made the page take seconds on a small Pi
+    has_usb = usb.available()
+    info, perf, display, auto_updates, self_update, drives, due = await asyncio.gather(
+        run_in_threadpool(system.info, c.paths.data_dir),
+        run_in_threadpool(_perf, c, span, language(request)),
+        run_in_threadpool(c.display, "status"),
+        run_in_threadpool(system.auto_updates),
+        run_in_threadpool(selfupdate.state),
+        run_in_threadpool(usb.drives) if has_usb else _nothing([]),
+        run_in_threadpool(c.updater.due, datetime.now()))
     cache_info = _cache_info(c)
-    display = await run_in_threadpool(c.display, "status")
-    auto_updates = await run_in_threadpool(system.auto_updates)
-    self_update = await run_in_threadpool(selfupdate.state)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
                   info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
                   perf=perf, span=span, message_at=message_at, usage=_usage(info, cache_info, perf),
@@ -800,17 +810,19 @@ async def system_page(request: Request) -> Response:
                   auto_updates=auto_updates, self_update=self_update,
                   update_fields=update_fields, name_fields=name_fields,
                   notify_fields=notify_fields, notify_error=notify_error,
-                  usb={"available": usb.available(),
-                       "drives": await run_in_threadpool(usb.drives) if usb.available() else []},
+                  usb={"available": has_usb, "drives": drives},
                   usb_error=usb_error, usb_mount=str(usb.MOUNT_POINT),
                   telegram_token_set=bool(c.credentials.load().telegram_token),
                   disk_low=system.disk_low(info.get("disk")),
                   update_available=updatecheck.available(VERSION),
-                  update_due=not self_update["running"] and await run_in_threadpool(
-                      c.updater.due, datetime.now()) is not None,
+                  update_due=not self_update["running"] and due is not None,
                   update_command=updatecheck.UPDATE_COMMAND,
                   tls_info=tls.info(c.paths) if request.app.state.https_port else {},
                   status_code=422 if errors else 200)
+
+
+async def _nothing(value: Any) -> Any:
+    return value
 
 
 # form of Settings › System -> the card (id) it belongs to; its forms post to that anchor

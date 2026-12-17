@@ -1,6 +1,6 @@
 # 0026 – The Ken Burns effect is a slow pan over a slightly larger picture
 
-- Status: accepted
+- Status: superseded by 0030
 - Date: 2026-12-17
 
 ## Context

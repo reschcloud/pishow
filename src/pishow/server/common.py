@@ -114,8 +114,10 @@ def frame_name(cfg: Any) -> str:
 def render(request: Request, name: str, status_code: int = 200, **context: Any) -> Response:
     lang = language(request)
     cfg = core(request).config()
+    level = access(request)  # once per page: it reads the credentials
+    is_admin = level == "admin"
     update = None
-    if cfg.system.update_check and allowed(request, "admin"):
+    if cfg.system.update_check and is_admin:
         update = updatecheck.available(VERSION)
 
     def t(key: str, **kwargs: Any) -> str:
@@ -126,9 +128,9 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "t": t,
         "num": lambda value, digits=1: i18n.number(lang, float(value), digits),
         "size": lambda value: i18n.size(lang, int(value)),
-        "access": access(request),
-        "is_admin": access(request) == "admin",
-        "can_control": allowed(request, "control"),
+        "access": level,
+        "is_admin": is_admin,
+        "can_control": LEVELS[level] >= LEVELS["control"],
         "update": update,
         "frame_name": frame_name(cfg),
         "path": request.url.path,

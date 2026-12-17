@@ -4,13 +4,14 @@
 {% block content %}
 {{ m.back('/settings/slideshow', t('s_slideshow')) }}
 <h1>{{ t('hidden_title') }}</h1>
-{% if shown %}<p class="banner ok">{{ icon('check') }} {{ t('msg_hidden_shown', n=shown) }}</p>{% endif %}
+{% if shown %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('msg_hidden_shown', n=shown) }}</p>{% endif %}
+{% if none_selected %}<p class="banner warn" role="alert">{{ icon('alert') }} {{ t('select_pictures_first') }}</p>{% endif %}
 {% if pictures %}
-<form {{ no_pm }} method="post" class="card form">
+<form {{ no_pm }} method="post" class="card form" data-needs-selection="{{ t('select_pictures_first') }}">
   <p class="help">{{ t('hidden_help') }}</p>
   <ul class="pick-grid">
     {% for p in pictures %}
-    <li><label><input type="checkbox" name="id" value="{{ p.id }}"><img loading="lazy" src="/api/v1/images/{{ p.id }}/thumb" alt=""><span>{{ p.title or p.relpath }}</span></label></li>
+    <li><label><input type="checkbox" name="id" value="{{ p.id }}"><img loading="lazy" src="/api/v1/images/{{ p.id }}/thumb" alt=""><span title="{{ p.title or p.relpath }}">{{ p.title or p.relpath }}</span></label></li>
     {% endfor %}
   </ul>
   <div class="actions"><button type="submit" class="primary">{{ icon('unhide') }}<span>{{ t('hidden_show') }}</span></button></div>

@@ -73,8 +73,6 @@ class Slideshow:
     transition: str = field(default="fade", metadata=_choice(*TRANSITIONS))
     transition_s: float = field(default=1.0, metadata=_range(0.2, 5))
     fit: str = field(default="blur", metadata=_choice(*FITS))
-    # Ken Burns: a picture that fills the screen moves slowly across it (display/app.py)
-    motion: bool = False
     mix: str = field(default="pictures", metadata=_choice(*MIXES))
     favorites: str = field(default="more", metadata=_choice(*BOOSTS))  # shuffle only
     new_pictures: str = field(default="normal", metadata=_choice(*BOOSTS))  # shuffle only

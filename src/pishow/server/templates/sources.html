@@ -3,8 +3,8 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_sources') }}</h1>
-{% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('msg_uploaded', n=saved | length) }}</p>{% endif %}
-{% if rejected %}<div class="banner err">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
+{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('msg_uploaded', n=saved | length) }}</p>{% endif %}
+{% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
 {% if chosen %}<p class="banner info">{{ icon('info') }} <span>{{ t('sources_slideshow_chosen') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
 {% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam'} %}
 {% if rows %}
@@ -12,7 +12,7 @@
   {% for r in rows %}
   <li><a href="/settings/sources/{{ r.src.id }}">{{ icon(type_icon.get(r.src.type, 'folder')) }}
     <span><strong>{{ r.src.name }}</strong>
-      <span class="muted">{{ t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
+      <span class="muted">{{ t('uploads_type') if r.src.id == 'uploads' else t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
     <span class="end">
       {% if not r.src.enabled %}{{ m.badge('idle', t('disabled')) }}
       {% elif chosen and r.src.id not in chosen %}{{ m.badge('warn', t('not_in_slideshow')) }}

@@ -3,7 +3,8 @@
 {% block title %}{{ image.title or image.relpath }} – pishow{% endblock %}
 {% block content %}
 <section class="card detail">
-  <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ image.title or image.relpath }}"></a>
+  <h1>{{ image.title or image.relpath }}</h1>
+  <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener" aria-label="{{ t('original_open') }}"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ image.title or image.relpath }}"></a>
   <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
   <div class="actions">
     {% if can_control and image.status == 'ok' %}

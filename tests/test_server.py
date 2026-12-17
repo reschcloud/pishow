@@ -696,7 +696,7 @@ def test_usb_drive_is_erased_only_when_confirmed(client, paths, monkeypatch):
     page = client.get("/settings/system").text
     assert "SanDisk Ultra" in page and "32 GB" in page
     r = client.post("/settings/system", headers=ORIGIN, data={"form": "usb_format", "disk": "sda"})
-    assert formatted == [] and "Select “Erase all data on this drive” first." in r.text
+    assert formatted == [] and "The confirmation to erase the drive is missing." in r.text
     r = client.post("/settings/system", headers=ORIGIN,
                     data={"form": "usb_format", "disk": "sdz", "erase": "on"})
     assert formatted == []  # not a connected drive
@@ -842,3 +842,98 @@ def test_check_update_stays_at_its_card_and_starts_a_due_update(client, monkeypa
     page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
     assert woken == [1] and "installs the update automatically now" in page
     assert "Installs automatically now" in page and "data-update-running" in page
+
+
+def test_credentials_are_read_again_when_another_process_changes_them(paths):
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    first = store.load().api_token
+    # another process (pishow passwd, the boot-time reset) writes the file
+    CredentialStore(paths.credentials_file).update(api_token="changed-elsewhere")
+    assert store.load().api_token == "changed-elsewhere" != first
+    loaded = store.load()
+    loaded.source_passwords["x"] = "y"  # callers may change what they got
+    assert "x" not in store.load().source_passwords
+
+
+def test_pages_are_compressed_pictures_are_not(client):
+    login(client)
+    r = client.get("/settings/system", headers={"accept-encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    r = client.get("/static/app.css", headers={"accept-encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    image_id = client.app.state.core.conn.execute("SELECT id FROM images").fetchone()[0]
+    for kind in ("original", "thumb"):
+        pic = client.get(f"/api/v1/images/{image_id}/{kind}", headers={"accept-encoding": "gzip"})
+        assert pic.status_code == 200 and "content-encoding" not in pic.headers
+
+
+def test_live_view_names_its_state_like_the_event_stream(client):
+    import re
+
+    from pishow.server.api import live_key
+    page = client.get("/").text
+    key = re.search(r'data-key="([0-9a-f]+)"', page).group(1)
+    core = client.app.state.core
+    assert key == live_key(core, {"ok": False})
+    assert '<h1 class="visually-hidden">' in page
+
+
+def test_bulk_actions_ask_for_a_selection(client):
+    login(client)
+    r = client.post("/settings/hidden", data={}, headers=ORIGIN)
+    assert r.status_code == 200 and "Select at least 1 picture first." in r.text
+
+
+def test_invalid_fields_are_marked_for_screen_readers(client):
+    login(client)
+    r = client.post("/settings/slideshow", data={"interval_s": "2"}, headers=ORIGIN)
+    assert 'aria-invalid="true"' in r.text and 'id="e-interval_s"' in r.text
+    assert 'aria-describedby="h-interval_s e-interval_s"' in r.text
+    assert 'role="alert"' in r.text
+
+
+def test_status_hub_waits_on_the_display_instead_of_polling():
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    from pishow.server.api import StatusHub
+
+    class Display:
+        def __init__(self):
+            self.seq, self.image_id, self.calls = 1, 1, 0
+            self.changed = threading.Event()
+
+        def __call__(self, command, timeout=3.0, wait=None, wait_s=None):
+            self.calls += 1
+            if wait == self.seq:
+                self.changed.wait(wait_s)
+                self.changed.clear()
+            return {"ok": True, "image_id": self.image_id, "seq": self.seq}
+
+    display = Display()
+    core = SimpleNamespace(display=display, image=lambda _id: None,
+                           config=lambda: config.Config(),
+                           sync=SimpleNamespace(current=None),
+                           indexer=SimpleNamespace(running=False, last_finished=None))
+
+    async def scenario():
+        hub = StatusHub(core)
+        hub.join()
+        assert await hub.wait(-1, 3)
+        first = hub.version
+        assert hub.data["display"]["image_id"] == 1 and "seq" not in hub.data["display"]
+        await asyncio.sleep(1.0)
+        assert display.calls <= 2  # one answer, one waiting request: no polling
+        display.seq, display.image_id = 2, 7
+        display.changed.set()
+        assert await hub.wait(first, 3)
+        assert hub.data["display"]["image_id"] == 7
+        core.sync.current = "nas"  # server-side state: noticed without the display
+        second = hub.version
+        assert await hub.wait(second, 3) and hub.data["sync"]["running"] == "nas"
+        hub.leave()
+        display.changed.set()
+
+    asyncio.run(scenario())

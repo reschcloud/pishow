@@ -107,10 +107,11 @@ class Core:
             self.sync.request_rescan()
         self.display("reload")
 
-    def display(self, command: str, **args: Any) -> dict[str, Any] | None:
+    def display(self, command: str, timeout: float = 3.0,
+                **args: Any) -> dict[str, Any] | None:
         """Send a command to the display process; None if it is not running."""
         try:
-            return ipc.request(self.paths.display_socket, command, **args)
+            return ipc.request(self.paths.display_socket, command, timeout=timeout, **args)
         except ipc.IpcError as exc:
             log.debug("display %s: %s", command, exc)
             return None

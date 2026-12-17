@@ -60,8 +60,6 @@ Note model, OS, display and the result of each step; `pishow doctor` and
       update after 0.3.1 on; the old server still runs while the update installs).
 - [ ] Favorite and hide from the phone (live view): the hidden picture leaves the screen
       at once and comes back from Settings › Slideshow › Hidden pictures.
-- [ ] Ken Burns effect on (Settings › Slideshow): a landscape picture on a landscape screen
-      moves smoothly, also on a Pi Zero 2 W; text and QR code stay in place.
 
 ## System
 

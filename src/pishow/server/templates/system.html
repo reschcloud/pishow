@@ -4,7 +4,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
-{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}{% endmacro %}
+{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ icon('alert' if failed else 'check') }} {{ t('msg_' ~ message) }}</p>{% endif %}{% endmacro %}
 {% if not message_at %}{{ message_banner() }}{% endif %}
 {{ m.error_summary(errors) }}
 <section class="card">
@@ -110,7 +110,7 @@
   {% if cache_info.count %}
   <div class="used">
     <span>{{ t('cache_used') }}: {{ t('cache_used_value', n=cache_info.count, used=size(cache_info.used), limit=size(cache_info.limit)) }}</span>
-    <meter min="0" max="{{ [cache_info.limit, 1] | max }}" value="{{ cache_info.used }}"></meter>
+    <meter min="0" max="{{ [cache_info.limit, 1] | max }}" value="{{ cache_info.used }}" aria-label="{{ t('cache_used') }}"></meter>
     <button type="submit" class="ghost" name="form" value="clear_cache" formnovalidate data-confirm-button="{{ t('cache_clear_confirm') }}">{{ icon('delete') }}<span>{{ t('cache_clear') }}</span></button>
   </div>
   {% if cache_info.sources | length > 1 %}
@@ -148,7 +148,7 @@
   <h2>{{ t('usb_title') }}</h2>
   {% if message_at == 'usb' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('usb_help') }}</p>
-  {% if usb_error %}<p class="banner err">{{ icon('alert') }} {{ t('usb_err_' ~ usb_error) }}</p>{% endif %}
+  {% if usb_error %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('usb_err_' ~ usb_error) }}</p>{% endif %}
   {% for d in usb.drives %}
   <div class="usb-drive">
     <p><strong>{{ d.title or t('usb_drive') }}</strong> · {{ d.size_gb }} GB ·
@@ -176,7 +176,7 @@
   <h2>{{ t('notify_title') }}</h2>
   {% if message_at == 'notify' %}{{ message_banner() }}{% endif %}
   <p class="help">{{ t('notify_help') }}</p>
-  {% if notify_error %}<p class="banner err">{{ icon('alert') }} {{ t('notify_test_failed') }}: {{ notify_error }}</p>{% endif %}
+  {% if notify_error %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('notify_test_failed') }}: {{ notify_error }}</p>{% endif %}
   <input type="hidden" name="form" value="notify">
   {{ m.field(notify_fields[0], 'notify') }}
   <div class="field{% if errors.telegram_token %} has-error{% endif %}" data-show-when="telegram=on">
@@ -217,7 +217,7 @@
 <section class="sub">
   <h3>{{ t('api_token') }}</h3>
   <p class="help">{{ t('api_token_help') }}</p>
-  <p><code class="token" data-secret>{{ token }}</code></p>
+  <p><code class="token" data-secret tabindex="0" title="{{ t('token_show') }}">{{ token }}</code></p>
   <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
   <p><a href="/settings/api">{{ icon('code') }} {{ t('api_link') }}</a></p>
 </section>

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 W, H = 600, 150  # viewBox
-LEFT, RIGHT, TOP, BOTTOM = 58, 8, 10, 22  # plot margins
+LEFT, RIGHT, TOP, BOTTOM = 68, 20, 10, 28  # plot margins (room for 15-unit labels)
 
 
 @dataclass

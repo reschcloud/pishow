@@ -104,7 +104,6 @@ tried yet.
   you set; its use is shown per source ([Cache](#cache)). Each picture shows for at
   least 15 seconds while the next 3 load.
 - Hide pictures by words in the file name, folder or picture info (Settings › Slideshow).
-- Ken Burns effect: pictures that fill the screen move slowly across it (Settings › Slideshow).
 - Covered screen edges: a black border of its own size at each side, with a test picture
   (Settings › Screen).
 - WLAN in the web interface (Settings › WLAN), up to 3 networks tried in order. When no

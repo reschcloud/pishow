@@ -6,40 +6,43 @@
 {% set help_key = 'h_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
 {% if not variant or t(help_key) == help_key %}{% set help_key = 'h_' ~ section ~ '_' ~ f.name %}{% endif %}
 {% set help = t(help_key) %}
+{# help and error belong to the field for screen readers (aria-describedby) #}
+{% set described = (['h-' ~ f.name] if help != help_key else []) + (['e-' ~ f.name] if f.error else []) %}
+{% set aria %}{% if described %} aria-describedby="{{ described | join(' ') }}"{% endif %}{% if f.error %} aria-invalid="true"{% endif %}{% endset %}
 <div class="field{% if f.error %} has-error{% endif %}"{% if show_when %} data-show-when="{{ show_when }}"{% endif %}>
   {% if f.widget == 'checkbox' %}
-  <label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}><span class="switch-track"></span><span>{{ label }}</span></label>
+  <label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}{{ aria }}><span class="switch-track"></span><span>{{ label }}</span></label>
   {% else %}
   <label for="f-{{ f.name }}">{{ label }}</label>
   {% if f.widget == 'select' %}
-  <select id="f-{{ f.name }}" name="{{ f.name }}" {{ no_pm_input }}>
+  <select id="f-{{ f.name }}" name="{{ f.name }}" {{ no_pm_input }}{{ aria }}>
     {% for c in f.choices %}<option value="{{ c }}" {% if c == f.value %}selected{% endif %}>{{ t('o_' ~ f.name ~ '_' ~ c) }}</option>{% endfor %}
   </select>
   {% elif f.widget == 'number' %}
   {% set nv = f.value | int if f.value is number and f.value == f.value | int else f.value %}
-  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ nv }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} {{ no_pm_input }}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
+  <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ nv }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} {{ no_pm_input }}{{ aria }}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% elif f.widget == 'textarea' %}
-  <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" {{ no_pm_input }}>{{ f.value }}</textarea>
+  <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" {{ no_pm_input }}{{ aria }}>{{ f.value }}</textarea>
   {% elif f.widget == 'time' %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}" {{ no_pm_input }}>
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}" {{ no_pm_input }}{{ aria }}>
   {% elif f.widget == 'password' %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" {{ no_pm_input }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="password" {{ no_pm_input }}{{ aria }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
   {% elif f.widget == 'multi' %}
   <div class="checks" id="f-{{ f.name }}">
     {% for s in sources %}<label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ s.id }}" {% if s.id in f.value %}checked{% endif %}> {{ s.name }}</label>{% else %}<span class="muted">{{ t('no_sources') }}</span>{% endfor %}
   </div>
   {% else %}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" {{ no_pm_input }}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if options %} list="l-{{ f.name }}"{% endif %}>
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" {{ no_pm_input }}{{ aria }}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if options %} list="l-{{ f.name }}"{% endif %}>
   {% if options %}<datalist id="l-{{ f.name }}">{% for o in options %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
   {% endif %}
-  {% if help != help_key %}<p class="help">{{ help }}</p>{% endif %}
-  {% if f.error %}<p class="error">{{ t('err_' ~ f.error) }}</p>{% endif %}
+  {% if help != help_key %}<p class="help" id="h-{{ f.name }}">{{ help }}</p>{% endif %}
+  {% if f.error %}<p class="error" id="e-{{ f.name }}">{{ t('err_' ~ f.error) }}</p>{% endif %}
 </div>
 {% endmacro %}
 
 {% macro error_summary(errors) %}
-{% if errors %}<p class="banner err">{{ icon('alert') }} {{ t('form_has_errors') }}</p>{% endif %}
+{% if errors %}<p class="banner err" role="alert">{{ icon('alert') }} {{ t('form_has_errors') }}</p>{% endif %}
 {% endmacro %}
 
 {% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}

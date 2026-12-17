@@ -56,13 +56,32 @@ class CredentialStore:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = threading.Lock()
+        # the parsed file and the identity it had: every access check asks for the
+        # credentials, so they are parsed again only when the file changed. Other processes
+        # write the file too (pishow passwd, the boot-time password reset), so the identity
+        # is checked on every call instead of trusting update() alone.
+        self._cached: tuple[tuple[int, ...], dict] | None = None
 
-    def load(self) -> Credentials:
+    def _read(self) -> dict:
+        try:
+            st = self.path.stat()
+        except FileNotFoundError:
+            self._cached = None
+            return {}
+        ident = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        cached = self._cached
+        if cached is not None and cached[0] == ident:
+            return cached[1]
         try:
             with self.path.open("rb") as fh:
                 data = tomllib.load(fh)
         except FileNotFoundError:
-            data = {}
+            return {}
+        self._cached = (ident, data)
+        return data
+
+    def load(self) -> Credentials:
+        data = self._read()
         creds = Credentials(
             admin_password=str(data.get("admin_password", "")),
             api_token=str(data.get("api_token", "")),

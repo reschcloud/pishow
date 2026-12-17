@@ -30,7 +30,7 @@ same origin; requests with a token are not checked for that.
 | Method | Path | Level | Answer |
 |---|---|---|---|
 | GET | `/status` | view | `version`, `name` (of this frame: setting or host name), `display` (see below), `image` (the picture on screen, like `/images/{id}`), `sync.running` (source id or null), `index` |
-| GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, within about 0.5 s whenever picture, pause, display power, sync state or reachability of a source change (`retry: 2000`) |
+| GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, within about 0.5 s whenever picture, pause, display power, sync state or reachability of a source change (`retry: 2000`); the event `id` is a short name of that state |
 | GET | `/healthz` (no prefix) | – | `{"ok": true}` when the server runs |
 
 `display`: `ok` (false: the display process does not answer), `image_id`, `shown_at`

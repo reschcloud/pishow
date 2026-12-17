@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import logging
 import mimetypes
 import sqlite3
 from collections.abc import AsyncIterator
@@ -24,6 +26,8 @@ from pishow import config as config_mod
 from pishow.indexer import PREVIEW_FROM, preview_path
 from pishow.server.common import core, frame_name, require
 from pishow.version import VERSION
+
+log = logging.getLogger(__name__)
 
 IMAGE_FIELDS = (
     "id", "source_id", "relpath", "taken_at", "width", "height", "camera", "lens",
@@ -50,13 +54,13 @@ def image_json(row: sqlite3.Row) -> dict[str, Any]:
     return data
 
 
-async def status_data(request: Request) -> dict[str, Any]:
-    c = core(request)
-    display = await run_in_threadpool(c.display, "status")
+def _status_from(c: Any, display: dict[str, Any] | None) -> dict[str, Any]:
     current = None
     if display and display.get("image_id"):
         row = c.image(display["image_id"])
         current = image_json(row) if row else None
+    if display:
+        display = {k: v for k, v in display.items() if k != "seq"}  # IPC detail only
     return {
         "version": VERSION,
         "name": frame_name(c.config()),
@@ -65,6 +69,11 @@ async def status_data(request: Request) -> dict[str, Any]:
         "sync": {"running": c.sync.current},
         "index": {"running": c.indexer.running, "finished": c.indexer.last_finished},
     }
+
+
+async def status_data(request: Request) -> dict[str, Any]:
+    c = core(request)
+    return _status_from(c, await run_in_threadpool(c.display, "status"))
 
 
 async def status(request: Request) -> Response:
@@ -208,34 +217,143 @@ def _load(c: Any, image_id: int) -> Path:
         conn.close()
 
 
-EVENT_POLL_S = 0.4  # the web page follows the frame within this time
+EVENT_POLL_S = 0.4  # server-side state (sync) and displays without long polling
+STATUS_WAIT_S = 15.0  # one waiting status request to the display (ADR 0031)
+KEEPALIVE_S = 15.0
+
+
+def _status_key(c: Any, disp: dict[str, Any]) -> tuple:
+    """What the live view shows: a new event only when one of these changes."""
+    return (disp.get("image_id"), disp.get("paused"), disp.get("display_on"),
+            disp.get("ok", True), c.sync.current, disp.get("can_go_back"),
+            disp.get("image_count"), disp.get("next_image_id"),
+            bool(disp.get("power_ready_in")), disp.get("power_pending"),
+            tuple(disp.get("offline_sources") or ()))
+
+
+def live_key(c: Any, disp: dict[str, Any]) -> str:
+    """Short name of a live state: the SSE event id, and data-key of the live view, so a
+    page that already shows this state does not load it again."""
+    return hashlib.sha1(repr(_status_key(c, disp)).encode()).hexdigest()[:12]
+
+
+class StatusHub:
+    """One source of live events for all open live views (ADR 0031).
+
+    While at least one stream listens, it keeps one waiting "status" request open to the
+    display: the display answers when its live state changes (or after STATUS_WAIT_S), and
+    the hub asks again at once. The sync state lives in this process and is checked every
+    EVENT_POLL_S. An event (with its database lookup) is built only when the state changed.
+    A display without long polling (no "seq" in its answer) is asked every EVENT_POLL_S."""
+
+    def __init__(self, c: Any) -> None:
+        self.core = c
+        self.listeners = 0
+        self.version = 0
+        self.data: dict[str, Any] | None = None
+        self.key = ""
+        self._key: tuple | None = None
+        self._display: dict[str, Any] | None = None
+        self._changed = asyncio.Event()
+        self._task: asyncio.Task | None = None
+
+    def join(self) -> None:
+        self.listeners += 1
+        if self._task is None or self._task.done():
+            # the last state may be old: streams wait for the first new answer
+            self._key, self.data = None, None
+            self._task = asyncio.create_task(self._run())
+
+    def leave(self) -> None:
+        self.listeners = max(0, self.listeners - 1)
+
+    def _ask(self, seq: int | None) -> dict[str, Any] | None:
+        if seq is None:
+            return self.core.display("status")
+        return self.core.display("status", timeout=STATUS_WAIT_S + 3, wait=seq,
+                                 wait_s=STATUS_WAIT_S)
+
+    def _publish(self, display: dict[str, Any] | None) -> None:
+        disp = display or {"ok": False}
+        key = _status_key(self.core, disp)
+        if key == self._key:
+            return
+        self._key = key
+        self.key = live_key(self.core, disp)
+        self.data = _status_from(self.core, display)  # c.conn: event loop only
+        self.version += 1
+        changed, self._changed = self._changed, asyncio.Event()
+        changed.set()
+
+    async def _run(self) -> None:
+        loop = asyncio.get_running_loop()
+        pending: asyncio.Future | None = None
+        seq: int | None = None
+        ask_at = 0.0
+        received = False
+        while self.listeners > 0:
+            if pending is None and loop.time() >= ask_at:
+                pending = asyncio.ensure_future(run_in_threadpool(self._ask, seq))
+            waiting = {pending} if pending is not None else set()
+            if waiting:
+                await asyncio.wait(waiting, timeout=EVENT_POLL_S)
+            else:
+                await asyncio.sleep(EVENT_POLL_S)
+            try:
+                if pending is not None and pending.done():
+                    display, pending = pending.result(), None
+                    received = True
+                    self._display = display
+                    if display and isinstance(display.get("seq"), int):
+                        seq = display["seq"]  # the next request waits for a change
+                    else:
+                        seq, ask_at = None, loop.time() + EVENT_POLL_S
+                if received:
+                    self._publish(self._display)  # also notices a new sync state
+            except Exception as exc:  # the next round tries again; a stream must not die
+                log.debug("status: %s", exc)
+                pending, seq, ask_at = None, None, loop.time() + EVENT_POLL_S
+        # a request may still wait in its thread; it ends by itself within STATUS_WAIT_S
+
+    async def wait(self, seen: int, timeout: float) -> bool:
+        """True when there is an event newer than ``seen``."""
+        if self.version != seen and self.data is not None:
+            return True
+        try:
+            await asyncio.wait_for(self._changed.wait(), timeout)
+        except TimeoutError:
+            return False
+        return self.version != seen
+
+
+def status_hub(request: Request) -> StatusHub:
+    hub = getattr(request.app.state, "status_hub", None)
+    if hub is None:
+        hub = request.app.state.status_hub = StatusHub(core(request))
+    return hub
 
 
 async def events(request: Request) -> Response:
     """Server-sent events: ``status`` whenever the picture, pause or power state changes."""
     require(request, "view")
+    hub = status_hub(request)
 
     async def stream() -> AsyncIterator[str]:
-        last = None
-        idle = 0.0
-        yield "retry: 2000\n\n"  # the browser connects again after 2 s
-        while not await request.is_disconnected():
-            data = await status_data(request)
-            disp = data["display"]
-            key = (disp.get("image_id"), disp.get("paused"), disp.get("display_on"),
-                   disp.get("ok", True), data["sync"]["running"], disp.get("can_go_back"),
-                   disp.get("image_count"), disp.get("next_image_id"),
-                   bool(disp.get("power_ready_in")), disp.get("power_pending"),
-                   tuple(disp.get("offline_sources") or ()))
-            if key != last:
-                last, idle = key, 0
-                yield f"event: status\ndata: {json.dumps(data)}\n\n"
-            else:
-                idle += EVENT_POLL_S
-                if idle >= 15:
-                    idle = 0
-                    yield ": keepalive\n\n"
-            await asyncio.sleep(EVENT_POLL_S)
+        hub.join()
+        try:
+            seen, idle = -1, 0.0
+            yield "retry: 2000\n\n"  # the browser connects again after 2 s
+            while not await request.is_disconnected():
+                if await hub.wait(seen, 1.0):  # short: a closed tab is noticed soon
+                    seen, idle = hub.version, 0.0
+                    yield f"event: status\nid: {hub.key}\ndata: {json.dumps(hub.data)}\n\n"
+                else:
+                    idle += 1.0
+                    if idle >= KEEPALIVE_S:
+                        idle = 0.0
+                        yield ": keepalive\n\n"
+        finally:
+            hub.leave()
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

@@ -7,7 +7,7 @@
   <span class="actions"><a class="button primary" href="/settings/sources#upload">{{ icon('upload') }}<span>{{ t('examples_upload') }}</span></a><a class="button" href="/settings/sources">{{ icon('add') }}<span>{{ t('examples_connect') }}</span></a></span>
 </div>
 {% endif %}
-<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}">
+<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}" data-key="{{ live_key }}">
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">
   {% if current %}
@@ -21,7 +21,7 @@
   </div>
   {% endif %}
   {% if d.ok and d.display_on and not d.paused and d.seconds_left is not none %}
-  <div class="progress" data-progress data-left="{{ d.seconds_left }}" data-total="{{ d.interval_s }}" role="progressbar" aria-label="{{ t('next_in') }}" aria-valuemin="0" aria-valuemax="{{ d.interval_s }}" aria-valuenow="{{ d.interval_s - d.seconds_left }}"><span></span></div>
+  <div class="progress" data-progress data-left="{{ d.seconds_left }}" data-total="{{ d.interval_s }}" role="progressbar" aria-label="{{ t('next_in') }}" aria-valuemin="0" aria-valuemax="{{ d.interval_s }}" aria-valuenow="{{ d.seconds_left | round(0, 'ceil') | int }}" aria-valuetext="{{ d.seconds_left | round(0, 'ceil') | int }} s"><span></span></div>
   {% endif %}
   </div>
   <div class="now-side">
@@ -54,7 +54,7 @@
       <form {{ no_pm }} method="post" action="/control/next" data-fetch data-expect="image" data-optimistic><button type="submit" title="{{ t('next') }}" aria-label="{{ t('next') }}" {% if not d.display_on or d.image_count <= 1 %}disabled{% endif %}>{{ icon('next') }}</button></form>
       {% set locked = power_wait or d.power_pending %}
       {% set power_label = t('power_wait') if locked else (t('display_off') if d.display_on else t('display_on')) %}
-      <form {{ no_pm }} method="post" action="/control/{{ 'off' if d.display_on else 'on' }}" data-fetch data-expect="state"><button type="submit" class="power" title="{{ power_label }}" aria-label="{{ power_label }}" aria-pressed="{{ 'true' if d.display_on else 'false' }}" {% if locked %}disabled data-wait="{{ power_wait }}"{% endif %}>{{ icon('display_on' if d.display_on else 'display_off') }}{% if locked %}<span class="count" data-count></span>{% endif %}</button></form>
+      <form {{ no_pm }} method="post" action="/control/{{ 'off' if d.display_on else 'on' }}" data-fetch data-expect="state"><button type="submit" class="power" title="{{ power_label }}" aria-label="{{ power_label }}" data-on="{{ 'true' if d.display_on else 'false' }}" {% if locked %}disabled data-wait="{{ power_wait }}"{% endif %}>{{ icon('display_on' if d.display_on else 'display_off') }}{% if locked %}<span class="count" data-count aria-hidden="true"></span>{% endif %}</button></form>
     </div>
     {% if current %}<div class="actions marks">{{ m.marks(current, back='/') }}</div>{% endif %}
     {% endif %}

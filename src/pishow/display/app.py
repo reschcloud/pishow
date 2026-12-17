@@ -44,8 +44,7 @@ OPEN_RETRY_S = 10
 POWER_SETTLE_S = 8  # a TV needs this long to switch; later switches wait for it
 EDGE_PREVIEW_S = 120  # the test picture for the covered edges stays this long
 AHEAD = 3
-MOTION_ZOOM = 1.15  # Ken Burns: the picture is this much larger than the screen
-MOTION_FPS = 25  # pictures planned ahead: the next is prepared, the others loaded into the cache
+STATUS_WAIT_MAX_S = 25.0  # longest wait of one status request (long polling, ADR 0031)
 OFFLINE_S = 5 * 60  # a source that did not answer: only cached pictures for this long
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
@@ -57,11 +56,6 @@ class Prepared:
     picture: Image.Image | None  # laid out at the logical screen size; None: unreadable
     overlay: tuple[Image.Image, tuple[int, int]] | None = None  # RGBA box and its position
     error: str = ""
-    # Ken Burns: picture is larger than the visible area and moves from the first to the
-    # second top-left corner (in its own pixels); the QR code then stays apart from it
-    motion: tuple[tuple[int, int], tuple[int, int]] | None = None
-    area: tuple[int, int, int, int] = (0, 0, 0, 0)  # visible area: x, y, w, h (logical)
-    qr: tuple[Image.Image, tuple[int, int]] | None = None
 
 
 class DisplayApp:
@@ -97,8 +91,6 @@ class DisplayApp:
         self.overlay_visible = False
         self.frame_plain = None
         self.frame_overlay = None
-        self.moving: dict[str, Any] | None = None  # Ken Burns of the current picture
-        self._motion_at: tuple[int, int] | None = None
         self.info_until = time.monotonic() + self.cfg.display.startup_info_s
         self.info_drawn_at = 0.0
         self.needs_redraw = True
@@ -108,6 +100,10 @@ class DisplayApp:
         self.history_inserts = 0
         self._status_lock = threading.Lock()
         self._status: dict[str, Any] = {}
+        # long polling: "status" with wait=<seq> answers when the live state changed
+        self._status_changed = threading.Condition(self._status_lock)
+        self._status_seq = 0
+        self._live_state: tuple[Any, ...] | None = None
         self._timers: dict[str, float] = {}
         self.awake_until = time.time() + AWAKE_GRACE_S  # wall clock
         self.suspend_offset = _suspend_offset()
@@ -167,8 +163,6 @@ class DisplayApp:
         size = self._logical_size()
         if min(size) <= 0:
             return cache.DEFAULT_SCREEN
-        if self.cfg.slideshow.motion:  # room to move without scaling up (sharp)
-            size = (round(size[0] * MOTION_ZOOM), round(size[1] * MOTION_ZOOM))
         cache.remember_screen(self.paths, size)
         return size
 
@@ -185,8 +179,15 @@ class DisplayApp:
         """Runs in the IPC thread."""
         cmd = message.get("cmd")
         if cmd == "status":
-            with self._status_lock:
-                return {"ok": True, **self._status}
+            with self._status_changed:
+                wait = message.get("wait")
+                if isinstance(wait, int) and not isinstance(wait, bool):
+                    # the server asks again at once when this ends: it holds one IPC
+                    # thread, never the display loop (ADR 0031)
+                    limit = min(float(message.get("wait_s") or 0), STATUS_WAIT_MAX_S)
+                    self._status_changed.wait_for(
+                        lambda: self._status_seq != wait or not self.running, limit)
+                return {"ok": True, **self._status, "seq": self._status_seq}
         if cmd in ("next", "previous", "pause", "resume", "toggle_pause", "reload", "show",
                    "display", "edges"):
             self.commands.put(message)
@@ -220,8 +221,17 @@ class DisplayApp:
                 "open": self.screen.is_open,
             },
         }
-        with self._status_lock:
+        # what the live view shows; a change wakes the server's waiting status request
+        live = (status["image_id"], status["paused"], status["display_on"],
+                status["can_go_back"], status["image_count"], status["next_image_id"],
+                bool(status["power_ready_in"]), status["power_pending"],
+                tuple(status["offline_sources"]))
+        with self._status_changed:
             self._status = status
+            if live != self._live_state:
+                self._live_state = live
+                self._status_seq += 1
+                self._status_changed.notify_all()
 
     def _apply(self, message: dict[str, Any]) -> None:
         cmd = message["cmd"]
@@ -290,29 +300,17 @@ class DisplayApp:
         full, offset = size, (0, 0)
         size, offset = inner_area(full, self.cfg.display.edges())
         try:
-            path = cache.fetch(self.reader, self.paths, self.cfg, row,
-                               screen=self._motion_size(full))
+            path = cache.fetch(self.reader, self.paths, self.cfg, row, screen=full)
         except cache.FetchError as exc:
             if exc.offline:  # leave the source alone for a while; cached pictures still come
                 self.offline[row["source_id"]] = time.monotonic() + OFFLINE_S
                 log.warning("source %s does not answer: %s", row["source_id"], exc)
                 return Prepared(image_id, None, error=f"offline: {exc}")
             return Prepared(image_id, None, error=f"gone: {exc}")
-        motion = None
         try:
             fit = self.cfg.slideshow.fit
-            if self.cfg.slideshow.motion:
-                img = imaging.open_image(path, self._motion_size(size))
-                if fit == "cover" or (fit == "auto" and img.width != img.height and (
-                        (img.width > img.height) == (size[0] > size[1]))):
-                    big = self._motion_size(size)
-                    picture = imaging.cover(img, big)
-                    motion = _motion_path(big, size)
-                else:  # on a blurred background or with bars: nothing to move
-                    picture = imaging.compose(img, size, fit)
-            else:
-                img = imaging.open_image(path, size)
-                picture = imaging.compose(img, size, fit)
+            img = imaging.open_image(path, size)
+            picture = imaging.compose(img, size, fit)
             img.close()
         except (FileNotFoundError, PermissionError) as exc:
             # unmounted disk, file removed since the last scan: not the image's fault
@@ -322,16 +320,12 @@ class DisplayApp:
         box = None
         ov = self.cfg.overlay
         qr_width = 0
-        qr = None
         if ov.qr_position != "off":
             try:
                 code = self._qr(ov, size)
                 if code is not None:
                     qr_img, where, qr_width = code
-                    if motion is None:
-                        picture.paste(qr_img, where, qr_img)
-                    else:  # stays in its corner while the picture moves
-                        qr = (qr_img, (where[0] + offset[0], where[1] + offset[1]))
+                    picture.paste(qr_img, where, qr_img)
             except Exception:  # the picture is fine; show it without the code
                 log.exception("QR code")
         if ov.enabled:
@@ -347,15 +341,7 @@ class DisplayApp:
                 log.exception("overlay of image %s", image_id)
         if box is not None:
             box = (box[0], (box[1][0] + offset[0], box[1][1] + offset[1]))
-        if motion is not None:
-            return Prepared(image_id, picture, box, motion=motion,
-                            area=(offset[0], offset[1], size[0], size[1]), qr=qr)
         return Prepared(image_id, framed(picture, full, offset), box)
-
-    def _motion_size(self, size: tuple[int, int]) -> tuple[int, int]:
-        if not self.cfg.slideshow.motion:
-            return size
-        return round(size[0] * MOTION_ZOOM), round(size[1] * MOTION_ZOOM)
 
     def _future(self, image_id: int) -> Future[Prepared]:
         future = self.prefetched.pop(image_id, None)
@@ -463,10 +449,6 @@ class DisplayApp:
 
         assert prepared.picture is not None
         rotation = self.cfg.display.rotation
-        self.moving = None
-        if prepared.motion is not None:
-            self._motion_frames(prepared)
-            return
         base = to_surface(prepared.picture)
         self.frame_plain = oriented(base, rotation)
         if prepared.overlay:
@@ -477,62 +459,6 @@ class DisplayApp:
         else:
             self.frame_overlay = None
 
-    def _motion_frames(self, prepared: Prepared) -> None:
-        """Ken Burns: the turned picture and the parts that stay put (text, QR code), each
-        with its place on the physical screen."""
-        from .render import oriented, rotate_rect, to_surface
-
-        assert prepared.picture is not None
-        rotation = self.cfg.display.rotation
-        full = self._logical_size()
-
-        def fixed(item: tuple[Image.Image, tuple[int, int]] | None) -> Any:
-            if item is None:
-                return None
-            img, (x, y) = item
-            place = rotate_rect((x, y, img.width, img.height), full, rotation)
-            return oriented(to_surface(img), rotation), place[:2]
-
-        self.moving = {
-            "picture": oriented(to_surface(prepared.picture), rotation),
-            "size": prepared.picture.size, "area": prepared.area, "path": prepared.motion,
-            "rotation": rotation, "full": full, "qr": fixed(prepared.qr),
-            "text": fixed(prepared.overlay),
-        }
-        self.frame_plain = self.frame_overlay = None
-        self._motion_at = None
-
-    def _motion_offset(self) -> tuple[int, int]:
-        assert self.moving is not None
-        (x0, y0), (x1, y1) = self.moving["path"]
-        span = self.cfg.slideshow.interval_s + self.cfg.slideshow.transition_s
-        t = min(1.0, max(0.0, (time.monotonic() - self.shown_at) / span))
-        t = t * t * (3 - 2 * t)  # starts and ends gently
-        return round(x0 + (x1 - x0) * t), round(y0 + (y1 - y0) * t)
-
-    def _motion_frame(self, offset: tuple[int, int], copy: bool = False) -> Any:
-        """The current picture moved to ``offset``: drawn straight onto the screen (one
-        copy per frame, also fast enough on a Pi Zero), or into a new surface (``copy``,
-        for the cross-fade)."""
-        import pygame
-
-        from .render import rotate_rect
-
-        m = self.moving
-        assert m is not None and self.screen.surface is not None
-        buffer = self.screen.surface
-        if copy:
-            buffer = pygame.Surface(buffer.get_size()).convert()
-        buffer.fill((0, 0, 0))
-        ax, ay, aw, ah = m["area"]
-        src = rotate_rect((offset[0], offset[1], aw, ah), m["size"], m["rotation"])
-        dest = rotate_rect((ax, ay, aw, ah), m["full"], m["rotation"])
-        buffer.blit(m["picture"], dest[:2], pygame.Rect(src))
-        for key in ("qr", "text"):
-            if m[key] is not None and (key == "qr" or self.overlay_visible):
-                buffer.blit(*m[key])
-        return buffer
-
     def _show(self, prepared: Prepared) -> None:
         old = self._visible_frame(copy=True)
         self.current = prepared
@@ -542,8 +468,7 @@ class DisplayApp:
         self.shown_wall = datetime.now(UTC).isoformat(timespec="seconds")
         self.next_change = now + self.cfg.slideshow.interval_s
         duration = self.cfg.overlay.duration_s
-        self.overlay_visible = self.frame_overlay is not None or bool(
-            self.moving and self.moving["text"] is not None)
+        self.overlay_visible = self.frame_overlay is not None
         self.overlay_until = now + duration if duration else float("inf")
         if old is not None and self.cfg.slideshow.transition == "fade":
             new = self._visible_frame(copy=True)
@@ -560,21 +485,15 @@ class DisplayApp:
         if prepared and prepared.picture is not None:
             self.current = prepared
             self._frames(prepared)
-            self.overlay_visible = (self.frame_overlay is not None or bool(
-                self.moving and self.moving["text"] is not None)) and (
+            self.overlay_visible = self.frame_overlay is not None and (
                 time.monotonic() < self.overlay_until)
             self.needs_redraw = True
 
     def _visible_frame(self, copy: bool = False) -> Any:
-        """The picture as it is on the screen now; ``copy``: a surface of its own (a
-        moving picture is otherwise drawn straight onto the screen)."""
+        """The picture as it is on the screen now; ``copy``: a surface of its own (for
+        the cross-fade)."""
         if self.current is None:
             return None
-        if self.moving is not None:
-            if self.screen.surface is None:
-                return None
-            self._motion_at = self._motion_offset()
-            return self._motion_frame(self._motion_at, copy=copy)
         if self.overlay_visible and self.frame_overlay is not None:
             return self.frame_overlay
         return self.frame_plain
@@ -584,9 +503,8 @@ class DisplayApp:
 
         if frame is None or self.screen.surface is None:
             return
-        if frame is not self.screen.surface:  # a moving picture is drawn there already
-            self.screen.surface.fill((0, 0, 0))
-            self.screen.surface.blit(frame, (0, 0))
+        self.screen.surface.fill((0, 0, 0))
+        self.screen.surface.blit(frame, (0, 0))
         pygame.display.flip()
         self.needs_redraw = False
 
@@ -900,9 +818,6 @@ class DisplayApp:
         if self.overlay_visible and now >= self.overlay_until:
             self.overlay_visible = False
             self.needs_redraw = True
-        if self.moving is not None and not self.needs_redraw and self.screen.surface is not None \
-                and self.is_on and self._motion_offset() != self._motion_at:
-            self.needs_redraw = True  # the picture moved by at least one pixel
         if self.needs_redraw:
             self._blit(self._visible_frame())
 
@@ -920,8 +835,7 @@ class DisplayApp:
                     log.exception("display loop")
                     time.sleep(1)
                 self._publish_status()
-                period = 1 / MOTION_FPS if self.moving is not None else 0.1
-                time.sleep(max(0.0, period - (time.monotonic() - started)))
+                time.sleep(max(0.0, 0.1 - (time.monotonic() - started)))
         finally:
             self.server.shutdown()
             self.paths.display_socket.unlink(missing_ok=True)
@@ -947,17 +861,3 @@ def main(paths: Paths) -> None:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     app.run()
-
-
-def _motion_path(big: tuple[int, int], size: tuple[int, int]
-                 ) -> tuple[tuple[int, int], tuple[int, int]]:
-    """Ken Burns: from one corner region of the larger picture to the opposite one, so
-    that each picture moves in another direction."""
-    import random
-
-    room_x, room_y = big[0] - size[0], big[1] - size[1]
-    start = (random.randint(0, room_x), random.randint(0, room_y))
-    end = (room_x - start[0], room_y - start[1])
-    if abs(end[0] - start[0]) + abs(end[1] - start[1]) < (room_x + room_y) // 3:
-        start, end = (0, random.randint(0, room_y)), (room_x, random.randint(0, room_y))
-    return start, end

@@ -26,8 +26,8 @@
     {% for name in st.saved %}
     <li><span><span class="muted">{{ loop.index }}.</span> {{ name }}{% if name == st.connected_ssid %} {{ m.badge('ok', t('wifi_badge_connected')) }}{% elif name in seen %} <span class="muted">· {{ seen[name] }} %</span>{% elif st.networks %} <span class="muted">· {{ t('wifi_out_of_range') }}</span>{% endif %}</span>
       <span class="actions">
-        {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost icon-only" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}">{{ icon('up') }}</button></form>{% endif %}
-        <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost">{{ icon('delete') }}<span>{{ t('wifi_forget') }}</span></button></form>
+        {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost icon-only" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}: {{ name }}">{{ icon('up') }}</button></form>{% endif %}
+        <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost" aria-label="{{ t('wifi_forget') }}: {{ name }}">{{ icon('delete') }}<span>{{ t('wifi_forget') }}</span></button></form>
       </span></li>
     {% endfor %}
   </ol>

@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -28,6 +29,13 @@ from pishow.server.core import Core
 from pishow.version import VERSION
 
 log = logging.getLogger(__name__)
+
+# text answers (pages, CSS, JS, JSON) shrink to about a quarter with gzip; pictures and
+# downloads are compressed already and the live events must not be buffered. Compressed
+# pages that hold a secret (the API token on Settings › System) stay safe from BREACH-like
+# attacks because the session cookie is SameSite=strict: keep it so.
+GZIP_EXCLUDE = ("image/*", "video/*", "audio/*", "application/octet-stream",
+                "application/zip", "application/gzip", "text/event-stream")
 
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
@@ -129,6 +137,8 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         routes=[*api.routes, *web.routes, Mount("/static", static, name="static")],
         middleware=[
             Middleware(Guard),
+            Middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,
+                       exclude_content_types=GZIP_EXCLUDE),
             Middleware(SessionMiddleware, secret_key=core.credentials.load().session_key,
                        session_cookie="pishow_session", max_age=30 * 86400,
                        same_site="strict", https_only=https_port is not None),

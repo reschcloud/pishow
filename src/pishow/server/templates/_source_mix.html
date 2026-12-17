@@ -1,7 +1,7 @@
 {# Settings › Slideshow: which sources, their weight and the share of the pictures
    (ADR 0017, 0027): a slider per source and a bar with the shares #}
-<div class="field">
-  <span class="label">{{ t('f_slideshow_sources') }}</span>
+<div class="field" role="group" aria-labelledby="mix-label">
+  <span class="label" id="mix-label">{{ t('f_slideshow_sources') }}</span>
   <p class="help">{{ t('h_slideshow_sources') }}</p>
   {% if mix_rows %}
   <svg class="mix-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ t('mix_bar') }}" data-mix-bar>
@@ -12,14 +12,14 @@
     <li data-count="{{ r.count }}" data-source="{{ r.src.id }}"{% if r.src.enabled %} data-enabled{% endif %}>
       <label class="check"><input type="checkbox" name="sources" value="{{ r.src.id }}" {% if r.chosen %}checked{% endif %}> <span class="dot c{{ r.color }}"></span><strong>{{ r.src.name }}</strong></label>
       <span class="muted">{{ t('mix_pictures', n=r.count) }}{% if not r.src.enabled %} · {{ t('mix_disabled') }}{% endif %}</span>
-      <output class="share" data-share>{{ r.share }}</output>
+      <output class="share" data-share aria-label="{{ t('mix_share') }}: {{ r.src.name }}">{{ r.share }}</output>
       <span class="mix-controls">
         <label data-show-when="order=shuffle&mix=weights">{{ t('mix_weight') }}
-          <input {{ no_pm_input }} type="range" name="weight_{{ r.src.id }}" min="0" max="{{ weights | length - 1 }}" step="1" value="{{ r.step }}" data-weight data-values="{% for w in weights %}{{ weight_values[w] }}{% if not loop.last %},{% endif %}{% endfor %}" data-labels="{% for w in weights %}{{ t('o_weight_' ~ w) }}{% if not loop.last %}|{% endif %}{% endfor %}">
+          <input {{ no_pm_input }} type="range" name="weight_{{ r.src.id }}" aria-label="{{ t('mix_weight') }}: {{ r.src.name }}" aria-valuetext="{{ t('o_weight_' ~ r.src.weight) }}" min="0" max="{{ weights | length - 1 }}" step="1" value="{{ r.step }}" data-weight data-values="{% for w in weights %}{{ weight_values[w] }}{% if not loop.last %},{% endif %}{% endfor %}" data-labels="{% for w in weights %}{{ t('o_weight_' ~ w) }}{% if not loop.last %}|{% endif %}{% endfor %}">
           <output data-weight-label>{{ t('o_weight_' ~ r.src.weight) }}</output>
         </label>
         <label>{{ t('mix_every') }}
-          <input {{ no_pm_input }} type="number" name="every_n_{{ r.src.id }}" value="{{ r.src.every_n }}" min="0" max="1000" step="1" inputmode="numeric" data-every>
+          <input {{ no_pm_input }} type="number" aria-label="{{ t('mix_every') }}: {{ r.src.name }}" name="every_n_{{ r.src.id }}" value="{{ r.src.every_n }}" min="0" max="1000" step="1" inputmode="numeric" data-every>
         </label>
       </span>
     </li>

@@ -41,5 +41,5 @@
     <line class="dim" data-dim-x="" x1="{{ ex }}" y1="{{ (by + BH / 2) | round(1) }}" x2="{{ near_x | round(1) }}" y2="{{ (by + BH / 2) | round(1) }}"/>
     <line class="dim" data-dim-y="" x1="{{ (bx + BW / 2) | round(1) }}" y1="{{ ey }}" x2="{{ (bx + BW / 2) | round(1) }}" y2="{{ (by if top else by + BH) | round(1) }}"/>
   </svg>
-  <figcaption><span class="key x"></span>{{ t('overlay_diagram_x') }} <span class="key y"></span>{{ t('overlay_diagram_y') }} <span class="muted">· {{ t('overlay_diagram_sample') }}</span></figcaption>
+  <figcaption><span><span class="key x"></span>{{ t('overlay_diagram_x') }}</span> <span><span class="key y"></span>{{ t('overlay_diagram_y') }}</span> <span class="muted">{{ t('overlay_diagram_sample') }}</span></figcaption>
 </figure>

@@ -8,12 +8,12 @@
   // feedback for the user: a short message at the bottom of the screen
   var toastBox = document.querySelector("[data-toast]");
   var toastTimer = null;
+  // The box stays in the page (empty = invisible), so screen readers announce new text.
   function toast(text, sticky) {
     if (!toastBox) return;
     clearTimeout(toastTimer);
     toastBox.textContent = text || "";
-    toastBox.hidden = !text;
-    if (text && !sticky) toastTimer = setTimeout(function () { toastBox.hidden = true; }, 5000);
+    if (text && !sticky) toastTimer = setTimeout(function () { toastBox.textContent = ""; }, 8000);
   }
   var T = document.documentElement.lang === "de" ? {
     noAnswer: "Der Bilderrahmen antwortet nicht. Später erneut versuchen.",
@@ -60,10 +60,17 @@
     var total = +bar.getAttribute("data-total") || 1;
     var end = Date.now() + (+bar.getAttribute("data-left") || 0) * 1000;
     var fill = bar.querySelector("span");
+    var said = null;
     var tick = function () {
       var left = Math.max(0, (end - Date.now()) / 1000);
-      fill.style.width = (100 * (1 - left / total)).toFixed(2) + "%";
-      bar.setAttribute("aria-valuenow", Math.round(total - left));
+      // transform: no layout work four times a second
+      fill.style.transform = "scaleX(" + (1 - left / total).toFixed(4) + ")";
+      var whole = Math.ceil(left);  // the value is the time left, as the label says
+      if (whole !== said) {
+        said = whole;
+        bar.setAttribute("aria-valuenow", whole);
+        bar.setAttribute("aria-valuetext", whole + " s");
+      }
     };
     tick();
     progressTimer = setInterval(tick, 250);
@@ -90,6 +97,24 @@
   function stateOf(root) {
     var now = root.querySelector("[data-state]");
     return now ? now.getAttribute("data-state") : "";
+  }
+  // a refresh replaces the live part: the element that had the focus gets it back, so
+  // keyboard users do not land at the top of the page with every new picture
+  function focusKey(el) {
+    if (!el || !live.contains(el)) return null;
+    var form = el.closest("form");
+    if (form) {
+      // the screen button changes its action (on/off), the marks their value
+      return "form:" + form.getAttribute("action").replace(/\/(on|off)$/, "/power") + "|" + (el.name || "");
+    }
+    if (el.getAttribute("href")) return "href:" + el.getAttribute("href");
+    return null;
+  }
+  var FOCUSABLE = "a[href], button, input, select, textarea";
+  function findFocus(key, index) {
+    var all = Array.prototype.slice.call(live.querySelectorAll(FOCUSABLE));
+    var match = key && all.filter(function (el) { return focusKey(el) === key; })[0];
+    return match || all[Math.min(index, all.length - 1)] || null;
   }
   function settle() {
     if (!waiting) return;
@@ -121,7 +146,14 @@
         return wait.then(function () {
           if (mine !== generation) return;
           settle();
+          var had = document.activeElement;
+          var key = focusKey(had);
+          var index = key ? Array.prototype.indexOf.call(live.querySelectorAll(FOCUSABLE), had) : -1;
           live.replaceChildren(next.content);
+          if (key) {
+            var again = findFocus(key, index);
+            if (again) again.focus({ preventScroll: true });
+          }
           preloadNext();
           startProgress();
           startWait();
@@ -159,8 +191,14 @@
           retry = Math.min(retry * 2, 30000);
         }
       });
-      // also the first event: the picture may have changed since the page was made
-      source.addEventListener("status", function () { refresh(); });
+      // also the first event: the picture may have changed since the page was made. The
+      // event id names the state; a page that shows it already needs no new load.
+      source.addEventListener("status", function (event) {
+        var shown = live.querySelector("[data-key]");
+        if (!waiting && event.lastEventId && shown &&
+            shown.getAttribute("data-key") === event.lastEventId) return;
+        refresh();
+      });
     };
     connect();
     // a hidden page does not need the stream; the Pi polls the frame for each one
@@ -187,6 +225,12 @@
   document.addEventListener("submit", function (event) {
     var form = event.target;
     var button = event.submitter || form.querySelector("[type=submit]");
+    var needs = form.getAttribute("data-needs-selection");
+    if (needs && !form.querySelector("input[type=checkbox]:checked")) {
+      event.preventDefault();
+      toast(needs);
+      return;
+    }
     var question = form.getAttribute("data-confirm") ||
       (button && button.getAttribute("data-confirm-button"));
     if (question && !window.confirm(question)) {
@@ -199,9 +243,10 @@
       return;
     }
     event.preventDefault();
-    if (button && button.disabled) return;
+    // blocked with aria-disabled, not disabled: a disabled button loses the focus
+    if (button && (button.disabled || button.getAttribute("aria-disabled") === "true")) return;
     busy(button, true);
-    if (button) button.disabled = true;
+    if (button) button.setAttribute("aria-disabled", "true");
     if (live && form.hasAttribute("data-expect")) {
       var frame = live.querySelector(".frame");
       var img = live.querySelector(".frame img");
@@ -230,7 +275,7 @@
       settle();
       toast(T.failed);
       busy(button, false);
-      if (button) button.disabled = false;
+      if (button) button.removeAttribute("aria-disabled");
       if (live) refresh();
     });
   });
@@ -241,6 +286,7 @@
     document.querySelectorAll("button.busy").forEach(function (b) {
       busy(b, false);
       b.disabled = false;
+      b.removeAttribute("aria-disabled");
     });
   });
 
@@ -271,9 +317,15 @@
     form.addEventListener("change", function () { applyShowWhen(form); });
   });
 
-  // language select submits itself
+  // language: a click submits at once; arrow keys only select (the button saves), so
+  // keyboard users can move through the choices without a page load each time
   document.querySelectorAll("[data-autosubmit]").forEach(function (el) {
-    el.addEventListener("change", function () { el.form.submit(); });
+    var pointer = false;
+    el.closest("label").addEventListener("pointerdown", function () { pointer = true; });
+    el.addEventListener("change", function () {
+      if (pointer) el.form.submit();
+      pointer = false;
+    });
   });
 
   // theme setting
@@ -340,7 +392,7 @@
     });
   });
 
-  // secrets are blurred until clicked
+  // secrets are blurred until clicked (or focused: CSS, also without JavaScript)
   document.querySelectorAll("[data-secret]").forEach(function (el) {
     el.addEventListener("click", function () { el.classList.add("shown"); });
   });
@@ -549,8 +601,9 @@
         r.querySelector("[data-share]").textContent = share === null ? "–" :
           (share < 0.01 && share > 0 ? "< 1 %" : Math.round(share * 100) + " %");
         var slider = r.querySelector("[data-weight]");
-        r.querySelector("[data-weight-label]").textContent =
-          slider.getAttribute("data-labels").split("|")[+slider.value];
+        var word = slider.getAttribute("data-labels").split("|")[+slider.value];
+        r.querySelector("[data-weight-label]").textContent = word;
+        slider.setAttribute("aria-valuetext", word);  // the word, not the number 0–4
         var rect = bar && bar.querySelector('[data-bar="' + r.getAttribute("data-source") + '"]');
         if (rect) {
           rect.setAttribute("x", x.toFixed(2));

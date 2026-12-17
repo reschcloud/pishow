@@ -3,7 +3,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_' ~ section) }}</h1>
-{% if saved %}<p class="banner ok">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
+{% if saved %}<p class="banner ok" role="status">{{ icon('check') }} {{ t('saved') }}</p>{% endif %}
 {{ m.error_summary(errors) }}
 <form {{ no_pm }} method="post" class="card form{% if section == 'overlay' %} with-preview{% endif %}">
   {% if section == 'overlay' %}<div class="preview">{% include '_overlay_diagram.html' %}</div>
@@ -12,7 +12,7 @@
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
   {% if f.name == 'sources' and section == 'slideshow' %}{% include '_source_mix.html' %}
   {% elif f.name.startswith('edge_') %}
-  {% else %}{{ m.field(f, section, sources=sources, show_when='order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else '') }}{% endif %}
+  {% else %}{{ m.field(f, section, sources=sources, show_when='order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('on_time', 'off_time', 'sleep') else '')) }}{% endif %}
   {% if f.name == 'template' and placeholders %}
   <details class="placeholders more" data-placeholders="f-template" open>
     <summary>{{ t('placeholders_title') }}</summary>

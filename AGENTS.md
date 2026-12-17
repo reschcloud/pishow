@@ -60,14 +60,16 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `kmsdrm` driver on it. `app.py` is a single-threaded loop: commands from the IPC thread
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time.
-  With `slideshow.motion` it pans over a picture prepared 15 % larger than the
-  screen (Ken Burns, ADR 0026). It also does the on/off schedule, suspend while the screen is off on the Pi 5
+  It also does the on/off schedule, suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
   process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, only redirects to HTTPS) and HTTPS (`PISHOW_HTTPS_PORT`,
   self-signed certificate from `tls.py` via the `openssl` command, or an uploaded one,
-  ADR 0019). `GET /api/v1/events` (server-sent events) drives the live view. `core.py` holds config,
+  ADR 0019). `GET /api/v1/events` (server-sent events) drives the live view; one shared
+  poller (`api.StatusHub`) keeps one waiting `status` request (long polling, ADR 0031) to
+  the display for all open streams. Text answers are
+  gzip-compressed (`GZipMiddleware`; safe only with the `SameSite=strict` session cookie). `core.py` holds config,
   database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),
   `web.py` the HTML pages (live view `/`, settings `/settings/*`), `forms.py`
   generates settings forms from the config dataclasses.
