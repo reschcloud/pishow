@@ -123,12 +123,12 @@ def sample_values(lang: str, today: date | None = None) -> dict[str, str]:
     """Placeholder values of an invented picture, for the drawing in the settings."""
     de = lang == "de"
     row = {
-        "title": "Sonnenuntergang am See" if de else "Sunset at the lake",
+        "title": "Mitternachtssonne am Fjord" if de else "Midnight sun at the fjord",
         "description": "Letzter Abend der Reise" if de else "Last evening of the trip",
-        "taken_at": "2019-07-14T20:45:00", "camera": "Pixel 7", "lens": "6.8 mm",
+        "taken_at": "2017-07-21T23:45:00", "camera": "Pixel 7", "lens": "6.8 mm",
         "exposure_time": "1/250", "f_number": 1.9, "iso": 50, "focal_length": 6.8,
-        "keywords": "Sommer, See" if de else "summer, lake",
-        "place": "Konstanz, Deutschland" if de else "Konstanz, Germany", "rating": 4,
-        "relpath": "2019/Bodensee/IMG_2045.jpg",
+        "keywords": "Sommer, Fjord" if de else "summer, fjord",
+        "place": "Tromsø, Norwegen" if de else "Tromsø, Norway", "rating": 4,
+        "relpath": "2017/Tromsø/IMG_2045.jpg",
     }
     return values(row, lang, "Nextcloud", today)

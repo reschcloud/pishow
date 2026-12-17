@@ -12,6 +12,7 @@
     <dt>{{ t('version') }}</dt><dd>pishow {{ version }}</dd>
     {% if info.model %}<dt>{{ t('model') }}</dt><dd>{{ info.model }}</dd>{% endif %}
     <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code> · {% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>
+    {% if info.addresses6 %}<dt>IPv6</dt><dd>{% for a in info.addresses6 %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
     {% if info.disk_written is not none and info.uptime_s %}<dt>{{ t('disk_written') }}</dt><dd>{{ t('disk_written_value', since=size(info.disk_written), day=size(info.disk_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}

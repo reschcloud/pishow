@@ -510,7 +510,7 @@ if [ ! -f "$CONF/pishow.env" ]; then
 PISHOW_PORT=$p
 # settings and sign-in only over HTTPS, with a self-signed certificate (0: HTTPS off)
 PISHOW_HTTPS_PORT=$(https_default)
-PISHOW_BIND=0.0.0.0
+PISHOW_BIND=::
 # daily check for new releases on GitHub (true/false)
 PISHOW_UPDATE_CHECK=true
 LANG=${lang:-C.UTF-8}

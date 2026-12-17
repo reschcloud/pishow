@@ -323,3 +323,36 @@ def test_bytes_written_to_the_card(tmp_path):
     stat.write_text("  100 0 2000 50  300 0 4096 70 0 100 120\n")
     assert system.disk_writes(tmp_path, str(tmp_path / "sys")) == 4096 * 512
     assert system.disk_writes(tmp_path, str(tmp_path / "nothing")) is None
+
+
+def test_stable_ipv6_addresses_only():
+    from pishow import system
+
+    text = (
+        "2: eth0    inet6 2001:db8::10/64 scope global dynamic mngtmpaddr noprefixroute \\"
+        "       valid_lft 86000sec preferred_lft 14000sec\n"
+        "2: eth0    inet6 2001:db8::abcd:1234/64 scope global temporary dynamic \\"
+        "       valid_lft 86000sec preferred_lft 14000sec\n"
+        "3: wlan0    inet6 fd00::5/64 scope global noprefixroute \\       valid_lft forever\n"
+        "3: wlan0    inet6 2001:db8::99/64 scope global deprecated dynamic \\ valid_lft 1sec\n")
+    assert system.parse_ip6(text) == ["2001:db8::10", "fd00::5"]
+
+
+def test_listen_takes_ipv4_and_ipv6():
+    import socket
+
+    from pishow.server.app import listen
+
+    sock = listen("::", 0)
+    try:
+        port = sock.getsockname()[1]
+        if sock.family == socket.AF_INET6:
+            with socket.create_connection(("::1", port), timeout=2):
+                pass
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            pass
+    finally:
+        sock.close()
+    sock = listen("127.0.0.1", 0)
+    assert sock.family == socket.AF_INET
+    sock.close()

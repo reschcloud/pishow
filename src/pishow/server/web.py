@@ -354,9 +354,15 @@ async def section(request: Request) -> Response:
     names = [f.name for f in fields(SECTIONS[name])]
     if name == "display" and not await run_in_threadpool(system.suspend_available):
         names.remove("sleep")  # only where the Pi can suspend and wake by itself (ADR 0011)
+    qr_default = ""
+    if name == "overlay":  # the QR code's default content, shown in its field
+        display = await run_in_threadpool(c.display, "status")
+        qr_default = (display or {}).get("web_url") or ""
     if request.method == "POST":
         form = await request.form()
         obj, errors = forms.parse(form, SECTIONS[name], names, current)
+        if name == "overlay" and qr_default and obj.qr_text.strip() == qr_default:
+            obj.qr_text = ""  # the default stays the default when the address changes
         new_sources = cfg.sources
         if name == "slideshow":
             new_sources, mix_errors = _parse_mix(form, cfg.sources)
@@ -374,6 +380,8 @@ async def section(request: Request) -> Response:
     fields_ = forms.section_fields(current, names)
     for f in fields_:
         f.error = errors.get(f.name, "")
+        if f.name == "qr_text" and not f.value and qr_default:
+            f.value = qr_default
     extra: dict[str, Any] = {}
     if name == "overlay":
         sample = overlay.sample_values(language(request))

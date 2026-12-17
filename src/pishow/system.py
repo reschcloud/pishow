@@ -197,6 +197,28 @@ def ip_addresses() -> list[str]:
     return addresses
 
 
+def parse_ip6(text: str) -> list[str]:
+    """Stable global IPv6 addresses from ``ip -6 -o addr show scope global``: no temporary
+    (privacy), deprecated or tentative ones, which change or do not work yet."""
+    out: list[str] = []
+    for line in text.splitlines():
+        parts = line.split()
+        if "inet6" not in parts:
+            continue
+        flags = set(parts)
+        if flags & {"temporary", "deprecated", "tentative", "dadfailed"}:
+            continue
+        addr = parts[parts.index("inet6") + 1].split("/")[0]
+        if addr not in out:
+            out.append(addr)
+    return out
+
+
+def ip6_addresses() -> list[str]:
+    result = _run(["ip", "-6", "-o", "addr", "show", "scope", "global"], timeout=3)
+    return parse_ip6(result.stdout) if result and result.returncode == 0 else []
+
+
 def disk_writes(data_dir: Path, sys_root: str = "/sys") -> int | None:
     """Bytes written to the partition of ``data_dir`` since boot (``/sys/dev/block/…/stat``,
     field 7: sectors of 512 bytes); None if unknown."""
@@ -225,6 +247,7 @@ def info(data_dir: Path) -> dict[str, Any]:
         "hostname": socket.gethostname(),
         "model": _read("/proc/device-tree/model") or "",
         "addresses": ip_addresses(),
+        "addresses6": ip6_addresses(),
         "cpu_temp_c": round(int(temp) / 1000, 1) if temp and temp.isdigit() else None,
         "uptime_s": int(float(uptime.split()[0])) if uptime else None,
         "disk": disk_info,

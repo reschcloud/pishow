@@ -121,6 +121,8 @@ tried yet.
 - Settings › System shows the use of SD card, memory, cache, CPU and temperature as bars,
   and charts of the last 24 hours or 30 days: loading time from picture sources, data
   written to the SD card, CPU, memory and temperature.
+- IPv4 and IPv6: the web interface answers on both; Settings › System lists the
+  addresses.
 - A name for each frame in the title bar and the browser tab (Settings › System; default
   the host name).
 - A help page in the web interface (Help in the menu) explains every setting.
@@ -139,7 +141,7 @@ Service settings are in `/etc/pishow/pishow.env` (after a change:
 |---|---|---|
 | `PISHOW_PORT` | `80` (`8080` if 80 was taken at install) | port of the web interface (HTTP) |
 | `PISHOW_HTTPS_PORT` | `443` (`8443` if 443 was taken at install) | port of the settings over HTTPS; `0` switches HTTPS off |
-| `PISHOW_BIND` | `0.0.0.0` | address the web interface listens on |
+| `PISHOW_BIND` | `::` | address the web interface listens on; `::` or `0.0.0.0`: all IPv4 and IPv6 addresses |
 | `PISHOW_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
 | `LANG` | system locale | language on the frame when not set in the web interface |
 

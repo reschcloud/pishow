@@ -65,7 +65,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
-  process: HTTP (`PISHOW_PORT`, only redirects to HTTPS) and HTTPS (`PISHOW_HTTPS_PORT`,
+  process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, only redirects to HTTPS) and HTTPS (`PISHOW_HTTPS_PORT`,
   self-signed certificate from `tls.py` via the `openssl` command, or an uploaded one,
   ADR 0019). `GET /api/v1/events` (server-sent events) drives the live view. `core.py` holds config,
   database, `Indexer` and `SyncManager`; `api.py` is `/api/v1` (see `docs/api.md`),

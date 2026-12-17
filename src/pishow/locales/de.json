@@ -486,7 +486,7 @@
   "f_overlay_qr_opacity_pct": "Deckkraft des QR-Codes",
   "h_overlay_qr_opacity_pct": "100 %: deckend. Unter 60 % erkennt das Handy den Code auf dunklen Bildern nicht immer.",
   "f_overlay_qr_text": "Inhalt des QR-Codes",
-  "h_overlay_qr_text": "Leer lassen: Der QR-Code öffnet die Live-Ansicht. Für einen anderen Inhalt den Text oder die Adresse eingeben.",
+  "h_overlay_qr_text": "Standard: die Adresse der Live-Ansicht. Für einen anderen Inhalt den Text oder die Adresse eingeben. Leeres Feld: wieder der Standard.",
   "edges_title": "Verdeckte Bildschirmränder",
   "edges_help": "Wenn ein Rahmen oder der Fernseher den Bildrand verdeckt: Für jede Seite eingeben, wie viel verdeckt ist. Dieser Teil bleibt schwarz.",
   "edges_live": "Der Bildschirm zeigt jetzt 2 Minuten lang ein Testbild. Speichern beendet es.",

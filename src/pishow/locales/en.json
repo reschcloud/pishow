@@ -486,7 +486,7 @@
   "f_overlay_qr_opacity_pct": "QR code opacity",
   "h_overlay_qr_opacity_pct": "100 %: opaque. Below 60 %, a phone does not always read the code on dark pictures.",
   "f_overlay_qr_text": "QR code content",
-  "h_overlay_qr_text": "Leave empty: the QR code opens the live view. For other content, enter the text or the address.",
+  "h_overlay_qr_text": "Default: the address of the live view. For other content, enter the text or the address. Empty field: the default again.",
   "edges_title": "Covered screen edges",
   "edges_help": "If a frame or the TV covers the edge of the picture: for each side, enter how much is covered. This part stays black.",
   "edges_live": "The screen now shows a test picture for 2 minutes. Save to stop it.",

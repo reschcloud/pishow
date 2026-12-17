@@ -113,7 +113,7 @@ def test_overlay_settings_draw_the_distances(client, paths):
     assert (cfg.overlay.margin_x_pct, cfg.overlay.margin_y_pct) == (10, 0)
     assert cfg.overlay.background_pct == 40
     # the box holds the template filled with the invented picture, 40 % black
-    assert ">Sunset at the lake</text>" in r.text and ">Konstanz, Germany</text>" in r.text
+    assert ">Midnight sun at the fjord</text>" in r.text and ">Tromsø, Norway</text>" in r.text
     assert 'fill-opacity="0.4"' in r.text
     # its right side keeps 10 % of 160 from the right edge; the distance line shows it
     assert 'data-dim-x="" x1="160"' in r.text and 'x2="144.0"' in r.text
@@ -129,7 +129,7 @@ def test_overlay_settings_draw_the_distances(client, paths):
     assert 'data-qr="" transform="translate(131.4 0.0)" opacity="0.5">' in r.text
     assert 'x2="144.0"' in r.text  # the distance still runs to the QR code
     lines = client.get("/settings/overlay/sample", params={"template": "{year} · {nothing}"})
-    assert lines.json() == {"lines": ["2019"]}
+    assert lines.json() == {"lines": ["2017"]}
 
 
 def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, paths):
@@ -786,3 +786,21 @@ def test_system_page_shows_usage_and_performance(client):
     assert "1 picture, 2.0 s" in page
     page = client.get("/settings/system?range=30d").text
     assert 'href="?range=30d#perf" aria-current="page"' in page
+
+
+def test_qr_field_shows_the_default_address(client, paths, monkeypatch):
+    core = client.app.state.core
+    real = core.display
+    monkeypatch.setattr(core, "display", lambda cmd, **kw: {"ok": True,
+                        "web_url": "https://192.0.2.5/"} if cmd == "status" else real(cmd, **kw))
+    login(client)
+    page = client.get("/settings/overlay").text
+    assert 'name="qr_text"' in page and 'value="https://192.0.2.5/"' in page
+    form = {"enabled": "on", "template": "{title}", "position": "bottom-left",
+            "margin_x_pct": "2", "margin_y_pct": "3", "size_pct": "3", "background_pct": "45",
+            "duration_s": "0", "qr_position": "off", "qr_opacity_pct": "100",
+            "qr_text": "https://192.0.2.5/"}
+    assert client.post("/settings/overlay", headers=ORIGIN, data=form).status_code == 200
+    assert config.load(paths.config_file).overlay.qr_text == ""  # stays the default
+    client.post("/settings/overlay", headers=ORIGIN, data={**form, "qr_text": "Hallo"})
+    assert config.load(paths.config_file).overlay.qr_text == "Hallo"

@@ -403,10 +403,10 @@ details.more > summary { cursor: pointer; min-height: 44px; display: flex; align
 
 /* Settings › System: usage bars and performance charts (ADR 0028) */
 .usage { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
-.usage li { display: grid; grid-template-columns: minmax(8rem, auto) 1fr; gap: 4px 12px; align-items: baseline; }
-.usage-label { color: var(--muted); }
-.usage-value { text-align: right; font-variant-numeric: tabular-nums; }
-.usage-bar { grid-column: 1 / -1; display: block; width: 100%; height: 8px; }
+.usage li { display: grid; grid-template-columns: minmax(5rem, 9rem) minmax(4rem, 14rem) 1fr; gap: 4px 12px; align-items: center; }
+.usage-label { grid-column: 1; grid-row: 1; color: var(--muted); }
+.usage-value { grid-column: 3; grid-row: 1; font-variant-numeric: tabular-nums; }
+.usage-bar { grid-column: 2; grid-row: 1; display: block; width: 100%; height: 8px; }
 .usage-bar .track { fill: var(--surface-3); }
 .usage-bar .fill { fill: var(--accent); }
 .usage-bar.high .fill { fill: var(--warn); }

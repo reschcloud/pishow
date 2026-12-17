@@ -50,6 +50,8 @@ Note model, OS, display and the result of each step; `pishow doctor` and
       web interface; the power button wakes it for 10 minutes; with the display switched
       on by hand it stays awake. On a Pi 4 the setting is not offered.
 - [ ] Pi Zero 2 W: transitions smooth enough, memory does not run out over an evening.
+- [ ] IPv6: Settings › System lists the IPv6 address; `https://[address]/` opens the
+      web interface (also with an old `PISHOW_BIND=0.0.0.0` in `/etc/pishow/pishow.env`).
 - [ ] Settings › System: the bars show SD card, memory, cache, CPU and temperature; after
       an hour the charts "Performance" have values; 30 days switches the range.
 - [ ] Live view on the phone over WLAN: opens fast, the list loads small pictures; with

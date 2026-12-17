@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import socket
 from collections.abc import AsyncIterator
 
 from starlette.applications import Starlette
@@ -141,6 +142,35 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
     return app
 
 
+ANY_HOST = ("", "0.0.0.0", "::", "*")
+
+
+def listen(host: str, port: int) -> socket.socket:
+    """A listening socket. All addresses (the default): one IPv6 socket that also takes
+    IPv4 (dual stack, whatever net.ipv6.bindv6only says); without IPv6 on this system,
+    IPv4 only. A given address: that address."""
+    if host in ANY_HOST:
+        try:
+            sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        except OSError:  # IPv6 switched off in the kernel
+            sock, host = socket.socket(socket.AF_INET, socket.SOCK_STREAM), "0.0.0.0"
+        else:
+            host = "::"
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+    else:
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host.strip("[]"), port))
+        sock.listen(2048)
+    except OSError:
+        sock.close()
+        raise
+    sock.set_inheritable(True)
+    return sock
+
+
 def main(paths: Paths) -> None:
     import asyncio
     import signal
@@ -153,7 +183,7 @@ def main(paths: Paths) -> None:
         def capture_signals(self):  # type: ignore[no-untyped-def]
             yield
 
-    host = os.environ.get("PISHOW_BIND", "0.0.0.0")
+    host = os.environ.get("PISHOW_BIND", "::")
     http_port = int(os.environ.get("PISHOW_PORT", "80"))
     https_port = int(os.environ.get("PISHOW_HTTPS_PORT", "443"))
     certs = tls.ensure(paths) if https_port else None
@@ -161,7 +191,9 @@ def main(paths: Paths) -> None:
     common = {"log_level": "info", "access_log": False, "proxy_headers": False,
               "timeout_graceful_shutdown": 3}
     servers = [Server(uvicorn.Config(app, host=host, port=http_port, **common))]
+    sockets = [listen(host, http_port)]
     if certs:
+        sockets.append(listen(host, https_port))
         servers.append(Server(uvicorn.Config(
             app, host=host, port=https_port, lifespan="off", ssl_certfile=str(certs[0]),
             ssl_keyfile=str(certs[1]), **common)))
@@ -182,10 +214,11 @@ def main(paths: Paths) -> None:
         for sig in (signal.SIGTERM, signal.SIGINT):
             loop.add_signal_handler(sig, lambda: [setattr(s, "should_exit", True) for s in servers])
         # the HTTPS listener starts after the app is up (lifespan runs in the first one)
-        first = asyncio.create_task(servers[0].serve())
+        first = asyncio.create_task(servers[0].serve(sockets=[sockets[0]]))
         while not servers[0].started and not first.done():
             await asyncio.sleep(0.05)
-        rest = [asyncio.create_task(s.serve()) for s in servers[1:]]
+        rest = [asyncio.create_task(s.serve(sockets=[sock]))
+                for s, sock in zip(servers[1:], sockets[1:], strict=True)]
         done, _ = await asyncio.wait([first, *rest], return_when=asyncio.FIRST_COMPLETED)
         for s in servers:
             s.should_exit = True

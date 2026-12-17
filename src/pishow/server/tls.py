@@ -41,7 +41,8 @@ def _names() -> list[str]:
     host = socket.gethostname() or "pishow"
     names = [f"DNS:{host}", f"DNS:{host}.local", "DNS:localhost", "IP:127.0.0.1",
              f"IP:{AP_ADDRESS}"]
-    names += [f"IP:{addr}" for addr in system.ip_addresses() if f"IP:{addr}" not in names]
+    names += [f"IP:{addr}" for addr in system.ip_addresses() + system.ip6_addresses()
+              if f"IP:{addr}" not in names]
     return names
 
 

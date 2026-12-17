@@ -210,6 +210,7 @@ class DisplayApp:
             "power_pending": self._power_target() != self.is_on,
             "offline_sources": sorted(self._offline_sources()),
             "can_go_back": self.playlist.cursor > 0,
+            "web_url": self._web_url(),  # what the QR code holds by default
             # prepared already: the web interface loads its preview ahead of the change
             "next_image_id": next(iter(self.prefetched), None),
             "screen": {
