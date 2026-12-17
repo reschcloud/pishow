@@ -11,6 +11,7 @@ import re
 import time
 import unicodedata
 from dataclasses import fields, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -22,11 +23,13 @@ from starlette.routing import Route
 
 from pishow import (
     cache,
+    db,
     examples,
     i18n,
     notify,
     overlay,
     selfupdate,
+    stats,
     system,
     updatecheck,
     uploads,
@@ -37,7 +40,7 @@ from pishow import config as config_mod
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
 from pishow.playlist import load_candidates, shares
-from pishow.server import forms, tls
+from pishow.server import charts, forms, tls
 from pishow.server.api import MAX_UPLOAD_FILES, receive_uploads, status_data
 from pishow.server.common import (
     LANG_COOKIE,
@@ -98,7 +101,7 @@ async def home(request: Request) -> Response:
     return render(request, template, status=status, recent=recent, portrait=portrait,
                   only_examples=only_examples,
                   current=_summary(request, status["image"]) if status["image"] else None,
-                  next_url=f"/api/v1/images/{next_id}/preview" if next_id else "")
+                  next_url=f"/api/v1/images/{next_id}/medium" if next_id else "")
 
 
 def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
@@ -769,11 +772,16 @@ async def system_page(request: Request) -> Response:
     for f in fields_ + update_fields + cache_fields + name_fields + notify_fields:
         f.error = errors.get(f.name, "")
     info = await run_in_threadpool(system.info, c.paths.data_dir)
+    span = request.query_params.get("range", "24h")
+    span = span if span in stats.RANGES else "24h"
+    perf = await run_in_threadpool(_perf, c, span, language(request))
+    cache_info = _cache_info(c)
     display = await run_in_threadpool(c.display, "status")
     auto_updates = await run_in_threadpool(system.auto_updates)
     self_update = await run_in_threadpool(selfupdate.state)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
-                  info=info, display=display, cache_info=_cache_info(c), cache_fields=cache_fields,
+                  info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
+                  perf=perf, span=span, usage=_usage(info, cache_info, perf),
                   token=c.credentials.load().api_token,
                   auto_updates=auto_updates, self_update=self_update,
                   update_fields=update_fields, name_fields=name_fields,
@@ -787,6 +795,85 @@ async def system_page(request: Request) -> Response:
                   update_command=updatecheck.UPDATE_COMMAND,
                   tls_info=tls.info(c.paths) if request.app.state.https_port else {},
                   status_code=422 if errors else 200)
+
+
+TEMP_LIMIT_C = 85  # the Pi slows down at 80–85 °C
+
+
+def _usage(info: dict[str, Any], cache_info: dict[str, Any],
+           perf: dict[str, Any]) -> list[tuple[str, dict[str, Any], str, bool]]:
+    """The usage bars of the status card: (label key, bar, value text key args, high)."""
+    out: list[tuple[str, dict[str, Any], str, bool]] = []
+    disk, mem = info.get("disk") or {}, info.get("memory") or {}
+    if bar := charts.usage(disk.get("used"), disk.get("total")):
+        out.append(("disk", bar, "", bar["share"] >= 0.9 or system.disk_low(disk)))
+    if mem and (bar := charts.usage(mem["MemTotal"] - mem["MemAvailable"], mem["MemTotal"])):
+        out.append(("memory", bar, "", bar["share"] >= 0.9))
+    if cache_info.get("limit") and (bar := charts.usage(cache_info.get("used"),
+                                                        cache_info["limit"])):
+        out.append(("cache_title", bar, "", False))
+    if perf.get("cpu_now") is not None and (bar := charts.usage(perf["cpu_now"], 100)):
+        out.append(("cpu_use", bar, "", bar["share"] >= 0.9))
+    if info.get("cpu_temp_c") is not None and (bar := charts.usage(info["cpu_temp_c"],
+                                                                    TEMP_LIMIT_C)):
+        out.append(("cpu_temp", bar, "", info["cpu_temp_c"] >= 75))
+    return out
+
+
+def _perf(c: Any, span: str, lang: str) -> dict[str, Any]:
+    """The performance charts of Settings › System (ADR 0028)."""
+    conn = db.connect(c.paths.database)
+    try:
+        data = stats.summary(conn, span)
+        last = conn.execute("SELECT cpu_pct FROM stats ORDER BY ts DESC LIMIT 1").fetchone()
+    finally:
+        conn.close()
+    t = partial(i18n.t, lang)
+    start, end, step, bucket = data["start"], data["end"], data["step"], data["bucket"]
+    when, slot = charts.when_label(span), charts.day_label(span)
+
+    def pct(v: float) -> str:
+        return f"{i18n.number(lang, v, 0)} %"
+
+    def secs(v: float) -> str:
+        return f"{i18n.number(lang, v, 1)} s"
+
+    def mb(v: float) -> str:  # the axis runs in MB, so that its steps are round
+        return i18n.size(lang, int(v * 1024**2))
+
+    total = data["total"]
+    loads = [(b, avg, t("perf_loads_tip", n=n, max=secs(mx), scale=secs(sc or 0)))
+             for b, n, avg, mx, sc, _failed in data["loads"]]
+    out = {
+        "loads": charts.bars(t("perf_load_time"), "s", loads, start, end, bucket, span, secs,
+                             slot),
+        "written": charts.bars(t("perf_written"), "MB",
+                               [(b, v / 1024**2 if v is not None else None, "")
+                                for b, v in data["written"]],
+                               start, end, bucket, span, mb, slot),
+        "cpu": charts.line(t("cpu_use"), "%", data["cpu"], start, end, step, span, pct, when,
+                           top=100),
+        "mem": charts.line(t("memory"), "%", data["mem"], start, end, step, span, pct, when,
+                           top=100),
+        "temp": charts.line(t("cpu_temp"), "°C", data["temp"], start, end, step, span,
+                            lambda v: f"{i18n.number(lang, v, 0)} °C", when,
+                            top=100.0),
+    }
+    out["loads"].summary = (t("perf_loads_summary", n=total["loads"],
+                              avg=secs(total["load_avg"]), max=secs(total["load_max"]))
+                            if total["loads"] else "")
+    if total["failed"]:
+        out["loads"].summary += " · " + t("perf_loads_failed", n=total["failed"])
+    out["written"].summary = (i18n.size(lang, int(total["written"]))
+                              if total["written"] is not None else "")
+    if total["cpu_avg"] is not None:
+        out["cpu"].summary = t("perf_average", value=pct(total["cpu_avg"]))
+    if total["temp_max"] is not None:
+        hot = i18n.number(lang, total["temp_max"], 0)
+        out["temp"].summary = t("perf_highest", value=f"{hot} °C")
+    return {"charts": [out[k] for k in ("loads", "written", "cpu", "mem", "temp")],
+            "empty": not total["samples"] and not total["loads"],
+            "cpu_now": last[0] if last else None}
 
 
 def _reload_tls(request: Request) -> None:

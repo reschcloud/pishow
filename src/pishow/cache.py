@@ -36,7 +36,7 @@ from typing import Any
 
 from PIL import Image
 
-from pishow import imaging
+from pishow import imaging, stats
 from pishow.config import Config, Source
 from pishow.paths import Paths
 
@@ -319,13 +319,21 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
         if now is not None and now[0] and path.is_file() and fits(now[1], screen) \
                 and row["meta_rev"] >= META_REV:
             return path
+        began = time.monotonic()
         try:
             original = _download(paths, src, row["relpath"], path, timeout)
         except FetchError as exc:
+            if not exc.gone and exc.offline:  # the source did not answer in time or at all
+                stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
             if exc.gone:  # the source is the truth: removed there, removed here
                 log.info("%s is gone at the source, removing it", row["relpath"])
                 forget(conn, paths, row["id"])
             raise
+        loaded = time.monotonic()
+        try:
+            size = original.stat().st_size
+        except OSError:
+            size = None
         try:
             fields: dict[str, Any] = {}
             status = "ok"
@@ -343,6 +351,7 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
             original.unlink(missing_ok=True)
+        stats.record_load(conn, src.id, loaded - began, time.monotonic() - loaded, size, True)
         fields.update(status=status, cached_at=time.time(), path=str(path),
                       cached_for=made_for, cached_bytes=path.stat().st_size)
         sets = ", ".join(f"{c} = :{c}" for c in fields)
@@ -496,7 +505,7 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
     """Bring the rows of ``src`` in line with the listing of its folder. The source is
     the truth (ADR 0022): what is no longer listed leaves the frame, however much it is.
     A source that does not answer raises before this and keeps its rows."""
-    from pishow.indexer import preview_path
+    from pishow.indexer import PREVIEW_PX, preview_path
 
     folder = (place or paths.library) / src.id
     result = ListingResult()
@@ -527,7 +536,7 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
             elif row["size"] != size or int(row["mtime"]) != mtime:
                 # changed at the source: load it again when it is needed
                 Path(row["path"]).unlink(missing_ok=True)
-                for kind in ("t", "l"):
+                for kind in PREVIEW_PX:
                     preview_path(paths, row["id"], kind).unlink(missing_ok=True)
                 conn.execute(
                     "UPDATE images SET size = ?, mtime = ?, meta_rev = 0, remote = 1, "
@@ -554,7 +563,7 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
 def forget(conn: sqlite3.Connection, paths: Paths, image_id: int,
            path: str | None = None) -> None:
     """Remove a picture of a remote folder: its row, its cached file and its previews."""
-    from pishow.indexer import preview_path
+    from pishow.indexer import PREVIEW_PX, preview_path
 
     if path is None:
         row = conn.execute("SELECT path FROM images WHERE id = ?", (image_id,)).fetchone()
@@ -562,7 +571,7 @@ def forget(conn: sqlite3.Connection, paths: Paths, image_id: int,
     conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
     if path:
         Path(path).unlink(missing_ok=True)
-    for kind in ("t", "l"):
+    for kind in PREVIEW_PX:
         preview_path(paths, image_id, kind).unlink(missing_ok=True)
 
 

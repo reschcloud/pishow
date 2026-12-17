@@ -11,8 +11,8 @@ import threading
 import time
 from typing import Any
 
+from pishow import cache, db, examples, ipc, notify, selfupdate, stats, system
 from pishow import config as config_mod
-from pishow import db, examples, ipc, notify, selfupdate, system
 from pishow.config import Config
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
@@ -37,8 +37,12 @@ class Core:
         self.indexer = Indexer(paths, db.connect(paths.database))
         self.sync = SyncManager(paths, db.connect(paths.database), self.indexer,
                                 self.credentials, self.config)
-        self.updater = selfupdate.AutoUpdater(paths.data_dir, self.config, VERSION)
         self.notifier = notify.Notifier(self._notify_settings)
+        self.updater = selfupdate.AutoUpdater(
+            paths.data_dir, self.config, VERSION,
+            on_start=lambda version: self.notifier.send_now(
+                "info", f"Automatic update to pishow {version} starts now. The frame is back "
+                        "in a few minutes."))
         self.sync.on_finish = self._sync_finished
         self.watcher = notify.Watcher(
             self.notifier, paths.data_dir / "notify.json",
@@ -47,6 +51,8 @@ class Core:
             update_state=selfupdate.state,
             update_version=lambda: (self.updater.last_attempt() or {}).get("version"),
             current=VERSION)
+        self.sampler = stats.Sampler(paths.data_dir, lambda: db.connect(paths.database),
+                                     cache_bytes=lambda conn: cache.usage(conn)[1])
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
 

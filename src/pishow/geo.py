@@ -14,8 +14,9 @@ import math
 import sqlite3
 import threading
 from functools import lru_cache
-from importlib import resources
 from pathlib import Path
+
+from pishow.paths import PACKAGE_DIR
 
 MAX_KM = 25  # farther away (sea, desert, mountains): no place
 EARTH_KM = 6371.0
@@ -25,7 +26,7 @@ _lock = threading.Lock()
 
 
 def _data(name: str) -> Path:
-    return Path(str(resources.files("pishow").joinpath("geodata", name)))
+    return PACKAGE_DIR / "geodata" / name
 
 
 class Places:

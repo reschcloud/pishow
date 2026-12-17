@@ -75,14 +75,19 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   after each scan from the shipped GeoNames extract `geodata/places.tsv` (built by
   `tools/geonames.py`); `{place}` uses it when the picture names no place.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
-  fails/works again, card almost full, display down, update result) in the six-line
+  fails/works again, card almost full, display down, automatic update starts, update
+  result) in the six-line
   format of the standard with the frame name (`system.name`, else the host name) in
   line 2; sender and watcher threads in the server, token in `credentials.toml`.
+- **Performance figures** (`stats.py`, ADR 0028): the server samples CPU, memory,
+  temperature, card use and bytes written every 5 minutes into `stats`; every load from a
+  picture source adds a row to `loads`; 31 days are kept. `server/charts.py` turns them
+  into SVG geometry for Settings › System (no script, strict CSP).
 - **Link between them**: `ipc.py`, one JSON line per request over the Unix socket
   `/var/lib/pishow/display.sock`. The server never draws; the display never serves HTTP.
 - **Data**: `config.toml` (`config.py`, dataclasses, tolerant loading) and
   `credentials.toml` (`credentials.py`, mode 0600) in `/etc/pishow`; SQLite
-  (`db.py`: `images`, `history`, `sync_runs`), thumbnails, synchronized copies and the
+  (`db.py`: `images`, `history`, `sync_runs`, `stats`, `loads`), thumbnails, synchronized copies and the
   generated `rclone.conf` in `/var/lib/pishow`.
 - **Pictures without a source**: `examples.py` copies the shipped example pictures
   (`src/pishow/examples/`) and sets up the source `examples` at the very first start (both
@@ -153,6 +158,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `screen.gl_problems` reports what is missing. Without them the screen stays black or on
   the console. The whole screen is one GPU texture: modes above 2048 px (vc4 alone,
   Pi 1–3/Zero) or 4096 px (v3d, Pi 4/5) are replaced by a smaller one (`fit_mode`).
+- Read shipped package files (templates, static, locales, geodata, examples) only through
+  `paths.PACKAGE_DIR`, which resolves `/opt/pishow/current` once at start: the installer
+  switches that link before it restarts the services.
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).
 - Root actions go only through fixed commands in the sudoers rule (`systemctl
   poweroff|reboot`, `pishow-auto-updates on|off`, `systemctl start --no-block

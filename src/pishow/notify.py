@@ -147,6 +147,18 @@ class Notifier:
         with self._lock:
             self._states.pop(key, None)
 
+    def send_now(self, status: str, message: str) -> bool:
+        """Send at once, in the calling thread (before the server stops); never raises."""
+        on, token, chats, name = self.settings()
+        if not (on and token and chats):
+            return False
+        try:
+            send(token, chats, format_message(status, message, name))
+        except Exception as exc:  # the text holds no token (send removes it)
+            log.warning("notify: %s", exc)
+            return False
+        return True
+
     def test(self) -> str | None:
         """Send a test message now; returns None or the error text."""
         on, token, chats, name = self.settings()

@@ -50,6 +50,12 @@ Note model, OS, display and the result of each step; `pishow doctor` and
       web interface; the power button wakes it for 10 minutes; with the display switched
       on by hand it stays awake. On a Pi 4 the setting is not offered.
 - [ ] Pi Zero 2 W: transitions smooth enough, memory does not run out over an evening.
+- [ ] Settings › System: the bars show SD card, memory, cache, CPU and temperature; after
+      an hour the charts "Performance" have values; 30 days switches the range.
+- [ ] Live view on the phone over WLAN: opens fast, the list loads small pictures; with
+      the screen off it shows no picture.
+- [ ] Update from the web interface: no error 500 while the services restart (from the
+      update after 0.3.1 on; the old server still runs while the update installs).
 - [ ] Favorite and hide from the phone (live view): the hidden picture leaves the screen
       at once and comes back from Settings › Slideshow › Hidden pictures.
 - [ ] Ken Burns effect on (Settings › Slideshow): a landscape picture on a landscape screen

@@ -90,6 +90,30 @@ MIGRATIONS: list[str] = [
     ALTER TABLE images ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE images ADD COLUMN added_at TEXT
     """,
+    # 7: performance figures of the last 31 days (stats.py, ADR 0028): system samples every
+    # 5 minutes, and each picture loaded from a picture source
+    """
+    CREATE TABLE stats (
+        ts INTEGER PRIMARY KEY,
+        cpu_pct REAL,
+        load REAL,
+        mem_pct REAL,
+        temp_c REAL,
+        disk_pct REAL,
+        written INTEGER,
+        cache_bytes INTEGER
+    );
+    CREATE TABLE loads (
+        id INTEGER PRIMARY KEY,
+        ts REAL NOT NULL,
+        source_id TEXT NOT NULL,
+        seconds REAL NOT NULL,
+        scale_s REAL,
+        bytes INTEGER,
+        ok INTEGER NOT NULL
+    );
+    CREATE INDEX loads_ts ON loads(ts)
+    """,
 ]
 
 

@@ -10,7 +10,14 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
+
+# The installed package, with symlinks resolved once at import: the services start through
+# /opt/pishow/current, which the installer points to the new release before it restarts
+# them. Reading templates, texts and static files through that link would mix the new
+# files with the old code still running (error 500 during an update).
+PACKAGE_DIR = Path(str(resources.files("pishow"))).resolve()
 
 
 @dataclass(frozen=True)

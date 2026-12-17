@@ -64,6 +64,8 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | DELETE | `/images/{id}` | admin | delete an uploaded picture (file, previews, index); `409` for pictures of other sources |
 | GET | `/images/{id}/thumb` | view | JPEG, at most 480 px |
 | GET | `/images/{id}/preview` | view | JPEG, at most 1600 px |
+| GET | `/images/{id}/medium` | view | JPEG, at most 960 px (live view) |
+| GET | `/images/{id}/small` | view | JPEG, at most 160 px (lists) |
 | GET | `/images/{id}/original` | view | the original file |
 
 ## Administration

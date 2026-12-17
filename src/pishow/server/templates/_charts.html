@@ -1,0 +1,25 @@
+{# Performance charts of Settings › System (charts.py, ADR 0028): SVG without script or
+   style attributes; <title> on each hit target is the tooltip, the table the text view #}
+{% macro chart(c) %}
+<figure class="chart">
+  <figcaption><strong>{{ c.title }}</strong>{% if c.summary %} <span class="muted">{{ c.summary }}</span>{% endif %}</figcaption>
+  {% if c.empty %}
+  <p class="muted chart-empty">{{ t('perf_no_data') }}</p>
+  {% else %}
+  <svg class="chart-svg" viewBox="0 0 {{ c.width }} {{ c.height }}" role="img" aria-label="{{ c.title }}">
+    {% for y, label in c.yticks %}<line class="grid" x1="{{ c.left }}" x2="{{ c.right }}" y1="{{ y }}" y2="{{ y }}"/><text class="axis" x="{{ c.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ label }}</text>{% endfor %}
+    {% for x, label in c.xticks %}<text class="axis" x="{{ x }}" y="{{ c.height - 6 }}" text-anchor="middle">{{ label }}</text>{% endfor %}
+    {% if c.area %}<path class="area" d="{{ c.area }}"/><path class="line" d="{{ c.path }}"/>{% endif %}
+    {% for x, y, w, h, label in c.bars %}<rect class="bar" x="{{ '%.1f' % x }}" y="{{ '%.1f' % y }}" width="{{ '%.1f' % w }}" height="{{ '%.1f' % h }}" rx="{{ [2, w / 2] | min }}"/>{% endfor %}
+    {% for x, y, w, h, label in c.hits %}{% if w %}<rect class="hit" x="{{ '%.1f' % x }}" y="{{ '%.1f' % y }}" width="{{ '%.1f' % w }}" height="{{ '%.1f' % h }}"><title>{{ label }}</title></rect>{% else %}<circle class="hit" cx="{{ '%.1f' % x }}" cy="{{ '%.1f' % y }}" r="6"><title>{{ label }}</title></circle>{% endif %}{% endfor %}
+  </svg>
+  <details class="chart-table"><summary>{{ t('perf_table') }}</summary>
+    <table><tbody>{% for when, value in c.rows | reverse %}<tr><td>{{ when }}</td><td>{{ value }}</td></tr>{% endfor %}</tbody></table>
+  </details>
+  {% endif %}
+</figure>
+{% endmacro %}
+
+{% macro usage_bar(bar, high=False) %}
+<svg class="usage-bar{% if high %} high{% endif %}" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" x="0" y="0" width="100" height="8" rx="4"/><rect class="fill" x="0" y="0" width="{{ [bar.width, 2] | max }}" height="8" rx="4"/></svg>
+{% endmacro %}

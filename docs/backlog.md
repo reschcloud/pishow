@@ -25,6 +25,9 @@ go into an ADR.
       commands as root), NetworkManager, a check that the tunnel does not cover the
       frame's own network, and tests on a Pi; write an ADR first.
 - [ ] German names of large cities for places from GPS (GeoNames `alternateNamesV2`).
+- [ ] Screen language "Automatic": follow the language of the web interface (the last
+      admin's browser) instead of `LANG` from the installer, which is often `en_GB` on
+      Raspberry Pi OS.
 - [ ] Clock/date overlay independent of the picture.
 - [ ] Automount of USB sticks as a source.
 - [ ] Read-only root file system (overlayfs) guide or installer option.

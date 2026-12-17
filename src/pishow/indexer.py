@@ -27,8 +27,12 @@ from pishow.paths import Paths
 log = logging.getLogger(__name__)
 
 THUMB_PX = 480
+# previews for the web pages: kind -> longest side in px; s and m are made on demand from
+# a larger preview (the live view: list 72 px wide, picture about 900 px)
+PREVIEW_PX = {"t": THUMB_PX, "l": 1600, "s": 160, "m": 960}
+PREVIEW_FROM = {"s": ("t", "l"), "m": ("l",)}
 META_REV = 1  # raise when read_metadata learns new fields: rows are read again
-LARGE_PX = 1600
+LARGE_PX = PREVIEW_PX["l"]
 _SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
 
 
@@ -166,7 +170,7 @@ class Indexer:
                     "SELECT id FROM images WHERE path = ?", (str(full),)).fetchone()["id"]
                 if same_file:
                     continue  # only the metadata was read again; previews stay valid
-                for kind in ("t", "l"):
+                for kind in PREVIEW_PX:
                     preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
                 if outcome != "broken":
                     new_thumbs.append((image_id, full))
@@ -190,15 +194,19 @@ class Indexer:
     def _delete(self, image_ids: Iterator[int]) -> None:
         for image_id in image_ids:
             self.conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
-            for kind in ("t", "l"):
+            for kind in PREVIEW_PX:
                 preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
 
     def ensure_preview(self, image_id: int, src: Path, kind: str) -> Path | None:
         dest = preview_path(self.paths, image_id, kind)
         if dest.exists():
             return dest
+        for larger in PREVIEW_FROM.get(kind, ()):  # cheaper, and no original needed
+            if preview_path(self.paths, image_id, larger).exists():
+                src = preview_path(self.paths, image_id, larger)
+                break
         try:
-            imaging.make_preview(src, dest, THUMB_PX if kind == "t" else LARGE_PX)
+            imaging.make_preview(src, dest, PREVIEW_PX[kind])
         except Exception as exc:
             log.warning("preview of %s failed: %s", src, exc)
             return None

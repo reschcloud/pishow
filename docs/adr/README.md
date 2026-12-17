@@ -33,3 +33,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0025](0025-places-from-gps-offline.md) | Place names from GPS positions are looked up offline in a shipped GeoNames extract | accepted |
 | [0026](0026-ken-burns-as-slow-pan.md) | The Ken Burns effect is a slow pan over a slightly larger picture | accepted |
 | [0027](0027-favorites-hidden-and-boosts.md) | Favorites, hidden pictures, and new pictures more often | accepted |
+| [0028](0028-performance-figures.md) | Performance figures of 30 days in the database, charts drawn on the server | accepted |

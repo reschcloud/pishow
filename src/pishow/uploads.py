@@ -99,7 +99,7 @@ def with_source(cfg: Config, paths: Paths) -> Config:
 def delete(paths: Paths, conn: sqlite3.Connection, image_ids: list[int]) -> int:
     """Delete uploaded pictures (file, row, previews); other pictures are left alone.
     Returns how many were deleted."""
-    from pishow.indexer import preview_path
+    from pishow.indexer import PREVIEW_PX, preview_path
 
     base = folder(paths).resolve()
     deleted = 0
@@ -113,7 +113,7 @@ def delete(paths: Paths, conn: sqlite3.Connection, image_ids: list[int]) -> int:
             continue
         path.unlink(missing_ok=True)
         conn.execute("DELETE FROM images WHERE id = ?", (image_id,))
-        for kind in ("t", "l"):
+        for kind in PREVIEW_PX:
             preview_path(paths, image_id, kind).unlink(missing_ok=True)
         deleted += 1
     return deleted

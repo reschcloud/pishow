@@ -8,7 +8,6 @@ import contextlib
 import logging
 import os
 from collections.abc import AsyncIterator
-from importlib import resources
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -21,7 +20,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from pishow import system, updatecheck
-from pishow.paths import Paths
+from pishow.paths import PACKAGE_DIR, Paths
 from pishow.server import api, tls, web
 from pishow.server.common import https_url, is_secure, render, same_origin
 from pishow.server.core import Core
@@ -87,6 +86,17 @@ async def http_error(request: Request, exc: Exception) -> Response:
     return render(request, "error.html", status_code=exc.status_code, code=exc.status_code)
 
 
+class CachedStatic(StaticFiles):
+    """Static files that the browser keeps for a week; the pages link CSS and JS with
+    ?v=<version>, so an update loads them again."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = "public, max-age=604800"
+        return response
+
+
 def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
     """``https_port``: the frame also listens with TLS there; admin rights then only count
     over HTTPS (ADR 0014). None: plain HTTP only (development, tests, no openssl)."""
@@ -104,14 +114,16 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         core.updater.start()
         core.notifier.start()
         core.watcher.start()
+        core.sampler.start()
         system.sd_notify("READY=1")
         log.info("pishow %s server ready", VERSION)
         yield
         core.updater.stop()
         core.watcher.stop()
+        core.sampler.stop()
         core.sync.stop()
 
-    static = StaticFiles(directory=str(resources.files("pishow").joinpath("server/static")))
+    static = CachedStatic(directory=str(PACKAGE_DIR / "server" / "static"))
     app = Starlette(
         routes=[*api.routes, *web.routes, Mount("/static", static, name="static")],
         middleware=[

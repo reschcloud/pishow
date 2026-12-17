@@ -11,8 +11,9 @@ import json
 import os
 from datetime import date, datetime
 from functools import cache
-from importlib import resources
 from typing import Any
+
+from pishow.paths import PACKAGE_DIR
 
 LANGS = ("de", "en")
 DEFAULT_LANG = "en"
@@ -20,7 +21,7 @@ DEFAULT_LANG = "en"
 
 @cache
 def catalog(lang: str) -> dict[str, Any]:
-    text = resources.files("pishow").joinpath(f"locales/{lang}.json").read_text("utf-8")
+    text = (PACKAGE_DIR / "locales" / f"{lang}.json").read_text("utf-8")
     return json.loads(text)
 
 

@@ -116,8 +116,11 @@ tried yet.
 - Updates itself from the web interface, by a click or automatically in a time window
   (off until you switch it on), and rolls back if the new version does not start.
 - Telegram messages when a picture source fails, the SD card is almost full, the screen
-  shows no pictures or an update ended (Settings › System › Notifications; off until you
-  set it up).
+  shows no pictures, an automatic update starts or an update ended (Settings › System ›
+  Notifications; off until you set it up).
+- Settings › System shows the use of SD card, memory, cache, CPU and temperature as bars,
+  and charts of the last 24 hours or 30 days: loading time from picture sources, data
+  written to the SD card, CPU, memory and temperature.
 - A name for each frame in the title bar and the browser tab (Settings › System; default
   the host name).
 - A help page in the web interface (Help in the menu) explains every setting.

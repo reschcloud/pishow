@@ -100,8 +100,10 @@ class AutoUpdater:
     window. Never tries the same version twice by itself: after a failed update (rolled
     back) it waits for the next release or a click on "Update now"."""
 
-    def __init__(self, data_dir: Path, config: Callable[[], Config], current: str) -> None:
+    def __init__(self, data_dir: Path, config: Callable[[], Config], current: str,
+                 on_start: Callable[[str], object] | None = None) -> None:
         self.attempts_file = data_dir / "self-update.json"
+        self.on_start = on_start  # called with the version just before the update starts
         self.config = config
         self.current = current
         self._stop = threading.Event()
@@ -181,7 +183,14 @@ class AutoUpdater:
             return False
         log.info("self-update: installing pishow %s (time window)", release.version)
         # without the note the window would start the same update every 5 minutes
-        return self.record(release.version, "auto") and start()
+        if not self.record(release.version, "auto"):
+            return False
+        if self.on_start is not None:
+            try:
+                self.on_start(release.version)
+            except Exception:  # a message must never stop the update
+                log.exception("self-update: start notice failed")
+        return start()
 
     def start(self) -> threading.Thread:
         def loop() -> None:

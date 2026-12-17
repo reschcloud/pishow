@@ -145,9 +145,11 @@ def _updater(tmp_path, monkeypatch, **system_cfg):
 
 def test_auto_update_only_in_window_and_once_per_version(tmp_path, monkeypatch):
     updater, started, datetime = _updater(tmp_path, monkeypatch)
+    notices = []
+    updater.on_start = notices.append  # Telegram message before the update starts
     assert not updater.tick(datetime(2026, 12, 16, 12, 0))  # outside 03:00–05:00
     assert updater.tick(datetime(2026, 12, 16, 3, 30))
-    assert started == [1]
+    assert started == [1] and notices == ["9.9.9"]
     assert updater.last_attempt()["version"] == "9.9.9"
     # failed and rolled back: the same version is not tried again by itself
     assert not updater.tick(datetime(2026, 12, 17, 3, 30))

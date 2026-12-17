@@ -14,13 +14,12 @@ import logging
 import os
 import shutil
 from dataclasses import replace
-from importlib import resources
 from pathlib import Path
 
 from pishow import config as config_mod
 from pishow import imaging
 from pishow.config import Config, Source
-from pishow.paths import Paths
+from pishow.paths import PACKAGE_DIR, Paths
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +27,7 @@ SOURCE_ID = "examples"
 
 
 def shipped() -> list[Path]:
-    folder = resources.files("pishow").joinpath("examples")
+    folder = PACKAGE_DIR / "examples"
     if not folder.is_dir():
         return []
     return sorted(Path(str(f)) for f in folder.iterdir() if imaging.is_image(f.name))

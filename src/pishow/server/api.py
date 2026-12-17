@@ -21,7 +21,7 @@ from starlette.routing import Route
 
 from pishow import cache, db, geo, selfupdate, system, updatecheck, uploads
 from pishow import config as config_mod
-from pishow.indexer import preview_path
+from pishow.indexer import PREVIEW_FROM, preview_path
 from pishow.server.common import core, frame_name, require
 from pishow.version import VERSION
 
@@ -31,6 +31,8 @@ IMAGE_FIELDS = (
     "description", "keywords", "rating", "place",
 )
 MARKS = ("favorite", "hidden")  # set with PATCH (ADR 0027)
+# /api/v1/images/{id}/{kind}: small and medium for the live view (72 px list, ~900 px picture)
+PREVIEW_KINDS = {"thumb": "t", "preview": "l", "small": "s", "medium": "m"}
 
 
 def image_json(row: sqlite3.Row) -> dict[str, Any]:
@@ -159,7 +161,7 @@ async def image_file(request: Request) -> Response:
     row = _row_or_404(request)
     kind = request.path_params["kind"]
     c = core(request)
-    headers = {"Cache-Control": "private, max-age=3600"}
+    headers = {"Cache-Control": "private, max-age=86400"}
     path = Path(row["path"])
     if kind == "original" and row["remote"]:
         # the cache holds a copy in screen size (ADR 0021): the original comes from its source
@@ -172,17 +174,18 @@ async def image_file(request: Request) -> Response:
             media_type=mimetypes.guess_type(row["relpath"])[0] or "application/octet-stream",
             headers={**headers, "Content-Disposition":
                      f"inline; filename*=UTF-8''{quote(Path(row['relpath']).name)}"})
+    code = PREVIEW_KINDS.get(kind, "")
+    usable = (code, *PREVIEW_FROM.get(code, ())) if code else ()
     if row["remote"] and not path.is_file() and (
-            not preview_path(c.paths, row["id"], "t" if kind == "thumb" else "l").exists()):
+            not any(preview_path(c.paths, row["id"], k).exists() for k in usable)):
         path = await run_in_threadpool(_load, c, row["id"])  # not in the cache (ADR 0018)
     if kind == "original":
         if not path.is_file():
             raise HTTPException(404)
         return FileResponse(path, headers=headers, filename=path.name,
                             content_disposition_type="inline")
-    if kind not in ("thumb", "preview"):
+    if not code:
         raise HTTPException(404)
-    code = "t" if kind == "thumb" else "l"
     dest = preview_path(c.paths, row["id"], code)
     if not dest.exists():
         dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], path, code)

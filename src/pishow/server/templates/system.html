@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
+{% import "_charts.html" as ch with context %}
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
@@ -12,17 +13,38 @@
     {% if info.model %}<dt>{{ t('model') }}</dt><dd>{{ info.model }}</dd>{% endif %}
     <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code> · {% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>
     <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
-    {% if info.cpu_temp_c is not none %}<dt>{{ t('cpu_temp') }}</dt><dd>{{ m.badge('warn' if info.cpu_temp_c >= 75 else 'ok', num(info.cpu_temp_c, 0) ~ ' °C') }}</dd>{% endif %}
-    {% if info.disk %}<dt>{{ t('disk') }}</dt><dd>{{ t('disk_free', free=num(info.disk.free / 1024**3), total=num(info.disk.total / 1024**3)) }}{% if disk_low %} {{ m.badge('warn', t('disk_low')) }}{% endif %}</dd>{% endif %}
     {% if info.disk_written is not none and info.uptime_s %}<dt>{{ t('disk_written') }}</dt><dd>{{ t('disk_written_value', since=size(info.disk_written), day=size(info.disk_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
-    {% if info.memory %}<dt>{{ t('memory') }}</dt><dd>{{ t('disk_free', free=num(info.memory.MemAvailable / 1024**3), total=num(info.memory.MemTotal / 1024**3)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
+  {% if usage %}
+  <ul class="usage">
+    {% for key, bar, _, high in usage %}
+    <li>
+      <span class="usage-label">{{ t(key) }}</span>
+      <span class="usage-value">
+      {% if key == 'disk' %}{{ t('disk_free', free=num(info.disk.free / 1024**3), total=num(info.disk.total / 1024**3)) }}{% if disk_low %} {{ m.badge('warn', t('disk_low')) }}{% endif %}
+      {% elif key == 'memory' %}{{ t('disk_free', free=num(info.memory.MemAvailable / 1024**3), total=num(info.memory.MemTotal / 1024**3)) }}
+      {% elif key == 'cache_title' %}{{ size(cache_info.used) }} / {{ size(cache_info.limit) }}
+      {% elif key == 'cpu_use' %}{{ bar.pct }} %
+      {% elif key == 'cpu_temp' %}{{ num(info.cpu_temp_c, 0) }} °C{% if high %} {{ m.badge('warn', t('cpu_hot')) }}{% endif %}
+      {% endif %}</span>
+      {{ ch.usage_bar(bar, high) }}
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
   <form {{ no_pm }} method="post" class="form sub">
     <input type="hidden" name="form" value="name">
     {% for f in name_fields %}{{ m.field(f, 'system', placeholder=info.hostname) }}{% endfor %}
     <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   </form>
+</section>
+<section class="card" id="perf">
+  <h2>{{ t('perf_title') }}</h2>
+  <nav class="segmented-links" aria-label="{{ t('perf_range') }}">{% for r in ('24h', '30d') %}<a href="?range={{ r }}#perf"{% if r == span %} aria-current="page"{% endif %}>{{ t('perf_range_' ~ r) }}</a>{% endfor %}</nav>
+  {% if perf.empty %}<p class="muted">{{ t('perf_empty') }}</p>{% else %}
+  <div class="charts">{% for c in perf.charts %}{{ ch.chart(c) }}{% endfor %}</div>
+  {% endif %}
 </section>
 <section class="card">
   <h2>{{ t('power') }}</h2>
@@ -79,6 +101,7 @@
   <h2>{{ t('cache_title') }}</h2>
   <p class="help">{{ t('cache_help') }}</p>
   <input type="hidden" name="form" value="cache">
+  {{ m.field(cache_fields[0], 'system') }}
   {% if cache_info.count %}
   <div class="used">
     <span>{{ t('cache_used') }}: {{ t('cache_used_value', n=cache_info.count, used=size(cache_info.used), limit=size(cache_info.limit)) }}</span>
@@ -89,7 +112,6 @@
   <ul class="cache-sources">{% for name, n, used in cache_info.sources %}<li>{{ name }}: {{ t('cache_source_value', n=n, used=size(used)) }}</li>{% endfor %}</ul>
   {% endif %}
   {% endif %}
-  {{ m.field(cache_fields[0], 'system') }}
   <div class="field{% if errors.cache_dir %} has-error{% endif %}" data-show-when="cache=on">
     <label for="f-cache_dir">{{ t('f_system_cache_dir') }}</label>
     {% if cache_info.drives %}
@@ -129,11 +151,14 @@
     {% if d.is_cache and d.mounted %}
     <form {{ no_pm }} method="post" class="actions"><input type="hidden" name="form" value="usb_eject"><button type="submit">{{ icon('usb') }}<span>{{ t('usb_eject') }}</span></button></form>
     {% elif not d.used_at %}
-    <form {{ no_pm }} method="post" class="form" data-confirm="{{ t('usb_format_confirm', name=(d.title or t('usb_drive')), size=d.size_gb) }}">
-      <input type="hidden" name="form" value="usb_format"><input type="hidden" name="disk" value="{{ d.name }}">
-      <label class="check"><input type="checkbox" name="erase" required> {{ t('usb_format_erase', size=d.size_gb) }}</label>
-      <div class="actions"><button type="submit" class="danger">{{ icon('storage') }}<span>{{ t('usb_format') }}</span></button></div>
+    <details class="more">
+    <summary>{{ t('usb_format') }}</summary>
+    <form {{ no_pm }} method="post" class="form">
+      <input type="hidden" name="form" value="usb_format"><input type="hidden" name="disk" value="{{ d.name }}"><input type="hidden" name="erase" value="on">
+      <p class="banner warn">{{ icon('alert') }} <span>{{ t('usb_format_erase', name=(d.title or t('usb_drive')), size=d.size_gb) }}</span></p>
+      <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('usb_format_confirm') }}</span></button></div>
     </form>
+    </details>
     {% else %}<p class="help">{{ t('usb_used_help') }}</p>{% endif %}
   </div>
   {% else %}

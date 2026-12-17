@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hmac
 import socket
-from importlib import resources
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,6 +16,7 @@ from starlette.responses import Response
 from starlette.templating import Jinja2Templates
 
 from pishow import i18n, updatecheck
+from pishow.paths import PACKAGE_DIR
 from pishow.server.core import Core
 from pishow.server.icons import icon
 from pishow.version import VERSION
@@ -25,7 +25,7 @@ LEVELS = {"none": 0, "off": 0, "view": 1, "control": 2, "admin": 3}
 LANG_COOKIE = "pishow_lang"
 
 templates = Jinja2Templates(
-    directory=str(resources.files("pishow").joinpath("server/templates"))
+    directory=str(PACKAGE_DIR / "server" / "templates")
 )
 templates.env.globals["icon"] = icon
 templates.env.globals["version"] = VERSION

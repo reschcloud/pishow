@@ -171,13 +171,21 @@ def test_images(client, paths):
                       (image_id,))
     recent = client.get("/api/v1/images/recent").json()["images"]
     assert recent[0]["id"] == image_id and recent[0]["taken_at"] == "2022-08-01T12:00:00"
-    for kind in ("thumb", "preview", "original"):
+    for kind in ("thumb", "preview", "small", "medium", "original"):
         r = client.get(f"/api/v1/images/{image_id}/{kind}")
         assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    from io import BytesIO
+
+    from PIL import Image
+    small = Image.open(BytesIO(client.get(f"/api/v1/images/{image_id}/small").content))
+    assert max(small.size) <= 160
+    assert client.get(f"/api/v1/images/{image_id}/huge").status_code == 404
+    css = client.get("/static/app.css")
+    assert css.headers["cache-control"] == "public, max-age=604800"
     assert client.get(f"/image/{image_id}").status_code == 200
     assert client.get("/api/v1/images/999").status_code == 404
     page = client.get("/").text
-    assert f"/api/v1/images/{image_id}/thumb" in page
+    assert f"/api/v1/images/{image_id}/small" in page
     assert 'class="history card"' in page and "1 August 2022" in page and "Fotos" in page
 
 
@@ -763,3 +771,18 @@ def test_slideshow_weight_slider(client, paths):
     cfg = config.load(paths.config_file)
     assert cfg.source("local").weight == "more"
     assert cfg.slideshow.favorites == "often" and cfg.slideshow.new_pictures == "more"
+
+
+def test_system_page_shows_usage_and_performance(client):
+    from pishow import stats
+    core = client.app.state.core
+    stats.record_load(core.conn, "local", 2.0, 0.5, 1000, True)
+    core.conn.execute("INSERT INTO stats (ts, cpu_pct, mem_pct, temp_c, written) "
+                      "VALUES (?, 12, 40, 50, 2000000)", (int(time.time()) // 300 * 300,))
+    login(client)
+    page = client.get("/settings/system").text
+    assert 'class="usage-bar' in page and 'id="perf"' in page
+    assert page.count('<figure class="chart">') == 5 and "<title>" in page
+    assert "1 picture, 2.0 s" in page
+    page = client.get("/settings/system?range=30d").text
+    assert 'href="?range=30d#perf" aria-current="page"' in page
