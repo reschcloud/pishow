@@ -253,6 +253,42 @@ def test_images(client, paths):
     assert 'class="history card"' in page and "1 August 2022" in page and "Fotos" in page
 
 
+def test_adhoc_modes_in_live_view(client, monkeypatch):
+    from pishow.server.core import Core
+
+    status = {"ok": True, "image_id": None, "paused": False, "display_on": True,
+              "seconds_left": 12, "interval_s": 30, "image_count": 3, "can_go_back": False,
+              "power_ready_in": 0, "power_pending": False, "offline_sources": []}
+    sent = []
+
+    def display(self, cmd, **args):
+        if cmd == "status":
+            return status
+        sent.append((cmd, args))
+        return {}
+
+    monkeypatch.setattr(Core, "display", display)
+    page = client.get("/").text
+    assert 'action="/control/mode"' in page and "Ad-hoc mode" in page
+    assert "Long unseen" in page and "4 stars and up" in page
+    assert 'name="minutes"' in page and 'value="360"' in page
+    ok = client.post("/control/mode", headers={**ORIGIN, "X-Requested-With": "fetch"},
+                     data={"mode": "favorites", "minutes": "60"})
+    assert ok.status_code == 204
+    assert sent[-1] == ("adhoc", {"mode": "favorites", "seconds": 3600})
+    status.update(adhoc="favorites", adhoc_left=3600)
+    page = client.get("/").text
+    assert "Favorites" in page and "1 h left" in page and 'value="off"' in page
+    assert 'data-state="None|False|True|favorites"' in page
+    client.post("/control/mode", headers={**ORIGIN, "X-Requested-With": "fetch"},
+                data={"action": "off", "mode": "favorites", "minutes": "30"})
+    assert sent[-1] == ("adhoc", {"mode": ""})
+    assert client.post("/control/mode", headers=ORIGIN,
+                       data={"mode": "wrong", "minutes": "30"}).status_code == 400
+    assert client.post("/control/mode", headers=ORIGIN,
+                       data={"mode": "newest", "minutes": "45"}).status_code == 400
+
+
 def test_live_view_shows_only_available_facts(client, paths, monkeypatch):
     from pishow.server.core import Core
 

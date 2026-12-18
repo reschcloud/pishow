@@ -155,6 +155,31 @@ def test_duplicates_can_be_switched_off(paths, tmp_path):
     assert [c.id for c in kept] == [rows["b.jpg"]["id"]]
 
 
+def test_adhoc_modes_filter_and_override_order():
+    items = [
+        Candidate(1, "2020-01-01T00:00:00", "a/1.jpg", "local", favorite=False, rating=5),
+        Candidate(2, "2022-01-01T00:00:00", "a/2.jpg", "local", favorite=True, rating=2),
+        Candidate(3, "2021-01-01T00:00:00", "a/3.jpg", "local", favorite=True, rating=4),
+    ]
+
+    def fresh(mode):
+        pl = Playlist(lambda: items, "shuffle", rng=random.Random(4))
+        pl.set_adhoc(mode)
+        return pl
+
+    fav = fresh("favorites")
+    assert sorted(fav.next() for _ in range(2)) == [2, 3]
+    top = fresh("top_rated")
+    assert sorted(top.next() for _ in range(2)) == [1, 3]
+    pl = fresh("newest")
+    assert [pl.next() for _ in range(3)] == [2, 3, 1]
+    pl = fresh("oldest")
+    assert [pl.next() for _ in range(3)] == [1, 3, 2]
+    pl = fresh("newest")
+    pl.set_adhoc(None)
+    assert sorted(pl.next() for _ in range(3)) == [1, 2, 3]
+
+
 def test_shares():
     assert shares({"a": 90, "b": 10}, {}, {}, weighted=False) == {"a": 0.9, "b": 0.1}
     s = shares({"a": 90, "b": 10, "cam": 1}, {"a": 3.0, "b": 9.0}, {"cam": 3}, weighted=True)

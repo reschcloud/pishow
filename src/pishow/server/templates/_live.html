@@ -2,7 +2,7 @@
 {% set d = status.display %}
 {# screen off: the live view shows no picture either #}
 {% set current = current if d.display_on else none %}
-<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}" data-shown-at="{{ d.shown_at or '' }}" data-key="{{ live_key }}">
+<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}|{{ d.adhoc or '' }}" data-shown-at="{{ d.shown_at or '' }}" data-key="{{ live_key }}">
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">
   {% if current %}
@@ -55,6 +55,25 @@
     {% endif %}
   </div>
 </section>
+{% if can_control and d.ok %}
+<section class="modes card" aria-labelledby="modes-title">
+  <h2 id="modes-title">{{ t('adhoc_title') }}{% if d.adhoc %} {{ m.badge('accent', t('mode_' ~ d.adhoc)) }} {% set left_min = ((d.adhoc_left or 0) / 60) | round(0, 'ceil') | int %}{% if left_min >= 60 %}<span class="muted">{{ t('adhoc_left_h', n=((left_min + 59) // 60)) }}</span>{% else %}<span class="muted">{{ t('adhoc_left_min', n=left_min) }}</span>{% endif %}{% endif %}</h2>
+  <form {{ no_pm }} method="post" action="/control/mode" class="form adhoc-form" data-fetch data-expect="state">
+    <fieldset class="segmented adhoc-modes">
+      <legend class="visually-hidden">{{ t('adhoc_mode') }}</legend>
+      <div class="segmented-track">
+        {% for mode in modes %}<label><input type="radio" name="mode" value="{{ mode }}" {{ no_pm_input }}{% if d.adhoc == mode or (not d.adhoc and loop.first) %} checked{% endif %}><span>{{ t('mode_' ~ mode) }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <div class="adhoc-actions">
+      <label for="adhoc-minutes">{{ t('adhoc_duration') }}</label>
+      <select id="adhoc-minutes" name="minutes" {{ no_pm_input }}>{% for m in durations %}<option value="{{ m }}">{{ t('adhoc_duration_' ~ m) }}</option>{% endfor %}</select>
+      <button type="submit" class="primary" data-focus-key="adhoc:start">{{ icon('play') }}<span>{{ t('adhoc_start') }}</span></button>
+      {% if d.adhoc %}<button type="submit" name="action" value="off" formnovalidate data-focus-key="adhoc:stop">{{ icon('close') }}<span>{{ t('adhoc_stop') }}</span></button>{% endif %}
+    </div>
+  </form>
+</section>
+{% endif %}
 <section class="recent">
   <h2>{{ t('recent') }}</h2>
   {% if recent %}

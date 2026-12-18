@@ -65,7 +65,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time,
   in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034).
   It also does the weekday/weekend on/off schedule with several windows per day, night
-  dimming (`dim_*`, ADR 0044), suspend while the screen is off on the Pi 5
+  dimming (`dim_*`, ADR 0044), temporary ad-hoc modes (ADR 0047), suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds_schedule`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
@@ -133,7 +133,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   pictures do not have this option (ADR 0040). `peek_next` reserves the
   pick that `next` returns (ADR 0017). `long_unseen` sorts by the last showing from
   `history` (ADR 0043). `slideshow.duplicates` collapses pictures with equal or similar
-  `images.fingerprint` (ADR 0042). Favorites and new pictures (`added_at` within 30 days) come
+  `images.fingerprint` (ADR 0042). `Playlist.set_adhoc` temporarily overrides the order and
+  filters favorites or `rating >= 4`; the display expires it after the chosen minutes
+  (ADR 0047). Favorites and new pictures (`added_at` within 30 days) come
   2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
   addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038).

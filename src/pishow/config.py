@@ -25,6 +25,9 @@ import tomli_w
 log = logging.getLogger(__name__)
 
 ORDERS = ("shuffle", "newest", "oldest", "folder", "on_this_day", "long_unseen")
+# temporary modes in the live view; the configured order returns after the duration
+ADHOC_MODES = ("newest", "long_unseen", "oldest", "favorites", "on_this_day", "top_rated")
+ADHOC_MINUTES = (30, 60, 180, 360)
 TRANSITIONS = ("fade", "none")
 FITS = ("blur", "contain", "cover", "auto")
 POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")

@@ -99,7 +99,9 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "on this day", "long unseen"; similar pictures shown only once; sources mixed
+  folder, "on this day", "long unseen"; temporary ad-hoc modes in the live view (newest,
+  long unseen, oldest, favorites, on this day, 4 stars and up) for 30 minutes to 6 hours;
+  similar pictures shown only once; sources mixed
   by weight with a slider and a bar of the shares;
   a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 2 or 4
   times as often; hide single pictures from the live view; cross-fade; whole picture with a blurred background, black bars

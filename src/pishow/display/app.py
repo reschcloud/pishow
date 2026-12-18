@@ -85,6 +85,8 @@ class DisplayApp:
         self.paused = False
         self.manual_on: bool | None = None  # set by the API; reset at the next schedule switch
         self.schedule_wanted: bool | None = None
+        self.adhoc_mode: str | None = None
+        self.adhoc_until = 0.0  # monotonic
         self.dimmed = False
         self.is_on = True
         self.current: Prepared | None = None
@@ -193,7 +195,7 @@ class DisplayApp:
                         lambda: self._status_seq != wait or not self.running, limit)
                 return {"ok": True, **self._status, "seq": self._status_seq}
         if cmd in ("next", "previous", "pause", "resume", "toggle_pause", "reload", "show",
-                   "display", "edges"):
+                   "display", "edges", "adhoc"):
             self.commands.put(message)
             return {"ok": True}
         return {"ok": False, "error": f"unknown command {cmd!r}"}
@@ -209,6 +211,9 @@ class DisplayApp:
             if self.current and not self.paused else None,
             "interval_s": self.cfg.slideshow.interval_s,
             "image_count": len(self.playlist),
+            "adhoc": self.adhoc_mode,
+            "adhoc_left": max(0, round(self.adhoc_until - time.monotonic()))
+            if self.adhoc_mode else None,
             # the screen takes another on/off command after this many seconds
             "power_ready_in": max(0, round(self.power_switched + POWER_SETTLE_S
                                            - time.monotonic())),
@@ -230,7 +235,7 @@ class DisplayApp:
         live = (status["image_id"], status["shown_at"], status["paused"], status["display_on"],
                 status["can_go_back"], status["image_count"], status["next_image_id"],
                 bool(status["power_ready_in"]), status["power_pending"],
-                tuple(status["offline_sources"]))
+                tuple(status["offline_sources"]), status["adhoc"])
         with self._status_changed:
             self._status = status
             if live != self._live_state:
@@ -274,6 +279,36 @@ class DisplayApp:
                 return
             self.edge_preview = (edges, time.monotonic() + EDGE_PREVIEW_S)  # type: ignore[assignment]
             self.needs_redraw = True
+        elif cmd == "adhoc":
+            mode = str(message.get("mode") or "")
+            if not mode:
+                self._stop_adhoc()
+                return
+            if mode not in config_mod.ADHOC_MODES:
+                return
+            try:
+                seconds = int(message.get("seconds") or 0)
+            except (TypeError, ValueError):
+                return
+            if seconds > 0:
+                self._start_adhoc(mode, seconds)
+
+    def _start_adhoc(self, mode: str, seconds: int) -> None:
+        self.adhoc_mode = mode
+        self.adhoc_until = time.monotonic() + seconds
+        self.playlist.set_adhoc(mode)
+        self._drop_prefetch()
+        log.info("temporary mode %s for %d s", mode, seconds)
+        if self.is_on and self.screen.is_open:
+            self._advance("next")
+
+    def _stop_adhoc(self) -> None:
+        if self.adhoc_mode is None:
+            return
+        self.adhoc_mode = None
+        self.adhoc_until = 0.0
+        self.playlist.set_adhoc(None)
+        self._drop_prefetch()
 
     def _reload(self) -> None:
         old = self.cfg
@@ -854,6 +889,9 @@ class DisplayApp:
             except queue.Empty:
                 break
         self._check_resume()
+        if self.adhoc_mode is not None and time.monotonic() >= self.adhoc_until:
+            log.info("temporary mode %s ended", self.adhoc_mode)
+            self._stop_adhoc()
         if self._every("hotplug", HOTPLUG_EVERY_S):
             self._check_outputs()
         if self._every("schedule", SCHEDULE_EVERY_S) or self._power_target() != self.is_on:

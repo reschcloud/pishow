@@ -262,6 +262,13 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 .controls button { width: 3.2rem; height: 3.2rem; padding: 0; }
 .now-facts { display: grid; gap: .1rem; margin: .5rem 0; color: var(--muted); }
 .now-facts span { overflow-wrap: anywhere; }
+/* temporary modes in the live view */
+.adhoc-form { display: grid; gap: 12px; }
+.adhoc-modes .segmented-track { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.adhoc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.adhoc-actions label { font-weight: var(--fw); }
+.adhoc-actions select { width: auto; min-width: 9rem; }
+.adhoc-actions button { margin: 0; }
 .meta { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .5rem 0; align-items: baseline; }
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; overflow-wrap: anywhere; }

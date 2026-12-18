@@ -38,8 +38,8 @@ same origin; requests with a token are not checked for that.
 by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `next_image_id`,
 `power_pending` (a switch waits for the end of the dead time), `power_ready_in` (seconds
 until the screen can switch again), `power_settle_s` (the whole dead time, 8), `offline_sources` (ids of sources that did
-not answer in the last 5 minutes), `screen` (`width`, `height`, `driver`, `output`,
-`open`).
+not answer in the last 5 minutes), `adhoc` (temporary live-mode id or null), `adhoc_left`
+(seconds until it ends), `screen` (`width`, `height`, `driver`, `output`, `open`).
 
 ## Control
 

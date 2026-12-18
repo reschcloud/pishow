@@ -103,6 +103,7 @@ async def home(request: Request) -> Response:
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
     return render(request, template, status=status, recent=recent, portrait=portrait,
                   live_key=live_key(c, display),
+                  modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
                   next_url=f"/api/v1/images/{next_id}/medium" if next_id else "")
 
@@ -297,6 +298,18 @@ async def control(request: Request) -> Response:
             await run_in_threadpool(c.display, "show", id=int(str(form.get("id", ""))))
         except ValueError as exc:
             raise HTTPException(400) from exc
+    elif action == "mode":
+        form = await request.form()
+        if form.get("action") == "off" or form.get("mode") == "off":
+            await run_in_threadpool(c.display, "adhoc", mode="")
+        else:
+            mode = str(form.get("mode", ""))
+            minutes = str(form.get("minutes", ""))
+            if mode not in config_mod.ADHOC_MODES or minutes not in {
+                    str(m) for m in config_mod.ADHOC_MINUTES}:
+                raise HTTPException(400)
+            await run_in_threadpool(c.display, "adhoc", mode=mode,
+                                    seconds=int(minutes) * 60)
     else:
         raise HTTPException(404)
     if _is_fetch(request):

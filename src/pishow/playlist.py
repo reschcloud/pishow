@@ -39,6 +39,7 @@ class Candidate:
     fingerprint: str | None = None  # perceptual hash for duplicate detection
     last_shown: str | None = None  # ISO date-time of the last showing
     remote: bool = False  # from the cache rather than a local folder
+    rating: int = 0  # stars (0: none)
 
 
 def shares(counts: Mapping[str, int], weights: Mapping[str, float],
@@ -95,7 +96,7 @@ def load_candidates(conn: sqlite3.Connection,
         params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
         f"SELECT i.id, i.taken_at, i.source_id, i.remote, i.cached_at, i.favorite, "
-        f"i.added_at, i.fingerprint, h.last_shown, "
+        f"i.rating, i.added_at, i.fingerprint, h.last_shown, "
         f"{', '.join('i.' + c for c in EXCLUDE_COLUMNS)} "
         "FROM images i LEFT JOIN (SELECT image_id, MAX(shown_at) AS last_shown "
         "FROM history GROUP BY image_id) h ON h.image_id = i.id "
@@ -104,7 +105,7 @@ def load_candidates(conn: sqlite3.Connection,
     ).fetchall()
     out = [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
                      bool(r["favorite"]), r["added_at"], r["fingerprint"], r["last_shown"],
-                     bool(r["remote"]))
+                     bool(r["remote"]), int(r["rating"] or 0))
            for r in rows
            if (r["source_id"] in on_demand or not excluded(r, exclude))
            and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
@@ -199,9 +200,11 @@ class Playlist:
                  today: Callable[[], date] = date.today, rng: random.Random | None = None,
                  mix: str = "pictures", weights: Mapping[str, float] | None = None,
                  every: Mapping[str, int] | None = None, favorite: float = 1.0,
-                 new: float = 1.0, new_days: int = 30) -> None:
+                 new: float = 1.0, new_days: int = 30,
+                 adhoc: str | None = None) -> None:
         self._loader = loader
         self.order = order
+        self.adhoc = adhoc
         self._today = today
         self._rng = rng or random.Random()
         self.mix = mix
@@ -226,9 +229,19 @@ class Playlist:
         self.refresh()
 
     # ------------------------------------------------------------------ candidates
+    def _order_now(self) -> str:
+        if self.adhoc in ("favorites", "top_rated"):
+            return "shuffle"
+        return self.adhoc or self.order
+
     def refresh(self) -> None:
         """Reload the candidates (after a scan or a settings change) without losing place."""
-        self._cands = {c.id: c for c in self._loader()}
+        all_cands = {c.id: c for c in self._loader()}
+        if self.adhoc == "favorites":
+            all_cands = {i: c for i, c in all_cands.items() if c.favorite}
+        elif self.adhoc == "top_rated":
+            all_cands = {i: c for i, c in all_cands.items() if c.rating >= 4}
+        self._cands = all_cands
         self._sources = {}
         for c in self._cands.values():
             self._sources.setdefault(c.source_id, []).append(c.id)
@@ -243,17 +256,17 @@ class Playlist:
             self._discard_planned()
         self._boosted = self._boosts()
         self._boost_bag = [i for i in self._boost_bag if i in self._boosted]
-        if self.order in ("shuffle", "on_this_day"):
+        if self._order_now() in ("shuffle", "on_this_day"):
             self._round &= set(self._pool)
             self._source_bags.clear()
             self._fill_bag()
         else:
             pool = [self._cands[i] for i in self._pool]
-            self._sequence = [c.id for c in _ordered(pool, self.order)]
+            self._sequence = [c.id for c in _ordered(pool, self._order_now())]
 
     def _boosts(self) -> dict[int, float]:
         favorite, new, days = self.boost
-        if self.order != "shuffle" or (favorite <= 1 and new <= 1):
+        if self._order_now() != "shuffle" or (favorite <= 1 and new <= 1):
             return {}
         since = (datetime.combine(self._today(), datetime.min.time(), UTC)
                  - timedelta(days=days)).isoformat()
@@ -283,6 +296,16 @@ class Playlist:
             self._bag.clear()
             self.refresh()
 
+    def set_adhoc(self, mode: str | None) -> None:
+        if mode == self.adhoc:
+            return
+        self.adhoc = mode
+        self._discard_planned()
+        self._round.clear()
+        self._bag.clear()
+        self._source_bags.clear()
+        self.refresh()
+
     def set_mix(self, mix: str, weights: Mapping[str, float], every: Mapping[str, int]) -> None:
         if (mix, dict(weights), dict(every)) != (self.mix, self.weights, self.every):
             self.mix, self.weights, self.every = mix, dict(weights), dict(every)
@@ -304,7 +327,7 @@ class Playlist:
             self._round.clear()
             remaining = list(self._pool)
         self._rng.shuffle(remaining)
-        if self.order == "on_this_day":
+        if self._order_now() == "on_this_day":
             md = self._today().strftime("-%m-%d")
             today = [i for i in remaining if (self._cands[i].taken_at or "")[4:10] == md]
             today_set = set(today)
@@ -357,9 +380,9 @@ class Playlist:
         return None  # only the picture on the screen is left
 
     def _pick_normal(self) -> int | None:
-        if self.order == "shuffle" and self.mix == "weights":
+        if self._order_now() == "shuffle" and self.mix == "weights":
             return self._pick_weighted()
-        if self.order in ("shuffle", "on_this_day"):
+        if self._order_now() in ("shuffle", "on_this_day"):
             while True:
                 if not self._bag:
                     self._fill_bag()
