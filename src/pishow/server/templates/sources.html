@@ -27,7 +27,7 @@
 {% endif %}
 <form {{ no_pm }} method="post" action="/settings/sources" enctype="multipart/form-data" class="card form" id="upload" data-dropzone>
   <h2>{{ t('upload') }} {{ m.info(t('upload_help', n=max_files, mb=upload_mb), 'sources') }}</h2>
-  <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required></div>
+  <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required {{ no_pm_input }}></div>
   <div class="actions"><button type="submit" class="primary">{{ icon('add') }}<span>{{ t('upload_button') }}</span></button>{% if uploaded %}<a class="button" href="/settings/uploads">{{ icon('images') }}<span>{{ t('uploads_manage', n=uploaded) }}</span></a>{% endif %}</div>
 </form>
 <form {{ no_pm }} method="post" action="/settings/sources#limits" class="card form" id="limits">

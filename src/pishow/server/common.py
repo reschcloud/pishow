@@ -28,18 +28,21 @@ templates = Jinja2Templates(
 )
 templates.env.globals["icon"] = icon
 templates.env.globals["version"] = VERSION
-# password managers react only to the sign-in fields (standard DESIGN.md, section 1)
+# password managers react only to the sign-in fields (standard DESIGN.md, section 1):
+# autocomplete="off" (browsers), data-lpignore (LastPass), data-1p-ignore (1Password),
+# data-bwignore (Bitwarden), data-protonpass-ignore (Proton Pass), data-form-type="other"
+# (Dashlane) and the CSS class keeper-ignore (Keeper) on every other field
 templates.env.globals["no_pm"] = Markup(
     'autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" '
-    'data-form-type="other"')
+    'data-protonpass-ignore="true" data-form-type="other"')
 templates.env.globals["no_pm_input"] = Markup(
-    'autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" '
-    'data-protonpass-ignore="true"')
+    'autocomplete="off" class="keeper-ignore" data-lpignore="true" data-1p-ignore="true" '
+    'data-bwignore="true" data-protonpass-ignore="true" data-form-type="other"')
 # Secrets that are not the sign-in (passwords of picture sources and WLANs, the Telegram
 # token): password managers ignore the attributes above for any type="password" field
 # (Firefox always does) and treat its form as a sign-in. So these are text fields that CSS
-# masks (class "secret"); type="password" exists only in /login, /setup and the password
-# change.
+# masks (class "secret keeper-ignore"); type="password" exists only in /login, /setup and
+# the password change.
 templates.env.globals["secret_input"] = Markup(
     'autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" '
     'data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true" '

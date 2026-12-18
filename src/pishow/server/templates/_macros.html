@@ -24,7 +24,7 @@
 {% set aria %}{% if described %} aria-describedby="{{ described | join(' ') }}"{% endif %}{% if f.error %} aria-invalid="true"{% endif %}{% endset %}
 <div class="field{% if f.error %} has-error{% endif %}"{% if show_when %} data-show-when="{{ show_when }}"{% endif %}>
   {% if f.widget == 'checkbox' %}
-  <div class="label-row"><label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}{{ aria }}><span class="switch-track"></span><span>{{ label }}</span></label>{{ tip }}</div>
+  <div class="label-row"><label class="switch"><input type="checkbox" name="{{ f.name }}" {{ no_pm_input }}{% if f.value %} checked{% endif %}{{ aria }}><span class="switch-track"></span><span>{{ label }}</span></label>{{ tip }}</div>
   {% else %}
   <div class="label-row"><label for="f-{{ f.name }}">{{ label }}</label>{{ tip }}</div>
   {% if f.widget == 'select' %}
@@ -41,10 +41,10 @@
   {% elif f.widget == 'password' %}
   {# a secret of a picture source, not a sign-in: no type="password", or password
      managers take the form for a sign-in (see common.py, no_pm_input) #}
-  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" class="secret" {{ secret_input }}{{ aria }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
+  <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" class="secret keeper-ignore" {{ secret_input }}{{ aria }}{% if has_password %} placeholder="{{ t('password_keep') }}"{% endif %}>
   {% elif f.widget == 'multi' %}
   <div class="checks" id="f-{{ f.name }}">
-    {% for s in sources %}<label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ s.id }}" {% if s.id in f.value %}checked{% endif %}> {{ s.name }}</label>{% else %}<span class="muted">{{ t('no_sources') }}</span>{% endfor %}
+    {% for s in sources %}<label class="check"><input type="checkbox" name="{{ f.name }}" value="{{ s.id }}" {{ no_pm_input }}{% if s.id in f.value %} checked{% endif %}> {{ s.name }}</label>{% else %}<span class="muted">{{ t('no_sources') }}</span>{% endfor %}
   </div>
   {% else %}
   <input id="f-{{ f.name }}" name="{{ f.name }}" type="text" value="{{ f.value }}" spellcheck="false" {{ no_pm_input }}{{ aria }}{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if options %} list="l-{{ f.name }}"{% endif %}>
@@ -69,7 +69,7 @@
   <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}" data-edit-label="{{ t('exclude_edit') }}">
     <div data-exclude-ui hidden>
       <div class="exclude-add">
-        <input id="f-exclude-add" type="text" autocomplete="off" spellcheck="false" placeholder="{{ t('exclude_placeholder') }}" {{ no_pm_input }}>
+        <input id="f-exclude-add" type="text" spellcheck="false" placeholder="{{ t('exclude_placeholder') }}" {{ no_pm_input }}>
         <button type="button" class="primary" data-exclude-add disabled>{{ icon('add') }}<span>{{ t('exclude_add') }}</span></button>
       </div>
       <div class="exclude-suggestions" data-exclude-suggestions hidden>

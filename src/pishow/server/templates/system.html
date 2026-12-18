@@ -208,7 +208,7 @@
   {{ m.field(notify_fields[0], 'notify') }}
   <div class="field{% if errors.telegram_token %} has-error{% endif %}" data-show-when="telegram=on">
     <div class="label-row"><label for="f-telegram_token">{{ t('f_notify_token') }}</label>{{ m.info(t('h_notify_token'), 'trouble', 'h-telegram_token') }}</div>
-    <input id="f-telegram_token" name="telegram_token" type="text" class="secret" aria-describedby="h-telegram_token" {{ secret_input }}{% if telegram_token_set %} placeholder="{{ t('password_keep') }}"{% endif %}>
+    <input id="f-telegram_token" name="telegram_token" type="text" class="secret keeper-ignore" aria-describedby="h-telegram_token" {{ secret_input }}{% if telegram_token_set %} placeholder="{{ t('password_keep') }}"{% endif %}>
     {% if errors.telegram_token %}<p class="error">{{ t('err_' ~ errors.telegram_token) }}</p>{% endif %}
   </div>
   {{ m.field(notify_fields[1], 'notify', show_when='telegram=on') }}
@@ -233,16 +233,16 @@
   <form {{ no_pm }} method="post" action="/settings/system/backup" class="form sub" data-download>
     <h3>{{ t('backup_secrets_title') }}</h3>
     <input type="hidden" name="action" value="export_secrets">
-    <div class="field"><label for="backup-password">{{ t('f_backup_password') }}</label><input id="backup-password" name="password" type="text" class="secret" minlength="8" required {{ secret_input }}></div>
-    <div class="field"><label for="backup-password2">{{ t('f_backup_password2') }}</label><input id="backup-password2" name="password2" type="text" class="secret" minlength="8" required {{ secret_input }}></div>
+    <div class="field"><label for="backup-password">{{ t('f_backup_password') }}</label><input id="backup-password" name="password" type="text" class="secret keeper-ignore" minlength="8" required {{ secret_input }}></div>
+    <div class="field"><label for="backup-password2">{{ t('f_backup_password2') }}</label><input id="backup-password2" name="password2" type="text" class="secret keeper-ignore" minlength="8" required {{ secret_input }}></div>
     <p class="help">{{ t('backup_secrets_help') }}</p>
     <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('backup_download_secrets') }}</span></button></div>
   </form>
   <form {{ no_pm }} method="post" action="/settings/system/backup" enctype="multipart/form-data" class="form sub">
     <h3>{{ t('backup_restore_title') }}</h3>
     <input type="hidden" name="action" value="restore">
-    <div class="field"><label for="backup-file">{{ t('f_backup_file') }}</label><input id="backup-file" name="file" type="file" accept=".json,application/json" required></div>
-    <div class="field"><label for="backup-restore-password">{{ t('f_backup_restore_password') }}</label><input id="backup-restore-password" name="password" type="text" class="secret" {{ secret_input }}></div>
+    <div class="field"><label for="backup-file">{{ t('f_backup_file') }}</label><input id="backup-file" name="file" type="file" accept=".json,application/json" required {{ no_pm_input }}></div>
+    <div class="field"><label for="backup-restore-password">{{ t('f_backup_restore_password') }}</label><input id="backup-restore-password" name="password" type="text" class="secret keeper-ignore" {{ secret_input }}></div>
     <p class="help">{{ t('backup_restore_help') }}</p>
     <div class="actions"><button type="submit" data-confirm-button="{{ t('backup_restore_confirm') }}">{{ icon('upload') }}<span>{{ t('backup_restore') }}</span></button></div>
   </form>
@@ -285,8 +285,8 @@
   <form {{ no_pm }} method="post" enctype="multipart/form-data" class="form">
     <input type="hidden" name="form" value="certificate">
     <p class="help">{{ m.info(t('cert_upload_help'), 'security') }} {{ t('cert_formats') }}</p>
-    <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
-    <div class="field"><div class="label-row"><label for="key">{{ t('cert_key_file') }}</label>{{ m.info(t('cert_key_help'), 'security', 'h-key') }}</div><input id="key" name="key" type="file" accept=".pem,.key" aria-describedby="h-key"></div>
+    <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required {{ no_pm_input }}>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
+    <div class="field"><div class="label-row"><label for="key">{{ t('cert_key_file') }}</label>{{ m.info(t('cert_key_help'), 'security', 'h-key') }}</div><input id="key" name="key" type="file" accept=".pem,.key" aria-describedby="h-key" {{ no_pm_input }}></div>
     <div class="actions">
       <button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('cert_upload') }}</span></button>
     </div>

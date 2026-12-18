@@ -11,7 +11,7 @@
   <ul class="mix" data-mix>
     {% for r in mix_rows %}
     <li data-count="{{ r.count }}" data-source="{{ r.src.id }}">
-      <label class="check"><input type="checkbox" name="sources" value="{{ r.src.id }}" {% if r.chosen %}checked{% endif %}> <span class="dot c{{ r.color }}"></span><strong>{{ r.src.name }}</strong></label>
+      <label class="check"><input type="checkbox" name="sources" value="{{ r.src.id }}" {{ no_pm_input }}{% if r.chosen %} checked{% endif %}> <span class="dot c{{ r.color }}"></span><strong>{{ r.src.name }}</strong></label>
       {% if not r.src.on_demand %}<span class="muted">{{ t('mix_pictures', n=r.count) }}</span>{% endif %}
       <output class="share" data-share aria-label="{{ t('mix_share') }}: {{ r.src.name }}">{{ r.share }}</output>
       <span class="mix-controls">

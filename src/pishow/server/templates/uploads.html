@@ -11,7 +11,7 @@
   <p class="help">{{ t('uploads_help') }}</p>
   <ul class="pick-grid">
     {% for p in pictures %}
-    <li><label><input type="checkbox" name="id" value="{{ p.id }}"><img loading="lazy" src="/api/v1/images/{{ p.id }}/thumb" alt=""><span title="{{ p.title or p.relpath }}">{{ p.title or p.relpath }}</span></label></li>
+    <li><label><input type="checkbox" name="id" value="{{ p.id }}" {{ no_pm_input }}><img loading="lazy" src="/api/v1/images/{{ p.id }}/thumb" alt=""><span title="{{ p.title or p.relpath }}">{{ p.title or p.relpath }}</span></label></li>
     {% endfor %}
   </ul>
   <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('uploads_delete') }}</span></button></div>

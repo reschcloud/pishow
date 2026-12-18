@@ -995,25 +995,45 @@ def test_ejected_cache_drive_can_be_used_again_without_replugging(client, monkey
     assert mounted == [True] and "The cache uses the USB drive again." in r.text
 
 
-def test_password_managers_only_see_sign_in_fields(client):
+def test_password_managers_only_see_sign_in_fields(client, tmp_path, monkeypatch):
     import re
 
+    from pishow import wifi
+    from pishow.server.forms import SOURCE_FIELDS
+
+    st = wifi.State(available=True, device=True, connected_ssid="Heim",
+                    networks=[wifi.Network("Cafe", 30, False)], saved=["Heim"])
+    monkeypatch.setattr(wifi, "state", lambda: st)
     login(client)
-    for url in ("/settings/system", "/settings/sources/local", "/settings/slideshow",
-                "/settings/sources/new?type=webdav"):
-        page = client.get(url).text
-        for form in re.findall(r"<form[^>]*>", page):
-            if 'action="/logout"' in form:
-                continue
-            assert 'data-lpignore="true"' in form or "password" in page[page.index(form):
-                                                                        page.index(form) + 400]
-        for field in re.findall(r"<input[^>]*>", page):
-            if 'type="hidden"' in field or 'type="checkbox"' in field or 'type="file"' in field:
-                continue
-            if 'name="current"' in field or 'name="password2"' in field or (
-                    'name="password"' in field and 'id="password"' in field):
+    client.post("/settings/sources", headers=ORIGIN, files={
+        "files": ("up.jpg", make_jpeg(tmp_path / "up" / "up.jpg").read_bytes(), "image/jpeg")})
+    pages = ["/", "/settings", "/settings/system", "/settings/sources",
+             "/settings/slideshow", "/settings/overlay", "/settings/display",
+             "/settings/sources/local", "/settings/wifi", "/settings/uploads"]
+    pages += [f"/settings/sources/new?type={ty}" for ty in SOURCE_FIELDS]
+    form_markers = ('autocomplete="off"', 'data-lpignore="true"', 'data-1p-ignore="true"',
+                    'data-bwignore="true"', 'data-protonpass-ignore="true"',
+                    'data-form-type="other"')
+    field_markers = form_markers
+    for url in pages:
+        r = client.get(url)
+        assert r.status_code == 200, url
+        page = r.text
+        for form in re.findall(r"<form\b[^>]*>", page):
+            if form == '<form method="post" class="form sub">':
                 continue  # the password change form is a sign-in form
-            assert 'autocomplete="off"' in field, field
+            for marker in form_markers:
+                assert marker in form, (url, form, marker)
+        for tag in re.findall(r"<(?:input|select|textarea)\b[^>]*>", page):
+            if 'type="hidden"' in tag:
+                continue
+            if 'type="password"' in tag:
+                assert url == "/settings/system", (url, tag)
+                assert re.search(r'id="(current|password|password2)"', tag), (url, tag)
+                continue
+            for marker in field_markers:
+                assert marker in tag, (url, tag, marker)
+            assert re.search(r'class="[^"]*\bkeeper-ignore\b[^"]*"', tag), (url, tag)
     assert 'autocomplete="current-password"' in client.get("/login").text
 
 
@@ -1034,10 +1054,11 @@ def test_only_sign_in_fields_are_password_fields(client):
         for field in re.findall(r'<input[^>]*type="password"[^>]*>', r.text):
             assert url == "/settings/system", (url, field)
             assert re.search(r'id="([^"]+)"', field).group(1) in sign_in, field
-        for field in re.findall(r'<input[^>]*class="secret"[^>]*>', r.text):
+        for field in re.findall(r'<input[^>]*class="[^"]*\bsecret\b[^"]*"[^>]*>', r.text):
             assert 'type="text"' in field and 'autocomplete="off"' in field, field
+            assert 'keeper-ignore' in field, field
     secret = client.get("/settings/sources/new?type=nextcloud_share").text
-    assert 'name="password" type="text" class="secret"' in secret
+    assert 'name="password" type="text" class="secret keeper-ignore"' in secret
 
 
 def test_show_on_frame_is_greyed_out_with_the_reason(client, paths):

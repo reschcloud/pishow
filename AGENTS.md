@@ -204,9 +204,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   to `save_config`; a stale snapshot is refused rather than overwriting another edit.
 - Password managers react only to the sign-in fields (`/login`, `/setup`, the password
   change): every other form gets `{{ no_pm }}`, every other input `{{ no_pm_input }}`
-  (`server/common.py`; checked by `tests/test_server.py`). `type="password"` only there:
-  managers ignore those attributes for password fields, so other secrets (source and WLAN
-  passwords, tokens) are text fields with `class="secret"` and `{{ secret_input }}`.
+  (`server/common.py`; checked by `tests/test_server.py`). This includes Keeper's CSS class
+  `keeper-ignore`; JavaScript-created inputs need the same attributes. `type="password"`
+  only there: managers ignore those attributes for password fields, so other secrets
+  (source and WLAN passwords, tokens) are text fields with `class="secret keeper-ignore"`
+  and `{{ secret_input }}`.
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
 - Forms that change something and reload the page answer a successful POST with a redirect

@@ -879,10 +879,15 @@
           li.classList.add("editing");
           var edit = document.createElement("input");
           edit.type = "text";
-          edit.className = "exclude-edit";
+          edit.className = "exclude-edit keeper-ignore";
           edit.value = draft;
           edit.autocomplete = "off";
           edit.spellcheck = false;
+          edit.setAttribute("data-lpignore", "true");
+          edit.setAttribute("data-1p-ignore", "true");
+          edit.setAttribute("data-bwignore", "true");
+          edit.setAttribute("data-protonpass-ignore", "true");
+          edit.setAttribute("data-form-type", "other");
           edit.setAttribute("aria-label", editLabel + ": " + term);
           edit.addEventListener("input", function () {
             draft = edit.value;
