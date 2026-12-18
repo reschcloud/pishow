@@ -194,6 +194,8 @@ class Source:
     every_n: int = field(default=0, metadata=_range(0, 1000))  # fetch every N (one picture); 0: off
     # picture address: its name and when it was fetched instead of the picture info
     caption: bool = True
+    # picture address: verify the HTTPS certificate of the server (ADR 0048)
+    verify_tls: bool = True
 
     @property
     def remote(self) -> bool:

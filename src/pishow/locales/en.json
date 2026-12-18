@@ -454,6 +454,8 @@
   "err_invalid_image_url": "Enter 1 address with http:// or https://.",
   "f_source_user__image_url": "User name (optional)",
   "h_source_user__image_url": "Only for addresses with a sign-in (HTTP Basic), for example a camera in your network.",
+  "f_source_verify_tls__image_url": "Verify the HTTPS certificate",
+  "h_source_verify_tls__image_url": "Off: also load pictures from servers with a self-signed certificate. Use only for trusted addresses in your own network.",
   "err_interval_too_short": "At least 5 minutes.",
   "err_invalid_number": "Enter a whole number from 0 to 1000.",
   "f_slideshow_duplicates": "Show similar pictures only once",
@@ -630,6 +632,7 @@
         "The picture source decides: a picture that is deleted there is also deleted on the frame at the next sync. A Dropbox link can keep such pictures on the frame (setting of the picture source). When you delete a picture source, the frame also deletes its pictures.",
         "Dropbox link: share the folder with “Anyone with the link” and paste the link. The frame downloads the whole folder at each sync.",
         "Picture address: the address of one picture, for example a webcam. The frame loads it shortly before it shows it.",
+        "Picture address with HTTPS: switch off “Verify the HTTPS certificate” only for trusted addresses, for example a camera with a self-signed certificate.",
         "Immich and PhotoPrism: self-hosted picture collections. Enter the address, API key or token and an optional album; the frame only reads and loads pictures into the cache when needed.",
         "Minimum rating: for each picture source, show only pictures with this number of stars or more.",
         "Picture address (webcam): the screen shows the name of the picture source and how long ago it fetched the picture, not the picture info. Switch this off on the page of the picture source."

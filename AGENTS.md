@@ -122,7 +122,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `sources/download.py` instead of rclone, inside the same sync job (ADR 0015). A picture
   address (`image_url`, `ON_DEMAND_TYPES`) is never synced: it has one row, and
   `cache.fetch` asks the address (ETag/date) when the display prepares it, 10 s before its
-  turn (ADR 0033). The largest file the frame loads is `system.max_file_mb`. `min_rating` per source filters the slideshow (`load_candidates`). `Source.enabled` is the only
+  turn (ADR 0033); `Source.verify_tls` can disable certificate checks for it (ADR 0048). The largest file the frame loads is `system.max_file_mb`. `min_rating` per source filters the slideshow (`load_candidates`). `Source.enabled` is the only
   switch of a source, set by the check boxes under Settings › Slideshow; a source that is
   off is not synced and keeps its rows (ADR 0032). `sync.py` runs one
   job at a time in a thread, then re-indexes; the display notices index changes itself

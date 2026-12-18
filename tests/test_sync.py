@@ -8,6 +8,7 @@ import threading
 import time
 import urllib.request
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -243,3 +244,18 @@ def test_picture_address_is_asked_just_when_it_is_needed(paths):
     with pytest.raises(config.ConfigError):
         config.validate_source(config.Source(id="y", type="webdav", url="https://x",
                                              interval_min=1), set())
+
+
+def test_picture_address_can_disable_tls_verification(monkeypatch):
+    import ssl
+
+    assert download._ssl_context(True) is None
+    context = download._ssl_context(False)
+    assert context.verify_mode == ssl.CERT_NONE and not context.check_hostname
+    calls = []
+    monkeypatch.setattr(download, "test_image",
+                        lambda *a, **k: calls.append((a, k)) or (True, ""))
+    src = config.Source(id="cam", name="Cam", type="image_url",
+                        url="https://cam.example/a.jpg", verify_tls=False)
+    assert rclone.run_test(src, Path("unused.conf")) == (True, "")
+    assert calls[-1][1]["verify_tls"] is False

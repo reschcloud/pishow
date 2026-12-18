@@ -53,3 +53,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0045](0045-telegram-photo-uploads.md) | Photos sent to the Telegram bot become uploads | accepted |
 | [0046](0046-immich-and-photoprism-sources.md) | Immich and PhotoPrism picture sources | accepted |
 | [0047](0047-adhoc-modes-in-live-view.md) | Temporary ad-hoc modes in the live view | accepted |
+| [0048](0048-optional-tls-check-for-picture-addresses.md) | Optional TLS certificate check for picture addresses | accepted |

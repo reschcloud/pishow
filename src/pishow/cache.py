@@ -469,7 +469,7 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
             path.parent.mkdir(parents=True, exist_ok=True)
             original = download.fetch_image(
                 src.url, path.parent, answer, cfg.system.max_file_mb * 1024 * 1024,
-                src.user, password, timeout=URL_TIMEOUT_S)
+                src.user, password, timeout=URL_TIMEOUT_S, verify_tls=src.verify_tls)
         except download.DownloadError as exc:
             stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
             raise FetchError(str(exc)) from exc

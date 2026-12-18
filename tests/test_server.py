@@ -945,6 +945,23 @@ def test_help_puts_expert_topics_last(client):
     assert page.index('id="trouble"') < page.index('class="group"')
 
 
+def test_image_url_can_disable_certificate_validation(client, paths):
+    login(client)
+    data = {"name": "Webcam", "url": "https://cam.example/a.jpg", "user": "",
+            "password": "", "verify_tls": "on", "caption": "on"}
+    r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, data=data,
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert config.load(paths.config_file).source("webcam").verify_tls is True
+    page = client.get("/settings/sources/webcam").text
+    assert 'name="verify_tls"' in page and "Verify the HTTPS certificate" in page
+    r = client.post("/settings/sources/webcam", headers=ORIGIN, data={
+        "name": "Webcam", "url": "https://cam.example/a.jpg", "user": "",
+        "password": "", "caption": "on"})
+    assert r.status_code == 200
+    assert config.load(paths.config_file).source("webcam").verify_tls is False
+
+
 def test_gallery_source_settings_and_connection_test(client, paths, monkeypatch):
     from pishow import config as config_mod
     from pishow.credentials import CredentialStore

@@ -454,6 +454,8 @@
   "err_invalid_image_url": "1 Adresse mit http:// oder https:// eingeben.",
   "f_source_user__image_url": "Benutzername (optional)",
   "h_source_user__image_url": "Nur für Adressen mit Anmeldung (HTTP Basic), z. B. eine Kamera im eigenen Netz.",
+  "f_source_verify_tls__image_url": "HTTPS-Zertifikat prüfen",
+  "h_source_verify_tls__image_url": "Aus: Auch Bilder von Servern mit selbst erstelltem Zertifikat laden. Nur für vertrauenswürdige Adressen im eigenen Netz verwenden.",
   "err_interval_too_short": "Mindestens 5 Minuten.",
   "err_invalid_number": "Ganze Zahl von 0 bis 1000 eingeben.",
   "f_slideshow_duplicates": "Ähnliche Bilder nur einmal zeigen",
@@ -630,6 +632,7 @@
         "Die Bildquelle ist maßgeblich: Ein Bild, das dort gelöscht wird, löscht der Bilderrahmen beim nächsten Abgleich auch. Ein Dropbox-Link kann solche Bilder auf dem Bilderrahmen behalten (Einstellung der Bildquelle). Beim Löschen einer Bildquelle löscht der Bilderrahmen auch ihre Bilder.",
         "Dropbox-Link: den Ordner mit „Jeder mit dem Link“ teilen und den Link einfügen. Der Bilderrahmen lädt den ganzen Ordner bei jedem Abgleich.",
         "Bild-Adresse: die Adresse eines einzelnen Bildes, z. B. einer Webcam. Der Bilderrahmen lädt es kurz bevor er es zeigt.",
+        "Bild-Adresse mit HTTPS: „HTTPS-Zertifikat prüfen“ nur für vertrauenswürdige Adressen ausschalten, z. B. für eine Kamera mit selbst erstelltem Zertifikat.",
         "Immich und PhotoPrism: selbst gehostete Fotosammlungen. Adresse, API-Schlüssel oder Token und optional Album eintragen; der Bilderrahmen liest nur und lädt Bilder bei Bedarf in den Cache.",
         "Mindestbewertung: pro Bildquelle nur Bilder mit mindestens so vielen Sternen zeigen.",
         "Bild-Adresse (Webcam): Der Bildschirm zeigt den Namen der Bildquelle und wie lange der Abruf her ist, nicht die Bildinfo. Das lässt sich auf der Seite der Bildquelle ausschalten."

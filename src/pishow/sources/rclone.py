@@ -151,7 +151,8 @@ def run_test(src: Source, conf: Path, timeout: float = 60) -> tuple[bool, str]:
         from pishow.sources import download
 
         return download.test_image(src.url, src.user,
-                                   download._source_password(src.id) if src.user else "")
+                                   download._source_password(src.id) if src.user else "",
+                                   verify_tls=src.verify_tls)
     if src.type in DOWNLOAD_TYPES:
         from pishow.sources import download
 

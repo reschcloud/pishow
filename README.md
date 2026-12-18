@@ -185,7 +185,9 @@ pictures out; that is the whole folder at every sync, so keep the interval long 
 one picture (also cameras in your network such as `http://192.168.1.20/snapshot.jpg`);
 add one source per address. There is no sync: the frame asks the address about 10
 seconds before the picture's turn and loads it again only when it changed. If the
-address does not answer, the frame skips the picture. To show a webcam regularly between the photos, set
+address does not answer, the frame skips the picture. For HTTPS addresses whose
+certificate is self-signed, “Verify the HTTPS certificate” can be switched off for that
+source. To show a webcam regularly between the photos, set
 "Fetch every … pictures" for it under **Settings › Slideshow**; the overlay
 placeholder `{age}` shows "5 min ago".
 

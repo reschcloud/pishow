@@ -21,6 +21,7 @@ import hashlib
 import os
 import posixpath
 import shutil
+import ssl
 import sys
 import tempfile
 import time
@@ -248,8 +249,21 @@ class _PictureRedirect(urllib.request.HTTPRedirectHandler):
         return redirect
 
 
-def _open_picture(request: urllib.request.Request, timeout: float):
-    return urllib.request.build_opener(_PictureRedirect()).open(request, timeout=timeout)
+def _ssl_context(verify: bool) -> ssl.SSLContext | None:
+    if verify:
+        return None
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
+
+
+def _open_picture(request: urllib.request.Request, timeout: float, verify_tls: bool = True):
+    handlers: list[urllib.request.BaseHandler] = [_PictureRedirect()]
+    context = _ssl_context(verify_tls)
+    if context is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=context))
+    return urllib.request.build_opener(*handlers).open(request, timeout=timeout)
 
 
 def _changed_at(last_modified: str | None, now: float) -> float:
@@ -265,7 +279,7 @@ def _changed_at(last_modified: str | None, now: float) -> float:
 
 def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
                 user: str = "", password: str = "", now: float | None = None,
-                timeout: float = TIMEOUT_S) -> Path | None:
+                timeout: float = TIMEOUT_S, verify_tls: bool = True) -> Path | None:
     """Fetch one picture address into ``dest``. Returns the new file, or None when it did
     not change (``state`` holds what the address answered last)."""
     now = time.time() if now is None else now
@@ -276,7 +290,7 @@ def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
         headers["If-Modified-Since"] = str(state["last_modified"])
     request = urllib.request.Request(url, headers=headers)
     try:
-        response = _open_picture(request, timeout)
+        response = _open_picture(request, timeout, verify_tls)
     except urllib.error.HTTPError as exc:
         if exc.code == 304:
             return None
@@ -333,11 +347,12 @@ def _source_password(source_id: str, paths: Any = None) -> str:
     return CredentialStore(file).load().source_passwords.get(source_id, "")
 
 
-def test_image(url: str, user: str = "", password: str = "") -> tuple[bool, str]:
+def test_image(url: str, user: str = "", password: str = "",
+               verify_tls: bool = True) -> tuple[bool, str]:
     """Ask the picture address once. Returns (ok, message)."""
     request = urllib.request.Request(url, headers=_headers(user, password))
     try:
-        with _open_picture(request, TIMEOUT_S) as response:
+        with _open_picture(request, TIMEOUT_S, verify_tls) as response:
             kind = response.headers.get_content_type()
             suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
     except urllib.error.HTTPError as exc:
