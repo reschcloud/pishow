@@ -55,6 +55,27 @@ def open_image(path: Path | str, target: tuple[int, int] | None = None) -> Image
     return img
 
 
+def fingerprint_image(img: Image.Image) -> str | None:
+    """A 64-bit difference hash of a picture (16 hex digits), used to find duplicates."""
+    try:
+        if img.format == "JPEG":
+            img.draft("RGB", (32, 32))
+        rgb = ImageOps.exif_transpose(img).convert("RGB").resize(
+            (9, 8), Image.Resampling.BILINEAR)
+        values = list(rgb.convert("L").tobytes())
+        bits = 0
+        for y in range(8):
+            row = y * 9
+            for x in range(8):
+                if values[row + x] > values[row + x + 1]:
+                    bits |= 1 << (y * 8 + x)
+        mean = rgb.resize((1, 1), Image.Resampling.BILINEAR).getpixel((0, 0))
+        return f"{bits:016x}{mean[0]:02x}{mean[1]:02x}{mean[2]:02x}"
+    except Exception:
+        log.debug("fingerprint failed", exc_info=True)
+        return None
+
+
 def _scaled(img: Image.Image, scale: float) -> Image.Image:
     size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
     if size == img.size:

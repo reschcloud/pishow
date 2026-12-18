@@ -118,6 +118,11 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE images ADD COLUMN artist TEXT
     """,
+    # 9: perceptual fingerprint for duplicate detection (ADR 0042)
+    """
+    ALTER TABLE images ADD COLUMN fingerprint TEXT;
+    CREATE INDEX images_fingerprint ON images(fingerprint)
+    """,
 ]
 
 

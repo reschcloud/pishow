@@ -47,3 +47,8 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0039](0039-root-owned-service-environment.md) | Keep the service environment in root-owned `/etc/pishow.env` | accepted, amends 0003 |
 | [0040](0040-fetch-interval-for-single-picture-sources.md) | Fetch interval only for picture sources with one picture | accepted |
 | [0041](0041-cache-scaling-and-jpeg-quality.md) | Cache scaling and JPEG quality are settings | accepted |
+| [0042](0042-duplicate-pictures.md) | Similar pictures are shown only once | accepted |
+| [0043](0043-long-unseen-order.md) | Slideshow order “Long unseen” | accepted |
+| [0044](0044-extended-schedule-and-dimming.md) | Weekday/weekend schedule, several windows per day and night dimming | accepted |
+| [0045](0045-telegram-photo-uploads.md) | Photos sent to the Telegram bot become uploads | accepted |
+| [0046](0046-immich-and-photoprism-sources.md) | Immich and PhotoPrism picture sources | accepted |

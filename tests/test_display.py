@@ -21,7 +21,8 @@ def app(paths, tmp_path, monkeypatch):
     monkeypatch.setenv("PISHOW_WINDOW_SIZE", "320x180")
     monkeypatch.setenv("PISHOW_SOCKET", str(tmp_path / "d.sock"))
     for i in range(4):
-        make_jpeg(tmp_path / "p" / f"{i}.jpg", exif={0x9003: f"2020:01:0{i + 1} 10:00:00"})
+        make_jpeg(tmp_path / "p" / f"{i}.jpg", color=(100 + 30 * i, 80, 120),
+                  exif={0x9003: f"2020:01:0{i + 1} 10:00:00"})
     (tmp_path / "p" / "bad.jpg").write_bytes(b"\xff\xd8 broken")
     cfg = config.Config(sources=[config.Source(id="p", name="P", path=str(tmp_path / "p"))])
     cfg.display.startup_info_s = 0

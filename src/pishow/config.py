@@ -24,13 +24,14 @@ import tomli_w
 
 log = logging.getLogger(__name__)
 
-ORDERS = ("shuffle", "newest", "oldest", "folder", "on_this_day")
+ORDERS = ("shuffle", "newest", "oldest", "folder", "on_this_day", "long_unseen")
 TRANSITIONS = ("fade", "none")
 FITS = ("blur", "contain", "cover", "auto")
 POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
 ROTATIONS = (0, 90, 180, 270)
 SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav", "sftp",
-                "smb")
+                "smb", "immich", "photoprism")
+GALLERY_TYPES = ("immich", "photoprism")
 DOWNLOAD_TYPES = ("dropbox_link",)  # fetched by sources/download.py, not rclone
 # no sync: the display loads the picture just before it shows it (ADR 0033)
 ON_DEMAND_TYPES = ("image_url",)
@@ -80,6 +81,7 @@ class Slideshow:
     mix: str = field(default="pictures", metadata=_choice(*MIXES))
     favorites: str = field(default="more", metadata=_choice(*BOOSTS))  # shuffle only
     new_pictures: str = field(default="normal", metadata=_choice(*BOOSTS))  # shuffle only
+    duplicates: bool = True  # show similar pictures only once (ADR 0042)
     # one text per line: pictures whose name, path or metadata hold one of them (any case)
     # are not loaded and not shown
     exclude: str = ""
@@ -117,9 +119,13 @@ class Display:
     rotation: int = field(default=0, metadata=_choice(*ROTATIONS))
     cec: bool = True
     schedule_enabled: bool = False
-    on_time: str = field(default="07:00", metadata={"pattern": _TIME})
-    off_time: str = field(default="23:00", metadata={"pattern": _TIME})
+    schedule_weekdays: str = "07:00-23:00"  # one window "HH:MM-HH:MM" per line
+    schedule_weekend: str = "07:00-23:00"
     sleep: bool = False  # suspend the Pi while the schedule has the display off (ADR 0011)
+    dim_enabled: bool = False  # darker picture at night (ADR 0044)
+    dim_from: str = field(default="22:00", metadata={"pattern": _TIME})
+    dim_to: str = field(default="07:00", metadata={"pattern": _TIME})
+    dim_pct: int = field(default=40, metadata=_range(0, 90))
     startup_info_s: int = field(default=15, metadata=_range(0, 600))
     # covered edges of the screen (frame, bezel, overscan): % of the height or width that
     # stays black; the picture, the text and the QR code fit into the rest
@@ -274,6 +280,13 @@ def _coerce(f: Any, value: Any, name: str) -> Any:
             value = [str(v) for v in value]
     except (TypeError, ValueError, OverflowError) as exc:
         raise ConfigError(name, "invalid") from exc
+    if name.endswith(("schedule_weekdays", "schedule_weekend")):
+        from pishow.schedule import parse_windows
+
+        try:
+            parse_windows(str(value))
+        except ValueError as exc:
+            raise ConfigError(name, "invalid") from exc
     meta = f.metadata
     if "choices" in meta and value not in meta["choices"]:
         raise ConfigError(name, "invalid_choice")
@@ -324,6 +337,13 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
                                     "qr_margin_x_pct": overlay.get("margin_x_pct", 2),
                                     "qr_margin_y_pct": overlay.get("margin_y_pct", 3)}}
     display = data.get("display")
+    if isinstance(display, dict) and "schedule_weekdays" not in display and (
+            "on_time" in display or "off_time" in display):
+        on = str(display.get("on_time", "07:00"))
+        off = str(display.get("off_time", "23:00"))
+        window = f"{on}-{off}"
+        data = {**data, "display": {**display, "schedule_weekdays": window,
+                                    "schedule_weekend": window}}
     if isinstance(display, dict) and display.get("language"):  # older: the screen only
         system = data.get("system") if isinstance(data.get("system"), dict) else {}
         if "language" not in system:
@@ -428,6 +448,16 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
             valid = False
         if not valid:
             raise ConfigError("url", "invalid_image_url")
+    elif src.type in GALLERY_TYPES:
+        try:
+            parts = urlsplit(src.url.strip())
+            valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ConfigError("url", "invalid_url")
+        if src.interval_min < MIN_INTERVAL_MIN:
+            raise ConfigError("interval_min", "interval_too_short")
     elif src.remote and src.interval_min < MIN_INTERVAL_MIN:
         raise ConfigError("interval_min", "interval_too_short")
     if src.type in ("sftp", "smb") and not src.host:

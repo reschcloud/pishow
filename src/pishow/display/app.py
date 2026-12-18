@@ -85,6 +85,7 @@ class DisplayApp:
         self.paused = False
         self.manual_on: bool | None = None  # set by the API; reset at the next schedule switch
         self.schedule_wanted: bool | None = None
+        self.dimmed = False
         self.is_on = True
         self.current: Prepared | None = None
         self.shown_at = 0.0  # monotonic
@@ -146,7 +147,8 @@ class DisplayApp:
         self._offline_seen = self._offline_sources()
         addresses = {s.id for s in self.cfg.sources if s.enabled and s.on_demand}
         return load_candidates(self.conn, self._sources(), self.cfg.slideshow.exclude_terms(),
-                               self._offline_seen, addresses)
+                               self._offline_seen, addresses,
+                               duplicates=self.cfg.slideshow.duplicates)
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()
@@ -286,6 +288,7 @@ class DisplayApp:
         if self.current:
             self._rerender_current()
         self.next_change = self.shown_at + self.cfg.slideshow.interval_s
+        self._update_dim()
         self._update_power()
         self.needs_redraw = True
 
@@ -531,6 +534,17 @@ class DisplayApp:
             return self.frame_overlay
         return self.frame_plain
 
+    def _dim_overlay(self, size: tuple[int, int]) -> Any:
+        import pygame
+
+        if not self.dimmed or self.cfg.display.dim_pct <= 0:
+            return None
+        alpha = round(255 * min(100, self.cfg.display.dim_pct) / 100)
+        overlay = pygame.Surface(size)
+        overlay.fill((0, 0, 0))
+        overlay.set_alpha(alpha)
+        return overlay
+
     def _blit(self, frame: Any) -> None:
         import pygame
 
@@ -538,6 +552,9 @@ class DisplayApp:
             return
         self.screen.surface.fill((0, 0, 0))
         self.screen.surface.blit(frame, (0, 0))
+        shade = self._dim_overlay(self.screen.surface.get_size())
+        if shade is not None:
+            self.screen.surface.blit(shade, (0, 0))
         pygame.display.flip()
         self.needs_redraw = False
 
@@ -548,6 +565,7 @@ class DisplayApp:
         duration = self.cfg.slideshow.transition_s
         start = time.monotonic()
         clock = pygame.time.Clock()
+        shade = self._dim_overlay(surface.get_size())
         while True:
             progress = (time.monotonic() - start) / duration
             if progress >= 1:
@@ -555,6 +573,8 @@ class DisplayApp:
             new.set_alpha(round(255 * progress))
             surface.blit(old, (0, 0))
             surface.blit(new, (0, 0))
+            if shade is not None:
+                surface.blit(shade, (0, 0))
             pygame.display.flip()
             pygame.event.pump()
             clock.tick(30)
@@ -690,10 +710,21 @@ class DisplayApp:
         wanted = self.schedule_wanted if self.schedule_wanted is not None else True
         return self.manual_on if self.manual_on is not None else wanted
 
+    def _update_dim(self) -> None:
+        d = self.cfg.display
+        now = datetime.now().time()
+        dimmed = bool(d.dim_enabled and d.dim_pct > 0
+                      and schedule.wanted_on(now, d.dim_from, d.dim_to))
+        if dimmed != self.dimmed:
+            self.dimmed = dimmed
+            self.needs_redraw = True
+
     def _update_power(self) -> None:
         d = self.cfg.display
+        self._update_dim()
         if d.schedule_enabled and system.time_synchronized():
-            wanted = schedule.wanted_on(datetime.now().time(), d.on_time, d.off_time)
+            wanted = schedule.wanted_on_schedule(
+                datetime.now(), d.schedule_weekdays, d.schedule_weekend)
             if self.schedule_wanted is not None and wanted != self.schedule_wanted:
                 self.manual_on = None  # a schedule switch ends a manual override
             self.schedule_wanted = wanted
@@ -733,7 +764,8 @@ class DisplayApp:
             return
         s = self.cfg.system
         window = (s.update_from, s.update_until) if s.auto_update and s.update_check else None
-        seconds = schedule.sleep_seconds(datetime.now(), d.on_time, d.off_time, window)
+        seconds = schedule.sleep_seconds_schedule(
+            datetime.now(), d.schedule_weekdays, d.schedule_weekend, window)
         if seconds is None or not system.suspend_available():
             return
         log.info("suspending for %d s", seconds)

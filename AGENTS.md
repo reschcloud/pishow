@@ -64,8 +64,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time,
   in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034).
-  It also does the on/off schedule, suspend while the screen is off on the Pi 5
-  (`schedule.sleep_seconds`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
+  It also does the weekday/weekend on/off schedule with several windows per day, night
+  dimming (`dim_*`, ADR 0044), suspend while the screen is off on the Pi 5
+  (`schedule.sleep_seconds_schedule`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
   process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, only redirects to HTTPS) and HTTPS (`PISHOW_HTTPS_PORT`,
@@ -85,6 +86,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   result) in the six-line
   format of the standard with the frame name (`system.name`, else the host name) in
   line 2; sender and watcher threads in the server, token in `credentials.toml`.
+  `notify.Uploads` polls photos sent to the bot from the configured chats and stores
+  them as uploads (ADR 0045).
 - **Performance figures** (`stats.py`, ADR 0028): the server samples CPU, memory,
   temperature, card use and bytes written every 5 minutes into `stats`; every load from a
   picture source adds a row to `loads`; 31 days are kept. `server/charts.py` turns them
@@ -110,7 +113,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   out, on the card or
   a USB drive (`system.cache_dir`, ADR 0018; `usb.py` and the root helper `pishow-usb` set
   up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024;
-  `usb.Keeper` mounts it again when it is plugged in but not mounted, ADR 0036). The source is the truth: every listing is
+  `usb.Keeper` mounts it again when it is plugged in but not mounted, ADR 0036).
+  `sources/gallery.py` adds Immich and PhotoPrism as cached sources over their HTTP API
+  (ADR 0046); they are skipped by rclone config. The source is the truth: every listing is
   applied fully, a picture the source no longer has leaves the frame (ADR 0022). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
   as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links) are fetched by
@@ -126,7 +131,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   shows every image once per round. `mix = "weights"` picks the source by weight first,
   `every_n` brings a single-picture source's picture after N others; sources with several
   pictures do not have this option (ADR 0040). `peek_next` reserves the
-  pick that `next` returns (ADR 0017). Favorites and new pictures (`added_at` within 30 days) come
+  pick that `next` returns (ADR 0017). `long_unseen` sorts by the last showing from
+  `history` (ADR 0043). `slideshow.duplicates` collapses pictures with equal or similar
+  `images.fingerprint` (ADR 0042). Favorites and new pictures (`added_at` within 30 days) come
   2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
   addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038).
@@ -160,7 +167,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - A missing source folder (unmounted disk) keeps its rows; files that vanish *during*
   display are skipped, not marked broken. Only decode errors mark an image `broken`.
 - Sources are read only: rclone gets only `sync`/`copy` from the remote to the Pi,
-  `lsf`, `lsjson` and `cat`; never a command that writes to the remote.
+  `lsf`, `lsjson` and `cat`; never a command that writes to the remote. Immich and
+  PhotoPrism API access uses only list/download requests (ADR 0046).
 - Listings of remote folders are applied fully, also when they remove most pictures
   (ADR 0022); only a source that does not answer or answers with an error keeps its rows.
   Deleting a source always deletes its copy or cached pictures. The cache counts a drive

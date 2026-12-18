@@ -17,7 +17,7 @@
   {% if src.type == 'webdav' %}
   <p class="help webdav-help">{{ t('h_webdav_nextcloud') }}</p>
   <p class="banner info">{{ icon('info') }} <span>{{ t('webdav_share_hint') }} <a href="/settings/sources/new?type=nextcloud_share">{{ t('o_type_nextcloud_share') }}</a></span></p>
-  {% elif src.type in ('nextcloud_share', 'dropbox_link', 'image_url') %}
+  {% elif src.type in ('nextcloud_share', 'dropbox_link', 'image_url', 'immich', 'photoprism') %}
   {% set k = {'nextcloud_share': 'share_link'}.get(src.type, src.type) %}
   <details class="howto"{% if is_new %} open{% endif %}>
     <summary>{{ t(k ~ '_title') }}</summary>

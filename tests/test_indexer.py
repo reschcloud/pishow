@@ -11,7 +11,7 @@ from .conftest import make_jpeg
 def setup(paths, tmp_path):
     photos = tmp_path / "photos"
     make_jpeg(photos / "2020" / "a.jpg", exif={0x9003: "2020:01:02 03:04:05"})
-    make_jpeg(photos / "b.jpeg")
+    make_jpeg(photos / "b.jpeg", color=(10, 60, 120))
     (photos / "notes.txt").write_text("x")
     (photos / "broken.jpg").write_bytes(b"not a jpeg")
     make_jpeg(photos / ".hidden" / "c.jpg")

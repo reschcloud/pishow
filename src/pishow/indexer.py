@@ -31,7 +31,7 @@ THUMB_PX = 480
 # a larger preview (the live view: list 72 px wide, picture about 900 px)
 PREVIEW_PX = {"t": THUMB_PX, "l": 1600, "s": 160, "m": 960}
 PREVIEW_FROM = {"s": ("t", "l"), "m": ("l",)}
-META_REV = 2  # raise when read_metadata learns new fields: rows are read again
+META_REV = 3  # raise when read_metadata learns new fields: rows are read again
 SCAN_BATCH = 500
 LARGE_PX = PREVIEW_PX["l"]
 _SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
@@ -108,7 +108,7 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
     blank = {c: None for c in (
         "taken_at", "width", "height", "camera", "artist", "lens", "exposure_time", "f_number",
         "iso", "focal_length", "gps_lat", "gps_lon", "title", "description", "keywords",
-        "rating", "place",
+        "rating", "place", "fingerprint",
     ) if c not in row}
     row.update(blank)
     sets = ", ".join(f"{c} = :{c}" for c in row)

@@ -492,7 +492,8 @@ def _source_counts(c: Any, cfg: Any, show: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     addresses = {s.id for s in cfg.sources if s.on_demand}
     for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources},
-                                show.exclude_terms(), on_demand=addresses):
+                                show.exclude_terms(), on_demand=addresses,
+                                duplicates=show.duplicates):
         counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
     return counts
 
@@ -717,7 +718,11 @@ async def source_action(request: Request) -> Response:
             c.sync.request_rescan()
         return _redirect(f"/settings/sources/{src.id}")
     if action == "test":
-        if not src.remote:
+        if src.type in config_mod.GALLERY_TYPES:
+            from pishow.sources import gallery
+
+            result = await run_in_threadpool(gallery.test, src, c.paths)
+        elif not src.remote:
             folder = Path(src.path)
             if not folder.is_dir():
                 result = (False, i18n.t(language(request), "folder_missing"))

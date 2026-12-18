@@ -43,12 +43,12 @@ from typing import Any
 from PIL import Image
 
 from pishow import imaging, stats, usb
-from pishow.config import Config, Source
+from pishow.config import GALLERY_TYPES, Config, Source
 from pishow.paths import Paths
 
 log = logging.getLogger(__name__)
 
-CACHED_TYPES = ("nextcloud_share", "webdav", "sftp", "smb")  # folders rclone reads file by file
+CACHED_TYPES = ("nextcloud_share", "webdav", "sftp", "smb", *GALLERY_TYPES)  # remote lists
 FETCH_TIMEOUT_S = 45  # below the display's PREPARE_TIMEOUT_S (60 s)
 FRESH_S = 120  # a file loaded or written this recently is in use: eviction and clean-up wait
 PROBE_EVERY_S = 60
@@ -252,6 +252,7 @@ def read_fields(src: Source, full: Path, st: os.stat_result | None = None
     try:
         with Image.open(full) as img:
             md = read_metadata(img)
+            fingerprint = imaging.fingerprint_image(img)
     except Exception as exc:
         log.warning("cannot read %s: %s", full, exc)
         return "broken", {}
@@ -262,7 +263,7 @@ def read_fields(src: Source, full: Path, st: os.stat_result | None = None
         "f_number": md.f_number, "iso": md.iso, "focal_length": md.focal_length,
         "gps_lat": md.gps_lat, "gps_lon": md.gps_lon, "title": md.title,
         "description": md.description, "keywords": ", ".join(md.keywords) or None,
-        "rating": md.rating, "place": md.place,
+        "rating": md.rating, "place": md.place, "fingerprint": fingerprint,
     }
     if not md.taken_at and st is not None and src.type == "image_url":
         fields["taken_at"] = datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")
@@ -568,8 +569,16 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
 def stream_original(paths: Paths, src: Source, relpath: str,
                     chunk: int = 256 * 1024, *, max_bytes: int = 100 * 1024**2,
                     timeout: float = 60) -> Iterator[bytes]:
-    """The original file from its source, piece by piece (``rclone cat``; read only). It
-    is not stored: the cache keeps the copy in screen size."""
+    """The original file from its source, piece by piece (``rclone cat`` or the gallery
+    API; read only). It is not stored: the cache keeps the copy in screen size."""
+    if src.type in GALLERY_TYPES:
+        from pishow.sources import gallery
+
+        try:
+            yield from gallery.stream_original(src, relpath, paths, max_bytes, timeout)
+        except gallery.GalleryError as exc:
+            raise FetchError(str(exc), offline=str(exc) != "larger than the limit") from exc
+        return
     from pishow.sources import rclone
 
     try:

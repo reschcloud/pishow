@@ -107,6 +107,16 @@ def test_new_source_keeps_uploads_enabled(client, paths, tmp_path):  # noqa: F81
     assert loaded.source("uploads").enabled and loaded.source("examples") is None
 
 
+def test_telegram_photo_lands_in_uploads(client, paths, tmp_path):  # noqa: F811
+    core = client.app.state.core
+    data = make_jpeg(tmp_path / "tg" / "x.jpg").read_bytes()
+    name, error = core._store_telegram("telegram-1.jpg", io.BytesIO(data), len(data))
+    assert error == "" and name == "telegram-1.jpg"
+    cfg = config.load(paths.config_file)
+    assert cfg.source("uploads") is not None and cfg.source("uploads").enabled
+    assert core.counts().get("uploads") == 1
+
+
 def test_three_samples_are_shipped():
     assert [p.name for p in uploads.shipped()] == [
         "sample-1-las-vegas.jpg", "sample-2-isle-of-skye.jpg", "sample-3-alta.jpg"]

@@ -36,6 +36,9 @@ class Candidate:
     source_id: str = ""
     favorite: bool = False
     added_at: str | None = None  # ISO date-time when it came to the frame; None: long ago
+    fingerprint: str | None = None  # perceptual hash for duplicate detection
+    last_shown: str | None = None  # ISO date-time of the last showing
+    remote: bool = False  # from the cache rather than a local folder
 
 
 def shares(counts: Mapping[str, int], weights: Mapping[str, float],
@@ -70,7 +73,8 @@ def load_candidates(conn: sqlite3.Connection,
                     sources: Mapping[str, int] | Sequence[str],
                     exclude: Sequence[str] = (),
                     offline: Collection[str] = (),
-                    on_demand: Collection[str] = ()) -> list[Candidate]:
+                    on_demand: Collection[str] = (),
+                    duplicates: bool = True) -> list[Candidate]:
     """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
 
     ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
@@ -83,26 +87,103 @@ def load_candidates(conn: sqlite3.Connection,
     if not sources:
         return []
     clauses = " OR ".join(
-        "source_id = ?" if stars <= 0 else
-        "(source_id = ? AND (COALESCE(rating, 0) >= ? OR (remote = 1 AND meta_rev = 0)))"
+        "i.source_id = ?" if stars <= 0 else
+        "(i.source_id = ? AND (COALESCE(i.rating, 0) >= ? OR (i.remote = 1 AND i.meta_rev = 0)))"
         for stars in sources.values())
     params: list[Any] = []
     for source_id, stars in sources.items():
         params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
-        f"SELECT id, taken_at, source_id, remote, cached_at, favorite, added_at, "
-        f"{', '.join(EXCLUDE_COLUMNS)} "
-        f"FROM images WHERE status = 'ok' AND hidden = 0 AND ({clauses})",
+        f"SELECT i.id, i.taken_at, i.source_id, i.remote, i.cached_at, i.favorite, "
+        f"i.added_at, i.fingerprint, h.last_shown, "
+        f"{', '.join('i.' + c for c in EXCLUDE_COLUMNS)} "
+        "FROM images i LEFT JOIN (SELECT image_id, MAX(shown_at) AS last_shown "
+        "FROM history GROUP BY image_id) h ON h.image_id = i.id "
+        f"WHERE i.status = 'ok' AND i.hidden = 0 AND ({clauses})",
         params,
     ).fetchall()
-    return [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
-                      bool(r["favorite"]), r["added_at"])
-            for r in rows
-            if (r["source_id"] in on_demand or not excluded(r, exclude))
-            and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
+    out = [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
+                     bool(r["favorite"]), r["added_at"], r["fingerprint"], r["last_shown"],
+                     bool(r["remote"]))
+           for r in rows
+           if (r["source_id"] in on_demand or not excluded(r, exclude))
+           and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
+    return collapse_duplicates(out) if duplicates else out
+
+
+def _hamming(a: str, b: str) -> int:
+    """Bit distance of the difference hash; with the mean colour part in the fingerprint,
+    pictures with a very different colour are not similar."""
+    if len(a) >= 22 and len(b) >= 22:
+        for i in (16, 18, 20):
+            if abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) > 12:
+                return 999
+    return (int(a[:16], 16) ^ int(b[:16], 16)).bit_count()
+
+
+def _preferred(c: Candidate) -> tuple[Any, ...]:
+    """Which copy stays in the slideshow when pictures are duplicates."""
+    return (not c.favorite, c.remote, c.source_id.casefold(), c.folder_key.casefold(), c.id)
+
+
+def collapse_duplicates(candidates: list[Candidate]) -> list[Candidate]:
+    """Keep one picture per group of equal or similar fingerprints (Hamming <= 3)."""
+    if len(candidates) < 2:
+        return candidates
+    by_fp: dict[str, list[Candidate]] = {}
+    rest: list[Candidate] = []
+    for c in candidates:
+        if c.fingerprint:
+            by_fp.setdefault(c.fingerprint, []).append(c)
+        else:
+            rest.append(c)
+    if not by_fp:
+        return candidates
+    fps = list(by_fp)
+    parent = list(range(len(fps)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    # No two fingerprints at distance <= 3 can differ in all bits of all chunks.
+    masks = ((0, 13), (13, 13), (26, 13), (39, 13), (52, 12))
+    buckets: list[dict[int, list[int]]] = [{} for _ in masks]
+    values = [int(fp, 16) for fp in fps]
+    for i, value in enumerate(values):
+        for b, (shift, bits) in enumerate(masks):
+            buckets[b].setdefault((value >> shift) & ((1 << bits) - 1), []).append(i)
+    for i, fp in enumerate(fps):
+        seen: set[int] = set()
+        value = values[i]
+        for b, (shift, bits) in enumerate(masks):
+            key = (value >> shift) & ((1 << bits) - 1)
+            for j in buckets[b].get(key, ()):
+                if j <= i or j in seen:
+                    continue
+                seen.add(j)
+                if _hamming(fp, fps[j]) <= 3:
+                    union(i, j)
+    groups: dict[int, list[Candidate]] = {}
+    for i, fp in enumerate(fps):
+        groups.setdefault(find(i), []).extend(by_fp[fp])
+    kept = rest + [min(group, key=_preferred) for group in groups.values()]
+    order = {c.id: i for i, c in enumerate(candidates)}
+    kept.sort(key=lambda c: order[c.id])
+    return kept
 
 
 def _ordered(cands: list[Candidate], order: str) -> list[Candidate]:
+    if order == "long_unseen":
+        return sorted(cands, key=lambda c: (c.last_shown is not None, c.last_shown or "",
+                                            c.folder_key.casefold()))
     if order == "newest":
         dated = sorted((c for c in cands if c.taken_at), key=lambda c: c.taken_at or "",
                        reverse=True)

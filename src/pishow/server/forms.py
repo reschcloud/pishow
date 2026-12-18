@@ -29,6 +29,8 @@ SOURCE_FIELDS = {
              "min_rating"],
     "smb": ["name", "host", "share", "path", "user", "password", "domain", "port",
             "interval_min", "min_rating"],
+    "immich": ["name", "url", "path", "password", "interval_min", "min_rating"],
+    "photoprism": ["name", "url", "path", "user", "password", "interval_min", "min_rating"],
 }
 
 

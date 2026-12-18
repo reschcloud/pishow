@@ -4,7 +4,7 @@ import random
 from datetime import date
 from itertools import pairwise
 
-from pishow.playlist import Candidate, Playlist, shares
+from pishow.playlist import Candidate, Playlist, collapse_duplicates, shares
 
 
 def cands(n, dated=True):
@@ -105,6 +105,54 @@ def test_every_n_is_ignored_for_a_source_with_several_pictures():
         pl = Playlist(lambda: items, order, rng=random.Random(4), every={"cam": 4})
         picks = [pl.next() for _ in range(45)]
         assert {p for p in picks if p > 10} == {11, 12, 13}
+
+
+def test_long_unseen_puts_never_and_oldest_shown_first():
+    items = [
+        Candidate(1, None, "a/1.jpg", last_shown="2026-12-17T10:00:00+00:00"),
+        Candidate(2, None, "a/2.jpg", last_shown=None),
+        Candidate(3, None, "a/3.jpg", last_shown="2026-12-15T10:00:00+00:00"),
+    ]
+    pl = Playlist(lambda: items, "long_unseen")
+    assert [pl.next() for _ in range(3)] == [2, 3, 1]
+
+
+def test_duplicate_fingerprints_are_shown_once_and_favorites_win():
+    items = [
+        Candidate(1, None, "a/1.jpg", "local", fingerprint="0000000000000000"),
+        Candidate(2, None, "b/2.jpg", "cloud", fingerprint="0000000000000000", remote=True),
+        Candidate(3, None, "a/3.jpg", "local", favorite=True,
+                  fingerprint="ffffffffffffffff"),
+        Candidate(4, None, "a/4.jpg", "local", fingerprint="fffffffffffffffe"),
+        Candidate(5, None, "a/5.jpg", "local", fingerprint=None),
+    ]
+    kept = collapse_duplicates(items)
+    assert sorted(c.id for c in kept) == [1, 3, 5]
+    pl = Playlist(lambda: kept, "folder")
+    assert sorted(pl.next() for _ in range(3)) == [1, 3, 5]
+
+
+def test_duplicates_can_be_switched_off(paths, tmp_path):
+    from pishow import config, db
+    from pishow.indexer import Indexer
+    from pishow.playlist import load_candidates
+
+    from .conftest import make_jpeg
+
+    folder = tmp_path / "pics"
+    make_jpeg(folder / "a.jpg", size=(100, 80), color=(10, 100, 200))
+    (folder / "b.jpg").write_bytes((folder / "a.jpg").read_bytes())
+    cfg = config.Config(sources=[config.Source(id="local", name="L", path=str(folder))])
+    conn = db.open_db(paths.database)
+    Indexer(paths, conn).scan(cfg)
+    rows = {r["relpath"]: r for r in conn.execute(
+        "SELECT id, relpath, favorite, fingerprint FROM images")}
+    assert rows["a.jpg"]["fingerprint"] == rows["b.jpg"]["fingerprint"]
+    assert len(load_candidates(conn, ["local"])) == 1
+    assert len(load_candidates(conn, ["local"], duplicates=False)) == 2
+    conn.execute("UPDATE images SET favorite = 1 WHERE id = ?", (rows["b.jpg"]["id"],))
+    kept = load_candidates(conn, ["local"])
+    assert [c.id for c in kept] == [rows["b.jpg"]["id"]]
 
 
 def test_shares():

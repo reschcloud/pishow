@@ -94,12 +94,13 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   in the slideshow; delete them there or switch the source off under Slideshow.
 - Sources: folders on the Pi or a USB disk; a Nextcloud/ownCloud share link (read-only),
   a Dropbox link, picture addresses (webcams, single files on the web),
-  Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB). The source is the truth: the
+  Nextcloud/ownCloud/WebDAV, SFTP, Windows shares (SMB), Immich and PhotoPrism. The source is the truth: the
   frame lists it at an interval, loads each picture when it shows it and removes what was
   deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "on this day"; sources mixed by weight with a slider and a bar of the shares;
+  folder, "on this day", "long unseen"; similar pictures shown only once; sources mixed
+  by weight with a slider and a bar of the shares;
   a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 2 or 4
   times as often; hide single pictures from the live view; cross-fade; whole picture with a blurred background, black bars
   or cropped, or landscape filling the screen and portrait on a blurred background;
@@ -113,8 +114,9 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   follows the frame in real time and shows at once that a button works. Installable as
   an app.
 - Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
-  daily schedule. On a Raspberry Pi 5 it can also put the whole Pi to sleep while the
-  display is off ([Sleep](#sleep-raspberry-pi-5)).
+  schedule with separate windows for weekdays and weekends and several windows per day;
+  can dim the picture at night. On a Raspberry Pi 5 it can also put the whole Pi to sleep
+  while the display is off ([Sleep](#sleep-raspberry-pi-5)).
 - REST API for scripts and home automation, including shutdown and restart
   ([docs/api.md](docs/api.md)); Settings › System › For experts › Commands lists the most used commands ready to copy.
 - Large remote folders: the frame reads only the list and loads each picture when it
@@ -134,7 +136,8 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   (off until you switch it on), and rolls back if the new version does not start.
 - Telegram messages when a picture source fails, the SD card is almost full, the screen
   shows no pictures, an automatic update starts or an update ended (Settings › System ›
-  Notifications; off until you set it up).
+  Notifications; off until you set it up). Photos sent to the bot from the configured
+  chats go to “Uploaded pictures”.
 - Settings › System shows the use of SD card, memory, cache, CPU and temperature as bars,
   and charts of the last 24 hours or 30 days: loading time from picture sources, data
   written to the SD card, CPU, memory and temperature.
@@ -311,7 +314,7 @@ your own certificate authority for the name of the frame.
 
 ### Cache
 
-Nextcloud, WebDAV, SFTP and SMB folders are not copied. A sync reads only the list of
+Nextcloud, WebDAV, SFTP, SMB, Immich and PhotoPrism folders are not copied. A sync reads only the list of
 pictures; the frame loads a picture when it shows it (the next 3 while the current one is
 on screen), reads its picture info and by default keeps a copy scaled to the screen.
 A larger screen later loads the pictures again. Loaded pictures stay in the cache until it

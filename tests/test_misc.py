@@ -4,6 +4,8 @@ import json
 from datetime import time
 from importlib import resources
 
+import pytest
+
 from pishow import db, i18n, schedule
 from pishow.config import Source
 from pishow.credentials import hash_password, verify_password
@@ -43,6 +45,30 @@ def test_schedule():
     assert schedule.wanted_on(time(0, 30), "07:00", "01:00")
     assert not schedule.wanted_on(time(3), "07:00", "01:00")
     assert schedule.wanted_on(time(3), "07:00", "07:00")
+
+
+def test_extended_schedule_with_weekdays_and_windows():
+    from datetime import datetime
+
+    from pishow import schedule
+
+    assert schedule.parse_windows("07:00-12:00\n14:00-23:00") == [
+        (time(7), time(12)), (time(14), time(23))]
+    with pytest.raises(ValueError):
+        schedule.parse_windows("07:00")
+    friday, saturday, monday = (datetime(2026, 12, 18, 12, 0), datetime(2026, 12, 19, 12, 0),
+                               datetime(2026, 12, 21, 12, 0))
+    weekdays, weekend = "07:00-12:00\n14:00-23:00", "08:00-23:00"
+    assert not schedule.wanted_on_schedule(friday, weekdays, weekend)  # gap 12-14
+    assert schedule.wanted_on_schedule(saturday, weekdays, weekend)
+    assert schedule.wanted_on_schedule(monday.replace(hour=10), weekdays, weekend)
+    # a cross-midnight window on Sunday stays on Monday after midnight
+    assert schedule.wanted_on_schedule(datetime(2026, 12, 21, 0, 30), weekdays,
+                                       "08:00-02:00")
+    assert not schedule.wanted_on_schedule(datetime(2026, 12, 21, 2, 30), weekdays,
+                                           "08:00-02:00")
+    assert schedule.wanted_on_schedule(datetime(2026, 12, 21, 0, 30),
+                                       "07:00-23:00", "20:00-02:00")
 
 
 def test_password_hash():
@@ -268,6 +294,7 @@ def test_sleep_seconds():
     # not worth it a few minutes before the on time; equal times: never off
     assert schedule.sleep_seconds(datetime(2026, 12, 17, 6, 57), "07:00", "23:00") is None
     assert schedule.sleep_seconds(night, "07:00", "07:00") is None
+    assert schedule.sleep_seconds_schedule(night, "07:00-23:00", "08:00-23:00") == 7.5 * 3600
 
 
 def test_suspend_available_and_helper_call(monkeypatch, tmp_path):

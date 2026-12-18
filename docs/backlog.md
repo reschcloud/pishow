@@ -30,6 +30,12 @@ go into an ADR.
 - [ ] Read-only root file system (overlayfs) guide or installer option.
 - [ ] MQTT / Home Assistant discovery.
 - [ ] Ready-made SD card image (pi-gen).
+- [ ] Temporarily hide a picture from the live view or picture page: for 1 day or 1 week,
+      instead of adding its path to the word filter for good.
+- [ ] Favorites or guest mode in the live view: temporarily play only favorites, then
+      return to the normal slideshow.
+- [ ] Seasonal or date-based slideshow rules: for example show pictures from a Christmas
+      folder in December or a holiday folder in July.
 
 ## Ideas, not decided
 

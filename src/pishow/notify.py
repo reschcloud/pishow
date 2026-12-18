@@ -24,6 +24,7 @@ import html
 import json
 import logging
 import queue
+import tempfile
 import threading
 import time
 import urllib.error
@@ -44,6 +45,8 @@ ATTEMPTS = 3
 WATCH_S = 60
 DISPLAY_DOWN_CHECKS = 3  # minutes without an answer before the display counts as down
 UPDATE_RECENT = timedelta(hours=2)  # older update results are not news after a restart
+FILE_API = "https://api.telegram.org/file"
+UPLOAD_POLL_S = 15
 
 
 def format_message(status: str, message: str, instance: str,
@@ -106,6 +109,145 @@ def find_chats(token: str, opener: Callable[..., Any] = urllib.request.urlopen) 
             if isinstance(chat, dict) and "id" in chat and str(chat["id"]) not in chats:
                 chats.append(str(chat["id"]))
     return chats
+
+
+class Uploads:
+    """Receives photos sent to the Telegram bot from the configured chats (ADR 0044)."""
+
+    def __init__(self, state_file: Path,
+                 settings: Callable[[], tuple[bool, str, list[str], str]],
+                 store: Callable[[str, Any, int], tuple[str, str]],
+                 opener: Callable[..., Any] = urllib.request.urlopen) -> None:
+        self.state_file = state_file
+        self.settings = settings
+        self.store = store
+        self.opener = opener
+        self.offset = self._load_offset()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def _load_offset(self) -> int | None:
+        try:
+            data = json.loads(self.state_file.read_text())
+            value = data.get("offset") if isinstance(data, dict) else None
+            return int(value) if isinstance(value, int) and value >= 0 else None
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def _save_offset(self) -> None:
+        if self.offset is None:
+            return
+        tmp = self.state_file.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps({"offset": self.offset}))
+            tmp.replace(self.state_file)
+        except OSError as exc:
+            log.warning("telegram uploads: cannot write state: %s", exc)
+
+    @staticmethod
+    def _url(method: str, token: str, params: dict[str, Any] | None = None) -> str:
+        url = f"{API}/bot{token}/{method}"
+        return f"{url}?{urllib.parse.urlencode(params)}" if params else url
+
+    def _get_json(self, url: str, token: str) -> dict[str, Any]:
+        try:
+            with self.opener(urllib.request.Request(url), timeout=TIMEOUT_S) as response:
+                data = json.load(response)
+        except Exception as exc:
+            raise RuntimeError(type(exc).__name__) from None
+        if not isinstance(data, dict) or not data.get("ok"):
+            raise RuntimeError("telegram answer was not ok")
+        return data
+
+    def poll_once(self) -> int:
+        """Process pending updates; returns how many photos were saved."""
+        on, token, chats, _name = self.settings()
+        if not (on and token and chats):
+            return 0
+        allowed = {str(c).strip().lower() for c in chats}
+        params: dict[str, Any] = {"timeout": 0}
+        if self.offset is not None:
+            params["offset"] = self.offset + 1
+        saved = 0
+        try:
+            data = self._get_json(self._url("getUpdates", token, params), token)
+        except RuntimeError as exc:
+            log.warning("telegram uploads: %s", exc)
+            return 0
+        updates = data.get("result")
+        if not isinstance(updates, list):
+            return 0
+        for update in updates:
+            if not isinstance(update, dict):
+                continue
+            update_id = update.get("update_id")
+            if isinstance(update_id, int) and not isinstance(update_id, bool) and (
+                    self.offset is None or update_id > self.offset):
+                self.offset = update_id
+            message = update.get("message") or update.get("channel_post")
+            if not isinstance(message, dict):
+                continue
+            chat = message.get("chat")
+            if not isinstance(chat, dict):
+                continue
+            cid = str(chat.get("id", "")).strip().lower()
+            username = str(chat.get("username", "")).strip().lower()
+            if cid not in allowed and (not username or f"@{username}" not in allowed):
+                continue
+            photos = message.get("photo")
+            if not isinstance(photos, list) or not photos:
+                continue
+            candidates = [p for p in photos if isinstance(p, dict) and p.get("file_id")]
+            if not candidates:
+                continue
+            best = max(candidates, key=lambda p: (
+                int(p.get("file_size") or 0),
+                int(p.get("width") or 0) * int(p.get("height") or 0)))
+            try:
+                info = self._get_json(
+                    self._url("getFile", token, {"file_id": str(best["file_id"])}), token)
+                result = info.get("result")
+                file_path = result.get("file_path") if isinstance(result, dict) else None
+                if not isinstance(file_path, str) or not file_path:
+                    continue
+                with self.opener(
+                        urllib.request.Request(f"{FILE_API}/bot{token}/{file_path}"),
+                        timeout=TIMEOUT_S) as response, \
+                        tempfile.SpooledTemporaryFile(max_size=1024 * 1024) as tmp:
+                    size = 0
+                    while chunk := response.read(64 * 1024):
+                        tmp.write(chunk)
+                        size += len(chunk)
+                    if not size:
+                        continue
+                    tmp.seek(0)
+                    stamp = datetime.fromtimestamp(
+                        int(message.get("date") or time.time()), UTC
+                    ).strftime("%Y%m%d-%H%M%S")
+                    _stored, error = self.store(f"telegram-{stamp}.jpg", tmp, size)
+                    if not error:
+                        saved += 1
+            except Exception as exc:
+                log.warning("telegram uploads: %s", type(exc).__name__)
+        if updates:
+            self._save_offset()
+        return saved
+
+    def start(self) -> threading.Thread:
+        def loop() -> None:
+            while not self._stop.is_set():
+                try:
+                    self.poll_once()
+                except Exception:  # never let the uploader die
+                    log.exception("telegram uploads")
+                self._stop.wait(UPLOAD_POLL_S)
+
+        self._thread = threading.Thread(target=loop, name="telegram-uploads", daemon=True)
+        self._thread.start()
+        return self._thread
+
+    def stop(self) -> None:
+        self._stop.set()
 
 
 class Notifier:

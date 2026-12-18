@@ -59,8 +59,8 @@ def test_invalid_source_is_skipped():
 
 def test_strict_raises():
     with pytest.raises(config.ConfigError) as err:
-        config.from_dict({"display": {"on_time": "25:00"}}, strict=True)
-    assert err.value.field == "display.on_time"
+        config.from_dict({"display": {"schedule_weekdays": "25:00-07:00"}}, strict=True)
+    assert err.value.field == "display.schedule_weekdays"
 
 
 def test_short_intervals_of_older_releases_become_the_minimum(tmp_path):
@@ -91,3 +91,10 @@ def test_older_picture_addresses_and_file_limits():
     assert cfg.source("cam").url == "https://a.example/1.jpg"  # the first address stays
     assert cfg.system.max_file_mb == 300  # the largest limit of before (ADR 0033)
     assert config.from_dict({}).system.max_file_mb == 100
+
+
+def test_old_display_times_become_weekday_and_weekend_schedule():
+    cfg = config.from_dict({"display": {"on_time": "06:00", "off_time": "22:00"}})
+    assert cfg.display.schedule_weekdays == "06:00-22:00"
+    assert cfg.display.schedule_weekend == "06:00-22:00"
+    assert cfg.display.dim_enabled is False

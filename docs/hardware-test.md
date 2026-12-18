@@ -34,6 +34,13 @@ version and the result. A model that failed is not listed; its failure goes into
       change something on the server, next sync picks it up.
 - [ ] Cache: the source page shows "N of M pictures"; cached files are scaled to the
       screen (`identify` or file size); "Empty the cache of this picture source" works.
+      Same pictures in two sources appear only once; "Long unseen" order starts with
+      pictures never or long not shown.
+- [ ] Immich and PhotoPrism: source with URL, API key/token and album lists pictures;
+      test connection, sync and a shown picture work. Telegram: sending a photo to the
+      bot from a configured chat adds it to Uploaded pictures.
+- [ ] Display schedule: weekday and weekend windows, a second window on the same day, and
+      night dimming at the set times.
       Turn scaling off: new cache files keep the original size. Change JPEG quality: new
       scaled files change their size.
       Delete half of a remote folder: the next sync removes these pictures from the frame.

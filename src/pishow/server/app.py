@@ -126,6 +126,7 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
             updatecheck.env_enabled() and core.config().system.update_check))
         core.updater.start()
         core.notifier.start()
+        core.telegram_uploads.start()
         core.watcher.start()
         core.sampler.start()
         core.usb_keeper.start()
@@ -136,6 +137,7 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         core.watcher.stop()
         core.sampler.stop()
         core.usb_keeper.stop()
+        core.telegram_uploads.stop()
         core.sync.stop()
 
     static = CachedStatic(directory=str(PACKAGE_DIR / "server" / "static"))

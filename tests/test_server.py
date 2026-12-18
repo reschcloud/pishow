@@ -132,7 +132,8 @@ def test_settings_pages_render_and_save(client, paths):
     cfg = config.load(paths.config_file)
     assert (cfg.slideshow.interval_s, cfg.slideshow.order) == (45, "newest")
     assert [s.id for s in cfg.sources if s.enabled] == ["local"]
-    r = client.post("/settings/display", headers=ORIGIN, data={"on_time": "99:00"})
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "schedule_weekdays": "99:00-23:00"})
     assert r.status_code == 422
 
 
@@ -321,7 +322,7 @@ def test_settings_pages_are_compact(client, paths, monkeypatch):
     # the sections beside the page, help behind an "i" that links to the help page
     assert 'href="/settings/slideshow" aria-current="page"' in page
     assert '<a class="info" href="/help#slideshow">' in page
-    assert 'data-show-when="order=newest|oldest|folder"' in page
+    assert 'data-show-when="order=newest|oldest|folder|long_unseen"' in page
     assert 'class="primary" data-save>' in page  # app.js turns it on with a change
     r = client.post("/settings/overlay", headers=ORIGIN, data={
         "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
@@ -435,14 +436,44 @@ def test_sleep_setting_only_where_supported(client, paths, monkeypatch):
     monkeypatch.setattr(system, "suspend_available", lambda: True)
     assert 'name="sleep"' in client.get("/settings/display").text
     r = client.post("/settings/display", headers=ORIGIN, data={
-        "rotation": "0", "schedule_enabled": "on", "on_time": "07:00", "off_time": "23:00",
+        "rotation": "0", "schedule_enabled": "on",
+        "schedule_weekdays": "07:00-12:00\n14:00-23:00", "schedule_weekend": "08:00-23:00",
         "sleep": "on", "startup_info_s": "15"})
-    assert r.status_code == 200 and config.load(paths.config_file).display.sleep
+    assert r.status_code == 200
+    saved = config.load(paths.config_file).display
+    assert saved.sleep and saved.schedule_weekdays == "07:00-12:00\n14:00-23:00"
     # saving without the field (Pi without suspend) keeps the value
     monkeypatch.setattr(system, "suspend_available", lambda: False)
     client.post("/settings/display", headers=ORIGIN, data={
-        "rotation": "0", "on_time": "07:00", "off_time": "23:00", "startup_info_s": "15"})
+        "rotation": "0", "schedule_weekdays": "07:00-23:00",
+        "schedule_weekend": "08:00-23:00", "startup_info_s": "15"})
     assert config.load(paths.config_file).display.sleep
+
+
+def test_dim_and_extended_schedule_settings(client, paths):
+    login(client)
+    page = client.get("/settings/display").text
+    assert 'name="schedule_weekdays"' in page and 'name="schedule_weekend"' in page
+    assert 'name="dim_enabled"' in page and 'name="dim_pct"' in page
+    assert 'data-show-when="dim_enabled=on"' in page
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "rotation": "0", "schedule_enabled": "on",
+        "schedule_weekdays": "06:30-09:00\n17:00-23:30", "schedule_weekend": "08:00-01:00",
+        "dim_enabled": "on", "dim_from": "22:00", "dim_to": "07:00", "dim_pct": "55",
+        "startup_info_s": "15"})
+    assert r.status_code == 200
+    d = config.load(paths.config_file).display
+    assert (d.schedule_weekdays, d.schedule_weekend) == (
+        "06:30-09:00\n17:00-23:30", "08:00-01:00")
+    assert d.dim_enabled and (d.dim_from, d.dim_to, d.dim_pct) == (
+        "22:00", "07:00", 55)
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "schedule_weekdays": "07:00"})
+    assert r.status_code == 422
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "dim_pct": "95", "startup_info_s": "15"})
+    assert r.status_code == 422
+    assert config.load(paths.config_file).display.dim_pct == 55
 
 
 def test_moving_a_source_drops_its_copy(client, paths, monkeypatch):
@@ -561,7 +592,8 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
 
 def test_slideshow_fetch_interval_only_for_single_picture_sources(client, paths):
     c = client.app.state.core
-    make_jpeg(Path(config.load(paths.config_file).source("local").path) / "b.jpg")
+    make_jpeg(Path(config.load(paths.config_file).source("local").path) / "b.jpg",
+              color=(10, 60, 120))
     cfg = c.config()
     cfg.sources[0].every_n = 7
     c.save_config(cfg)
@@ -848,6 +880,46 @@ def test_help_puts_expert_topics_last(client):
     page = client.get("/help", headers={"accept-language": "en"}).text
     assert page.index('class="group"') < page.index('id="security"') < page.index('id="api"')
     assert page.index('id="trouble"') < page.index('class="group"')
+
+
+def test_gallery_source_settings_and_connection_test(client, paths, monkeypatch):
+    from pishow import config as config_mod
+    from pishow.credentials import CredentialStore
+    from pishow.sources import gallery
+
+    monkeypatch.setattr(gallery, "test", lambda src, p: (True, "0/1"))
+    login(client)
+    r = client.post("/settings/sources/new?type=immich", headers=ORIGIN, follow_redirects=False,
+                    data={"name": "Immich", "url": "https://photos.example.org",
+                          "path": "Holiday", "password": "api-key", "interval_min": "60",
+                          "min_rating": "0"})
+    assert r.status_code == 303
+    src = config_mod.load(paths.config_file).source("immich")
+    assert src is not None and src.type == "immich" and src.path == "Holiday"
+    assert CredentialStore(paths.credentials_file).load().source_passwords["immich"] == "api-key"
+    page = client.get("/settings/sources/immich").text
+    assert 'name="password"' in page and "Immich" in page
+    r = client.post("/settings/sources/immich/test", headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("?tested=1")
+    assert "Connection works" in client.get(r.headers["location"]).text
+    r = client.post("/settings/sources/new?type=photoprism", headers=ORIGIN,
+                    data={"name": "Prism", "url": "ftp://x", "path": "", "user": "",
+                          "password": "", "interval_min": "60", "min_rating": "0"})
+    assert r.status_code == 422
+    assert config_mod.load(paths.config_file).source("prism") is None
+
+
+def test_long_unseen_and_duplicate_settings(client, paths):
+    login(client)
+    page = client.get("/settings/slideshow").text
+    assert 'name="duplicates"' in page and "Long unseen" in page
+    form = {"interval_s": "30", "order": "long_unseen", "transition": "fade",
+            "transition_s": "1", "fit": "blur", "mix": "pictures",
+            "duplicates": "on", "sources": ["local"]}
+    r = client.post("/settings/slideshow", headers=ORIGIN, data=form)
+    assert r.status_code == 200
+    cfg = config.load(paths.config_file)
+    assert cfg.slideshow.order == "long_unseen" and cfg.slideshow.duplicates
 
 
 def test_cache_of_one_source_and_deleting_a_source_takes_its_pictures(client, paths,

@@ -1,6 +1,6 @@
 # 0011 – Suspend the Pi while the display schedule has it off (Raspberry Pi 5 family)
 
-- Status: accepted
+- Status: accepted; extended schedule windows and dimming by 0044
 - Date: 2026-12-16
 
 ## Context

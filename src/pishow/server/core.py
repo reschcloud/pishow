@@ -45,6 +45,8 @@ class Core:
         self.sync = SyncManager(paths, db.connect(paths.database), self.indexer,
                                 self.credentials, self.config)
         self.notifier = notify.Notifier(self._notify_settings)
+        self.telegram_uploads = notify.Uploads(
+            paths.data_dir / "telegram.json", self._notify_settings, self._store_telegram)
         self.updater = selfupdate.AutoUpdater(
             paths.data_dir, self.config, VERSION,
             on_start=lambda version: self.notifier.send_now(
@@ -72,6 +74,19 @@ class Core:
         name = cfg.system.name.strip() or socket.gethostname()
         return (cfg.notify.telegram, self.credentials.load().telegram_token,
                 cfg.notify.chat_id_list(), name)
+
+    def _store_telegram(self, filename: str, data: Any, size: int) -> tuple[str, str]:
+        max_bytes = min(uploads.MAX_FILE_BYTES, self.config().system.max_file_mb * 1024**2)
+        name, error = uploads.store(self.paths, filename, data, size, max_bytes)
+        if error:
+            return name, error
+        cfg = self.config()
+        new = uploads.with_source(cfg, self.paths)
+        if new != cfg:
+            self.save_config(new, True, base=cfg)
+        self.indexer.scan(self.config(), uploads.SOURCE_ID)
+        self.display("reload")
+        return name, ""
 
     def _sync_finished(self, src: Any, status: str, message: str) -> None:
         if status == "ok":
