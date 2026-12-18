@@ -183,8 +183,6 @@
   "f_source_min_rating": "Mindestbewertung",
   "h_source_min_rating": "0: alle Bilder. 1 bis 5: nur Bilder mit mindestens so vielen Sternen (aus den Bilddaten, z. B. aus Lightroom oder digiKam).",
   "f_overlay_qr_position": "Position",
-  "h_overlay_qr_position": "Mit dem Handy den QR-Code scannen, um die Live-Ansicht zu öffnen.",
-  "o_qr_position_off": "Aus",
   "o_qr_position_bottom-left": "Unten links",
   "o_qr_position_bottom-right": "Unten rechts",
   "o_qr_position_top-left": "Oben links",
@@ -518,6 +516,8 @@
   "cache_on_drive": "USB-Laufwerk {path}",
   "cache_drive_missing": "Laufwerk nicht gefunden. Der Bilderrahmen verwendet die SD-Karte.",
   "cache_drive_not_mounted": "Cache-Laufwerk nicht in Verwendung. Der Bilderrahmen verwendet so lange die SD-Karte und versucht von selbst, das Laufwerk wieder zu verwenden.",
+  "cache_drive_unplugged": "Cache-Laufwerk nicht angeschlossen. Der Bilderrahmen verwendet so lange die SD-Karte. Nach dem Einstecken verwendet er das Laufwerk wieder von selbst.",
+  "cache_drive_ejected": "Cache-Laufwerk ausgeworfen. Der Bilderrahmen verwendet so lange die SD-Karte. Zum Verwenden „Wieder verwenden“ wählen.",
   "cache_drive_not_writable": "Der Benutzer pishow darf auf dem Laufwerk nicht schreiben. Der Bilderrahmen verwendet die SD-Karte.",
   "cache_title": "Cache",
   "cache_help": "Bilder aus dem Netz bleiben gespeichert und erscheinen auch ohne Internet. Der Bilderrahmen speichert sie nur so groß wie der Bildschirm. So passen etwa 10-mal mehr Bilder in den Speicher. Die nächsten Bilder lädt er schon während des aktuellen Bildes.",
@@ -649,7 +649,7 @@
       "text": [
         "Die Bildinfo kommt aus den Daten im Bild. Der Text bestimmt, was der Bildschirm zeigt. Platzhalter stehen in geschweiften Klammern, z. B. {title}, {date} oder {place}. Ein Klick auf einen Platzhalter fügt ihn ein.",
         "Die Zeichnung über den Feldern zeigt den Text mit Beispieldaten in Größe, Position und Deckkraft. Sie ändert sich beim Einstellen sofort.",
-        "Ein QR-Code in einer Ecke öffnet die Live-Ansicht auf dem Handy. Er enthält die Adresse mit der IP-Adresse des Bilderrahmens. Ein anderer Inhalt ist einstellbar."
+        "Mit „QR-Code zeigen“ öffnet ein QR-Code in einer Ecke die Live-Ansicht auf dem Handy. Er enthält die Adresse mit der IP-Adresse des Bilderrahmens. Ein anderer Inhalt ist einstellbar."
       ],
       "links": [
         [
@@ -943,5 +943,9 @@
   "f_overlay_qr_margin_x_pct": "Abstand zum Seitenrand",
   "f_overlay_qr_margin_y_pct": "Abstand zum oberen oder unteren Rand",
   "f_overlay_qr_size_pct": "Größe",
-  "h_overlay_qr_size_pct": "Seite des QR-Codes in % der kürzeren Seite des Bildschirms."
+  "h_overlay_qr_size_pct": "Seite des QR-Codes in % der kürzeren Seite des Bildschirms.",
+  "show_now": "Jetzt zeigen",
+  "not_shown_short": "Der Bilderrahmen kann dieses Bild nicht zeigen. „Mehr“ sagt, warum.",
+  "f_overlay_qr": "QR-Code zeigen",
+  "h_overlay_qr": "Mit dem Handy den QR-Code scannen, um die Live-Ansicht zu öffnen."
 }

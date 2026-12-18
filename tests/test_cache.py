@@ -218,6 +218,18 @@ def test_usb_drive_holds_the_cache_and_the_card_takes_over_without_it(
     assert cache.drive_problem(cfg(cache_dir=str(tmp_path / "gone")), paths) == "missing"
     assert cache.drive_problem(cfg(), paths) is None
 
+    # the USB cache drive: pulled out, ejected, or plugged in and not mounted yet
+    label = tmp_path / "by-label"
+    monkeypatch.setattr(cache.usb, "MOUNT_POINT", stick)
+    monkeypatch.setattr(cache.usb, "LABEL_DEVICE", label)
+    usb_cfg = cfg(cache_dir=str(stick))
+    assert cache.drive_problem(usb_cfg, paths) == "unplugged"
+    label.touch()
+    assert cache.drive_problem(usb_cfg, paths) == "not_mounted"
+    cache.usb.ejected_flag(paths.data_dir).touch()
+    assert cache.drive_problem(usb_cfg, paths) == "ejected"
+    cache.usb.ejected_flag(paths.data_dir).unlink()
+
     # with the drive mounted, new pictures go there; a picture on the card stays usable
     make_jpeg(remote / "a.jpg")
     make_jpeg(remote / "b.jpg")

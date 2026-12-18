@@ -124,7 +124,7 @@ def test_overlay_settings_draw_the_distances(client, paths):
     r = client.post("/settings/overlay", headers=ORIGIN, data={
         "enabled": "on", "template": "{title}", "position": "top-right", "margin_x_pct": "10",
         "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "qr_position": "top-right", "qr_opacity_pct": "50", "qr_margin_x_pct": "10",
+        "qr": "on", "qr_position": "top-right", "qr_opacity_pct": "50", "qr_margin_x_pct": "10",
         "qr_margin_y_pct": "0", "qr_size_pct": "14"})
     assert config.load(paths.config_file).overlay.qr_opacity_pct == 50
     assert 'data-qr="" transform="translate(131.4 0.0)" opacity="0.5">' in r.text
@@ -200,6 +200,14 @@ def test_images(client, paths):
     assert client.get("/api/v1/images/999").status_code == 404
     page = client.get("/").text
     assert f"/api/v1/images/{image_id}/small" in page
+    # each picture of the list: show now, favorite, hide and "More" (its page)
+    item = page[page.index('<ul class="history card">'):]
+    assert 'action="/control/show" data-fetch data-expect="image"' in item
+    assert 'value="favorite"' in item and 'value="hide"' in item
+    assert f'class="button icon-only" href="/image/{image_id}" title="More"' in item
+    r = client.post(f"/image/{image_id}/mark", headers={**ORIGIN, "X-Requested-With": "fetch"},
+                    data={"mark": "favorite", "back": "/"})
+    assert r.status_code == 204
     assert 'class="history card"' in page and "1 August 2022" in page and "Fotos" in page
 
 
@@ -486,7 +494,8 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     from pishow import wifi
 
     st = wifi.State(available=True, device=True, connected_ssid="Heim",
-                    saved=["Heim", "Büro", "Oma"])
+                    saved=["netplan-wlan0-Heim", "Büro", "Oma"],
+                    ssids={"netplan-wlan0-Heim": "Heim", "Büro": "Büro", "Oma": "Oma"})
     calls = []
     monkeypatch.setattr(wifi, "state", lambda: st)
     monkeypatch.setattr(wifi, "order", lambda names: calls.append(names) or (True, ""))
@@ -495,9 +504,10 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     r = client.get("/settings/wifi")
     assert r.text.index("Heim") < r.text.index("Büro") < r.text.index("Oma")
     assert '<li class="pill on"><span class="dot"' in r.text  # names only, connected marked
+    assert "netplan-wlan0-Heim</span>" not in r.text and 'value="netplan-wlan0-Heim"' in r.text
     assert 'value="add" class="primary" disabled' in r.text  # three saved: no room
     client.post("/settings/wifi", headers=ORIGIN, data={"form": "up", "name": "Oma"})
-    assert calls == [["Heim", "Oma", "Büro"]]
+    assert calls == [["netplan-wlan0-Heim", "Oma", "Büro"]]
     r = client.post("/settings/wifi", headers=ORIGIN,
                     data={"form": "add", "ssid": "Neu", "password": "secret123"})
     assert r.status_code == 422 and "3" in r.text
@@ -957,7 +967,7 @@ def test_qr_field_shows_the_default_address(client, paths, monkeypatch):
     assert 'name="qr_text"' in page and 'value="https://192.0.2.5/"' in page
     form = {"enabled": "on", "template": "{title}", "position": "bottom-left",
             "margin_x_pct": "2", "margin_y_pct": "3", "size_pct": "3", "background_pct": "45",
-            "duration_s": "0", "qr_position": "off", "qr_opacity_pct": "100",
+            "duration_s": "0", "qr_position": "bottom-right", "qr_opacity_pct": "100",
             "qr_text": "https://192.0.2.5/"}
     assert client.post("/settings/overlay", headers=ORIGIN, data=form).status_code == 200
     assert config.load(paths.config_file).overlay.qr_text == ""  # stays the default

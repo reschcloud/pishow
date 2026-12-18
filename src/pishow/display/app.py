@@ -322,7 +322,7 @@ class DisplayApp:
         box = None
         ov = self.cfg.overlay
         qr_width = 0
-        if ov.qr_position != "off":
+        if ov.qr:
             try:
                 code = self._qr(ov, size)
                 if code is not None:
@@ -341,7 +341,7 @@ class DisplayApp:
                                             source.name if source else "",
                                             gps_place=ov.gps_place)
                     lines = overlay.render(ov.template, values)
-                reserve = qr_width if ov.qr_position == ov.position else 0
+                reserve = qr_width if ov.qr and ov.qr_position == ov.position else 0
                 box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background_pct,
                                   (ov.margin_x_pct, ov.margin_y_pct), reserve,
                                   font_name=ov.font, bold=ov.bold)

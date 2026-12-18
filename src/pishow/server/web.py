@@ -90,7 +90,8 @@ async def home(request: Request) -> Response:
     c = core(request)
     cfg = c.config()
     status = await status_data(request)
-    recent = [_summary(request, row) for row in c.recent(cfg.companion.recent_count)]
+    recent = [{**_summary(request, row), "not_shown": _not_shown(cfg, row)}
+              for row in c.recent(cfg.companion.recent_count)]
     display = status["display"]
     screen = display.get("screen") or {}
     portrait = (screen.get("width") or 16) < (screen.get("height") or 9)
@@ -236,6 +237,8 @@ async def image_mark(request: Request) -> Response:
         raise HTTPException(400)
     if not await run_in_threadpool(core(request).mark, image_id, **marks):
         raise HTTPException(404)
+    if _is_fetch(request):  # the live view loads its part again itself
+        return Response(status_code=204)
     back = str(form.get("back", ""))
     return _redirect(back if back == "/" else f"/image/{image_id}")
 

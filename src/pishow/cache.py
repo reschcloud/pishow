@@ -40,7 +40,7 @@ from typing import Any
 
 from PIL import Image
 
-from pishow import imaging, stats
+from pishow import imaging, stats, usb
 from pishow.config import Config, Source
 from pishow.paths import Paths
 
@@ -93,6 +93,11 @@ def drive_problem(cfg: Config, paths: Paths) -> str | None:
     if not cfg.system.cache_dir:
         return None
     folder = Path(cfg.system.cache_dir)
+    if folder == usb.MOUNT_POINT and not os.path.ismount(folder):
+        # the USB cache drive (ADR 0024): pulled out, ejected, or the keeper mounts it
+        if not usb.LABEL_DEVICE.exists():
+            return "unplugged"
+        return "ejected" if usb.ejected_flag(paths.data_dir).exists() else "not_mounted"
     try:
         if not folder.is_absolute() or not folder.is_dir():
             return "missing"

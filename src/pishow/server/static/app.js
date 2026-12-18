@@ -585,7 +585,8 @@
         document.fonts.load(wanted).then(draw, function () {});  // measure once it is there
       }
       var pos = (field("position") || {}).value || "bottom-left";
-      var qpos = (field("qr_position") || {}).value || "off";
+      var qrOn = diagram.closest("form").querySelector("[name=qr]");
+      var qpos = qrOn && !qrOn.checked ? "off" : (field("qr_position") || {}).value || "off";
       var switchEl = diagram.closest("form").querySelector("[name=enabled]");
       var enabled = switchEl ? switchEl.checked : true;
       var right = /right$/.test(pos), top = /^top/.test(pos);

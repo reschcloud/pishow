@@ -16,7 +16,7 @@
 {% set BH = (fs * 1.38 + (lines | length - 1) * fs2 * 1.38 if lines else 0) + fs %}
 {% set mx = [[(v.margin_x_pct or 0) | float, 0] | max, 25] | min * W / 100 %}
 {% set my = [[(v.margin_y_pct or 0) | float, 0] | max, 25] | min * H / 100 %}
-{% set pos = v.position or 'bottom-left' %}{% set qpos = v.qr_position or 'off' %}
+{% set pos = v.position or 'bottom-left' %}{% set qpos = (v.qr_position or 'bottom-right') if v.qr else 'off' %}
 {% set right = pos.endswith('right') %}{% set top = pos.startswith('top') %}
 {% set qmx = [[(v.qr_margin_x_pct or 0) | float, 0] | max, 25] | min * W / 100 %}
 {% set qmy = [[(v.qr_margin_y_pct or 0) | float, 0] | max, 25] | min * H / 100 %}

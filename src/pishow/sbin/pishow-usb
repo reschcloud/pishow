@@ -82,13 +82,14 @@ format() {
   echo "ok"
 }
 
+# the functions are not named like commands: a function "mount" would hide /bin/mount
 eject() {
   sync
   systemctl stop "$UNIT" || die "the cache drive is in use" 5
   echo "ok"
 }
 
-mount() {
+remount() {
   [ -e /dev/disk/by-label/pishow-cache ] || die "no cache drive connected" 2
   part=$(readlink -f /dev/disk/by-label/pishow-cache)
   if ! findmnt -rno TARGET "$part" >/dev/null 2>&1; then
@@ -106,6 +107,6 @@ mount() {
 case "${1:-}" in
   format) [ $# -eq 2 ] || die "usage: pishow-usb format DISK" 2; format "$2" ;;
   eject) [ $# -eq 1 ] || die "usage: pishow-usb eject" 2; eject ;;
-  mount) [ $# -eq 1 ] || die "usage: pishow-usb mount" 2; mount ;;
+  mount) [ $# -eq 1 ] || die "usage: pishow-usb mount" 2; remount ;;
   *) die "usage: pishow-usb format DISK | eject | mount" 2 ;;
 esac

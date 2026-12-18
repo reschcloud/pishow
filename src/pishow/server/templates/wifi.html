@@ -38,7 +38,7 @@
   {% else %}<p class="muted">{{ t('wifi_none_saved') }}</p>{% endif %}
 </section>
 {% set full = st.saved | length >= max_networks %}
-{% set saved_ssids = st.saved | map('extract', st.ssids) | list if st.ssids else st.saved %}
+{% set saved_ssids = [] %}{% for n in st.saved %}{% set _ = saved_ssids.append(st.ssids.get(n) or n) %}{% endfor %}
 <form {{ no_pm }} method="post" id="wifi-scan" hidden><input type="hidden" name="form" value="scan"></form>
 <form method="post" class="card form" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
   <h2>{{ t('wifi_add') }}</h2>

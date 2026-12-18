@@ -109,8 +109,11 @@ def drives() -> list[Drive]:
         result = subprocess.run(
             ["lsblk", "-J", "-b", "-o", "NAME,TYPE,TRAN,SIZE,VENDOR,MODEL,LABEL,MOUNTPOINT"],
             capture_output=True, text=True, timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("lsblk: %s", type(exc).__name__)  # a hanging drive blocks lsblk
         return []
+    if result.returncode != 0:
+        log.warning("lsblk: exit %d: %s", result.returncode, result.stderr.strip()[:200])
     return parse_lsblk(result.stdout, _system_disks())
 
 
@@ -151,7 +154,7 @@ def eject() -> str | None:
 
 def mount() -> str | None:
     """Use the connected cache drive again after it was ejected."""
-    error = _helper("mount", timeout=60)
+    error = _helper("mount", timeout=300)  # fsck of a large drive takes a while
     return "mount_failed" if error == "failed" else error
 
 

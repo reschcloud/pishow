@@ -141,7 +141,8 @@ button:active:not(:disabled), .button:active { transform: translateY(1px); }
   button.primary:hover:not(:disabled), .button.primary:hover { background: var(--accent-hover); color: var(--on-accent); }
   button.ghost:hover:not(:disabled), .button.ghost:hover { background: var(--surface-2); color: var(--text); }
   button.danger:hover:not(:disabled) { background: var(--danger); color: #fff; filter: brightness(1.08); }
-  .menu a:hover, .history a:hover { background: var(--surface-2); color: var(--text); }
+  .menu a:hover { background: var(--surface-2); color: var(--text); }
+  .history-actions .button:hover, .history-actions button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 }
 input[type=text], input[type=password], input[type=number], input[type=time], select, textarea {
   width: 100%; min-height: var(--ctl-h); padding: 8px 12px; border: 0;
@@ -196,7 +197,7 @@ input[type=file]::file-selector-button {
 .segmented { min-width: 0; margin: 0; padding: 0; border: 0; }
 .segmented legend { margin-bottom: 8px; padding: 0; font-weight: var(--fw); }
 .segmented-track {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px;
   border-radius: var(--radius-ctl); background: var(--surface-2);
 }
 .segmented-track label {
@@ -255,9 +256,20 @@ input[type=file]::file-selector-button {
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
 .history { list-style: none; padding: .35rem; margin: 0; }
-.history a { display: flex; align-items: center; gap: .9rem; padding: .5rem; border-radius: var(--radius-ctl); color: var(--text); }
+.history li { display: flex; align-items: center; gap: .9rem; padding: .5rem; }
+.history li + li { border-top: 1px solid var(--line); }
 .history img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
-.history a > span { display: flex; flex-direction: column; min-width: 0; }
+.history-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+/* buttons of a picture in the list: show now, favorite, hide, more (the picture page) */
+.history-actions { display: flex; gap: 4px; flex: none; margin-left: auto; }
+.history-actions form { display: contents; }
+.history-actions .button, .history-actions button { background: transparent; color: var(--muted); }
+.history-actions button.favorite { color: var(--accent-text); }
+@media (max-width: 560px) {
+  .history li { flex-wrap: wrap; }
+  .history-text { flex-basis: calc(100% - 72px - .9rem); }
+  .history-actions { width: 100%; justify-content: flex-end; margin-top: -4px; }
+}
 .history strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail h1 { overflow-wrap: anywhere; }
 .detail-img { display: block; min-height: min(40vh, 320px); border-radius: var(--radius-ctl); background: #000; }
@@ -596,7 +608,8 @@ button.pill-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%;
 /* picture info settings: the fields of the text or of the QR code */
 fieldset.group { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset.group > legend { font-weight: var(--fw); color: var(--muted); margin-bottom: 8px; padding: 0; }
-[data-edit-toggle] { margin-bottom: 16px; }
+/* the switch between picture info and QR code: a bar above the fields, then a line */
+[data-edit-toggle] { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 [data-edit-toggle]:not([hidden]) ~ fieldset.group > legend { display: none; }
 .preview [data-overlay-reset] { margin-top: 4px; }
 .diagram .qr-label { font-family: "DejaVu Sans", var(--font) !important; font-weight: 400 !important; fill: #111; }

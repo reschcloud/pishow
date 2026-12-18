@@ -174,7 +174,7 @@ def test_resume_detected(app, monkeypatch):
 
 def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     monkeypatch.setattr(app, "_urls", lambda: ["http://192.0.2.10:8080/", "http://f.local/"])
-    app.cfg.overlay.qr_position = "top-left"
+    app.cfg.overlay.qr, app.cfg.overlay.qr_position = True, "top-left"
     app.cfg.overlay.qr_margin_x_pct, app.cfg.overlay.qr_margin_y_pct = 2, 3
     run(app)
     prepared = app._prepare(app.current.image_id, (320, 180))

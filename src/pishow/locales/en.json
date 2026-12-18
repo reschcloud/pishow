@@ -183,8 +183,6 @@
   "f_source_min_rating": "Minimum rating",
   "h_source_min_rating": "0: all pictures. 1 to 5: only pictures with this number of stars or more (from the picture data, for example from Lightroom or digiKam).",
   "f_overlay_qr_position": "Position",
-  "h_overlay_qr_position": "Scan the QR code with a phone to open the live view.",
-  "o_qr_position_off": "Off",
   "o_qr_position_bottom-left": "Bottom left",
   "o_qr_position_bottom-right": "Bottom right",
   "o_qr_position_top-left": "Top left",
@@ -518,6 +516,8 @@
   "cache_on_drive": "USB drive {path}",
   "cache_drive_missing": "Drive not found. The frame uses the SD card.",
   "cache_drive_not_mounted": "Cache drive not in use. The frame uses the SD card meanwhile and tries to use the drive again by itself.",
+  "cache_drive_unplugged": "Cache drive not connected. The frame uses the SD card meanwhile. When you connect the drive again, the frame uses it by itself.",
+  "cache_drive_ejected": "Cache drive ejected. The frame uses the SD card meanwhile. To use the drive, select “Use again”.",
   "cache_drive_not_writable": "The user pishow does not have permission to write on the drive. The frame uses the SD card.",
   "cache_title": "Cache",
   "cache_help": "Pictures from the network stay stored and appear also without internet. The frame stores them only as large as the screen. So about 10 times more pictures fit. It loads the next pictures while it shows the current picture.",
@@ -649,7 +649,7 @@
       "text": [
         "The picture info comes from the data in the picture. The text sets what the screen shows. Placeholders are in curly brackets, for example {title}, {date} or {place}. Click a placeholder to put it in.",
         "The drawing above the fields shows the text with sample data in its size, position and opacity. It changes immediately while you set it.",
-        "A QR code in a corner opens the live view on a phone. It contains the address with the IP address of the frame. You can set other content."
+        "With “Show QR code”, a QR code in a corner opens the live view on a phone. It contains the address with the IP address of the frame. You can set other content."
       ],
       "links": [
         [
@@ -943,5 +943,9 @@
   "f_overlay_qr_margin_x_pct": "Distance from the side edge",
   "f_overlay_qr_margin_y_pct": "Distance from the top or bottom edge",
   "f_overlay_qr_size_pct": "Size",
-  "h_overlay_qr_size_pct": "Side of the QR code in % of the shorter side of the screen."
+  "h_overlay_qr_size_pct": "Side of the QR code in % of the shorter side of the screen.",
+  "show_now": "Show now",
+  "not_shown_short": "The frame cannot show this picture. “More” says why.",
+  "f_overlay_qr": "Show QR code",
+  "h_overlay_qr": "Scan the QR code with a phone to open the live view."
 }

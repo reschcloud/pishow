@@ -43,7 +43,6 @@ BOOSTS = ("normal", "more", "often")
 BOOST_VALUES = {"normal": 1.0, "more": 2.0, "often": 4.0}
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5
-QR_POSITIONS = ("off", *POSITIONS)
 # distances of the picture info and the QR code from the edges ("Reset" in the settings)
 MARGIN_X_PCT, MARGIN_Y_PCT = 6, 8
 # fonts of the picture info: "" the system font, or one shipped in server/static/fonts
@@ -102,7 +101,8 @@ class Overlay:
     background_pct: int = field(default=0, metadata=_range(0, 100))  # opacity of the box
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
     # the QR code has a place of its own (corner, distances, size)
-    qr_position: str = field(default="off", metadata=_choice(*QR_POSITIONS))  # web address
+    qr: bool = False  # the QR code with the address of the web interface
+    qr_position: str = field(default="bottom-right", metadata=_choice(*POSITIONS))
     qr_margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
     qr_margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
     qr_size_pct: int = field(default=14, metadata=_range(8, 30))  # of the shorter side
@@ -300,6 +300,11 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
         with contextlib.suppress(TypeError, ValueError):
             if float(show["interval_s"]) < MIN_INTERVAL_S:
                 data = {**data, "slideshow": {**show, "interval_s": MIN_INTERVAL_S}}
+    overlay = data.get("overlay")
+    if isinstance(overlay, dict) and "qr" not in overlay and "qr_position" in overlay:
+        on = overlay["qr_position"] in POSITIONS  # older: "off" was a position
+        data = {**data, "overlay": {**overlay, "qr": on, "qr_position":
+                                    overlay["qr_position"] if on else "bottom-right"}}
     overlay = data.get("overlay")
     if isinstance(overlay, dict) and "qr_margin_x_pct" not in overlay:  # older: shared
         data = {**data, "overlay": {**overlay,

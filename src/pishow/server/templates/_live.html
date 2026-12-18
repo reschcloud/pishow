@@ -66,11 +66,25 @@
   <ul class="history card">
     {% for img in recent %}
     {% set facts = img.facts | map(attribute=1) | select | list %}
-    <li><a href="/image/{{ img.id }}">
+    <li>
       <img loading="lazy" src="/api/v1/images/{{ img.id }}/small" width="72" height="72" alt="">
-      <span><strong>{{ img.title }}</strong>
+      <span class="history-text"><strong>{{ img.title }}</strong>
         <span class="muted">{{ facts | join(' · ') }}</span></span>
-    </a></li>
+      <span class="history-actions">
+        {% if can_control %}
+        <form {{ no_pm }} method="post" action="/control/show" data-fetch data-expect="image"><input type="hidden" name="id" value="{{ img.id }}"><button type="submit" class="icon-only" title="{{ t('show_now') if not img.not_shown else t('not_shown_short') }}" aria-label="{{ t('show_now') }}: {{ img.title }}"{% if img.not_shown %} disabled{% endif %}>{{ icon('slideshow') }}</button></form>
+        <form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
+          {% if img.favorite %}<button type="submit" name="mark" value="unfavorite" class="icon-only favorite" aria-pressed="true" title="{{ t('favorite_remove') }}" aria-label="{{ t('favorite') }}: {{ img.title }}">{{ icon('favorite') }}</button>
+          {% else %}<button type="submit" name="mark" value="favorite" class="icon-only" aria-pressed="false" title="{{ t('favorite_add') }}" aria-label="{{ t('favorite') }}: {{ img.title }}">{{ icon('favorite_off') }}</button>{% endif %}
+        </form>
+        <form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
+          {% if img.hidden %}<button type="submit" name="mark" value="unhide" class="icon-only" title="{{ t('hidden_show_one') }}" aria-label="{{ t('hidden_show_one') }}: {{ img.title }}">{{ icon('unhide') }}</button>
+          {% else %}<button type="submit" name="mark" value="hide" class="icon-only" title="{{ t('hide') }}: {{ t('hide_help') }}" aria-label="{{ t('hide') }}: {{ img.title }}">{{ icon('hide') }}</button>{% endif %}
+        </form>
+        {% endif %}
+        <a class="button icon-only" href="/image/{{ img.id }}" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.title }}">{{ icon('open') }}</a>
+      </span>
+    </li>
     {% endfor %}
   </ul>
   {% else %}
