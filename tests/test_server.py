@@ -389,7 +389,7 @@ def test_self_update(client, paths, monkeypatch):
     assert r.status_code == 200 and started == [1] and "data-update-running" in r.text
     assert notices == [("info", "Update to pishow 9.9.9 starts now. The frame is back "
                                "in a few minutes.")]
-    assert "<details open><summary>" in r.text and "data-update-log" in r.text  # follows live
+    assert '<details class="howto" open><summary>' in r.text and "data-update-log" in r.text
     running["now"] = True
     (paths.data_dir / "update.log").write_text("pishow-self-update: started\n==> Installing\n")
     monkeypatch.setattr(selfupdate, "LOG", paths.data_dir / "update.log")
