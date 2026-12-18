@@ -904,14 +904,10 @@
   "perf_range_30d": "30 days",
   "perf_empty": "No figures yet. The frame writes them every 5 minutes.",
   "perf_no_data": "No data in this time range.",
-  "perf_table": "Values as a table",
   "perf_load_time": "Loading time from picture sources",
   "perf_written": "Written to the SD card",
   "perf_loads_tip": "{n} pictures, slowest {max}, scaling time {scale}",
   "perf_loads_tip_1": "1 picture, {max}, scaling time {scale}",
-  "perf_loads_summary": "{n} pictures, average {avg}, slowest {max}",
-  "perf_loads_summary_1": "1 picture, {avg}",
-  "perf_loads_failed": "{n} not loaded",
   "perf_average": "average {value}",
   "perf_highest": "highest {value}",
   "self_update_due": "Installs automatically now",
@@ -988,5 +984,10 @@
   "msg_favorite_added": "Marked the picture as a favorite.",
   "msg_favorite_removed": "Favorite removed.",
   "msg_picture_hidden": "Picture hidden.",
-  "msg_shown_again": "Picture shown again."
+  "msg_shown_again": "Picture shown again.",
+  "exclude_placeholder": "Add a word or phrase",
+  "exclude_add": "Add",
+  "exclude_matches": "Already in the list:",
+  "exclude_exists": "“{term}” is already in the list.",
+  "exclude_empty": "No words hidden yet."
 }

@@ -1135,11 +1135,6 @@ def _perf(c: Any, span: str, lang: str) -> dict[str, Any]:
         "mem": charts.line(t("memory"), "%", data["mem"], start, end, step, span, pct, when,
                            top=100),
     }
-    out["loads"].summary = (t("perf_loads_summary", n=total["loads"],
-                              avg=secs(total["load_avg"]), max=secs(total["load_max"]))
-                            if total["loads"] else "")
-    if total["failed"]:
-        out["loads"].summary += " · " + t("perf_loads_failed", n=total["failed"])
     out["written"].summary = (i18n.size(lang, int(total["written"]))
                               if total["written"] is not None else "")
     if total["cpu_avg"] is not None:

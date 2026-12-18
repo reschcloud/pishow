@@ -62,6 +62,32 @@
 {% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}
 {% macro badge(kind, text) %}<span class="badge {{ kind }}"><span class="dot"></span>{{ text }}</span>{% endmacro %}
 
+{% macro exclude_field(f) %}
+{% set terms = [] %}{% for line in (f.value or '').splitlines() %}{% if line.strip() %}{% set _ = terms.append(line.strip()) %}{% endif %}{% endfor %}
+<div class="field exclude-field{% if f.error %} has-error{% endif %}">
+  <div class="label-row"><label for="f-exclude" data-exclude-label>{{ t('f_slideshow_exclude') }}</label>{{ info(t('h_slideshow_exclude'), 'slideshow', 'h-exclude') }}</div>
+  <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}">
+    <div data-exclude-ui hidden>
+      <div class="exclude-add">
+        <input id="f-exclude-add" type="text" autocomplete="off" spellcheck="false" placeholder="{{ t('exclude_placeholder') }}" {{ no_pm_input }}>
+        <button type="button" class="primary" data-exclude-add disabled>{{ icon('add') }}<span>{{ t('exclude_add') }}</span></button>
+      </div>
+      <div class="exclude-suggestions" data-exclude-suggestions hidden>
+        <p class="help">{{ t('exclude_matches') }}</p>
+        <ul class="pills" data-exclude-suggestions-list></ul>
+      </div>
+      <p class="help exclude-duplicate" data-exclude-hint role="status" hidden></p>
+      <ul class="pills exclude-pills" data-exclude-list>
+        {% for term in terms %}<li class="pill exclude-pill"><span title="{{ term }}">{{ term }}</span><button type="button" class="pill-btn" title="{{ t('delete') }}" aria-label="{{ t('delete') }}: {{ term }}" data-exclude-remove="{{ term }}">&times;</button></li>{% endfor %}
+      </ul>
+      <p class="muted" data-exclude-empty{% if terms %} hidden{% endif %}>{{ t('exclude_empty') }}</p>
+    </div>
+    <textarea id="f-exclude" name="exclude" rows="4" spellcheck="false" aria-label="{{ t('f_slideshow_exclude') }}" {{ no_pm_input }} aria-describedby="h-exclude">{{ f.value }}</textarea>
+  </div>
+  {% if f.error %}<p class="error" id="e-exclude">{{ t('err_' ~ f.error) }}</p>{% endif %}
+</div>
+{% endmacro %}
+
 {% macro marks(image, back='', hidden=none, hideable=true, icon_only=false) %}
 {% set hidden = image.hidden if hidden is none else hidden %}
 {% set hideable = image.hideable if image.hideable is defined else hideable %}

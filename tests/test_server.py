@@ -531,6 +531,7 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
     login(client)
     r = client.get("/settings/slideshow")
     assert r.status_code == 200 and 'name="weight_local"' in r.text and "100 %" in r.text
+    assert 'data-exclude' in r.text and 'data-exclude-add' in r.text and 'name="exclude"' in r.text
     r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, follow_redirects=False,
                     data={"name": "Webcam", "url": "https://cam.example/a.jpg"})
     assert r.status_code == 303
@@ -1271,7 +1272,7 @@ def test_system_page_shows_usage_and_performance(client):
     page = client.get("/settings/system").text
     assert 'class="usage-bar' in page and 'id="perf"' in page
     assert page.count('<figure class="chart">') == 4 and "<title>" in page
-    assert "1 picture, 2.0 s" in page
+    assert "chart-table" not in page and "Values as a table" not in page
     page = client.get("/settings/system?range=30d").text
     assert 'href="?range=30d#perf" aria-current="page"' in page
 

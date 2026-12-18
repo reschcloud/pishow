@@ -5,6 +5,7 @@
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
   {% if f.name == 'exclude' and section == 'slideshow' %}</div>{% include '_source_mix.html' %}<div class="card">{% endif %}
   {% if f.name.startswith('edge_') or (section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures')) %}
+  {% elif f.name == 'exclude' and section == 'slideshow' %}{{ m.exclude_field(f) }}
   {% else %}{{ m.field(f, section, sources=sources, show_when=('transition=fade' if section == 'slideshow' and f.name == 'transition_s' else ('order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('on_time', 'off_time', 'sleep') else ('qr=on' if section == 'overlay' and f.name.startswith('qr_') else ''))))) }}{% endif %}
   {% if f.name == 'order' and section == 'slideshow' %}
   <p class="note" data-show-when="order=newest|oldest|folder">{{ m.info(t('order_start_help'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>

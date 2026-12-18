@@ -904,14 +904,10 @@
   "perf_range_30d": "30 Tage",
   "perf_empty": "Noch keine Werte. Der Bilderrahmen schreibt sie alle 5 Minuten.",
   "perf_no_data": "Keine Werte in diesem Zeitraum.",
-  "perf_table": "Werte als Tabelle",
   "perf_load_time": "Ladezeit aus Bildquellen",
   "perf_written": "Auf die SD-Karte geschrieben",
   "perf_loads_tip": "{n} Bilder, langsamstes {max}, Skalierzeit {scale}",
   "perf_loads_tip_1": "1 Bild, {max}, Skalierzeit {scale}",
-  "perf_loads_summary": "{n} Bilder, Durchschnitt {avg}, langsamstes {max}",
-  "perf_loads_summary_1": "1 Bild, {avg}",
-  "perf_loads_failed": "{n} nicht geladen",
   "perf_average": "Durchschnitt {value}",
   "perf_highest": "Höchstwert {value}",
   "self_update_due": "Wird jetzt automatisch installiert",
@@ -988,5 +984,10 @@
   "msg_favorite_added": "Bild als Favorit markiert.",
   "msg_favorite_removed": "Favorit entfernt.",
   "msg_picture_hidden": "Bild ausgeblendet.",
-  "msg_shown_again": "Bild wieder sichtbar."
+  "msg_shown_again": "Bild wieder sichtbar.",
+  "exclude_placeholder": "Wort oder Ausdruck hinzufügen",
+  "exclude_add": "Hinzufügen",
+  "exclude_matches": "Schon in der Liste:",
+  "exclude_exists": "„{term}“ ist schon in der Liste.",
+  "exclude_empty": "Noch keine Wörter ausgeblendet."
 }

@@ -821,6 +821,136 @@
     }
   }
 
+  // word filter of the slideshow: pills, an add field and matches while typing
+  document.querySelectorAll("[data-exclude]").forEach(function (root) {
+    var ui = root.querySelector("[data-exclude-ui]");
+    var source = root.querySelector("textarea[name=exclude]");
+    var input = root.querySelector("#f-exclude-add");
+    if (!ui || !source || !input) return;
+    var addBtn = root.querySelector("[data-exclude-add]");
+    var list = root.querySelector("[data-exclude-list]");
+    var empty = root.querySelector("[data-exclude-empty]");
+    var suggestions = root.querySelector("[data-exclude-suggestions]");
+    var suggestionList = root.querySelector("[data-exclude-suggestions-list]");
+    var hint = root.querySelector("[data-exclude-hint]");
+    var existsText = root.getAttribute("data-exists-text") || "{term}";
+    var removeLabel = root.getAttribute("data-remove-label") || "×";
+    var terms = source.value.split(/\r?\n/).map(function (line) {
+      return line.trim();
+    }).filter(function (line) { return line.length > 0; });
+
+    function sync() {
+      source.value = terms.join("\n");
+      source.dispatchEvent(new Event("input", { bubbles: true }));
+      source.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    function duplicateIndex(term) {
+      var key = term.toLowerCase();
+      for (var i = 0; i < terms.length; i++) {
+        if (terms[i].toLowerCase() === key) return i;
+      }
+      return -1;
+    }
+    function renderList() {
+      list.textContent = "";
+      terms.forEach(function (term, index) {
+        var li = document.createElement("li");
+        li.className = "pill exclude-pill";
+        var text = document.createElement("span");
+        text.textContent = term;
+        text.title = term;
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "pill-btn";
+        remove.title = removeLabel;
+        remove.setAttribute("aria-label", removeLabel + ": " + term);
+        remove.textContent = "×";
+        remove.addEventListener("click", function () {
+          terms.splice(index, 1);
+          sync();
+          render();
+          input.focus();
+        });
+        li.appendChild(text);
+        li.appendChild(remove);
+        list.appendChild(li);
+      });
+      empty.hidden = terms.length > 0;
+    }
+    function render() {
+      renderList();
+      var query = input.value.trim();
+      var lower = query.toLowerCase();
+      var duplicate = query ? duplicateIndex(query) : -1;
+      var matches = [];
+      var seen = {};
+      if (query) {
+        terms.forEach(function (term) {
+          var key = term.toLowerCase();
+          if (key.indexOf(lower) >= 0 && !seen[key]) {
+            seen[key] = true;
+            matches.push(term);
+          }
+        });
+      }
+      suggestionList.textContent = "";
+      matches.slice(0, 8).forEach(function (term) {
+        var li = document.createElement("li");
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "exclude-suggestion";
+        button.textContent = term;
+        button.addEventListener("click", function () {
+          input.value = term;
+          render();
+          input.focus();
+        });
+        li.appendChild(button);
+        suggestionList.appendChild(li);
+      });
+      suggestions.hidden = matches.length === 0;
+      addBtn.disabled = !query || duplicate >= 0;
+      hint.hidden = duplicate < 0;
+      if (duplicate >= 0) {
+        hint.textContent = existsText.replace("{term}", terms[duplicate]);
+      }
+    }
+    function addTerm() {
+      var term = input.value.trim();
+      if (!term) return;
+      var duplicate = duplicateIndex(term);
+      if (duplicate >= 0) {
+        input.value = terms[duplicate];
+        render();
+        input.focus();
+        return;
+      }
+      terms.push(term);
+      sync();
+      input.value = "";
+      render();
+      input.focus();
+    }
+
+    ui.hidden = false;
+    source.hidden = true;
+    var label = root.closest(".field");
+    label = label && label.querySelector("[data-exclude-label]");
+    if (label) label.htmlFor = input.id;
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        addTerm();
+      } else if (event.key === "Escape") {
+        input.value = "";
+        render();
+      }
+    });
+    addBtn.addEventListener("click", addTerm);
+    render();
+  });
+
   // placeholder chips: a click puts the placeholder into the template where the cursor is
   document.querySelectorAll("[data-placeholders]").forEach(function (box) {
     var area = document.getElementById(box.getAttribute("data-placeholders"));
