@@ -283,7 +283,7 @@
   "cpu_temp": "Temperature",
   "disk": "SD card",
   "memory": "RAM",
-  "disk_free": "{free} GB free of {total} GB",
+  "disk_used": "{used} / {total} GB",
   "clock": "Clock",
   "clock_unsynced": "not set yet. The schedule waits.",
   "check_update": "Check for updates now",

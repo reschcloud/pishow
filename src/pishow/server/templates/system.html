@@ -26,8 +26,8 @@
     <li>
       <span class="usage-label">{{ t(key) }}</span>
       <span class="usage-value">
-      {% if key == 'disk' %}{{ t('disk_free', free=num(info.disk.free / 1024**3), total=num(info.disk.total / 1024**3)) }}{% if disk_low %} {{ m.badge('warn', t('disk_low')) }}{% endif %}
-      {% elif key == 'memory' %}{{ t('disk_free', free=num(info.memory.MemAvailable / 1024**3), total=num(info.memory.MemTotal / 1024**3)) }}
+      {% if key == 'disk' %}{{ t('disk_used', used=num((info.disk.total - info.disk.free) / 1024**3), total=num(info.disk.total / 1024**3)) }}{% if disk_low %} {{ m.badge('warn', t('disk_low')) }}{% endif %}
+      {% elif key == 'memory' %}{{ t('disk_used', used=num((info.memory.MemTotal - info.memory.MemAvailable) / 1024**3), total=num(info.memory.MemTotal / 1024**3)) }}
       {% elif key == 'cache_title' %}<span class="nowrap">{{ size(cache_info.used) }} / {{ size(cache_info.limit) }}</span>
       {% elif key == 'cpu_use' %}<span class="nowrap">{{ bar.pct }}&nbsp;%</span>
       {% elif key == 'cpu_temp' %}<span class="nowrap">{{ num(info.cpu_temp_c, 0) }}&nbsp;°C</span>{% if high %} {{ m.badge('warn', t('cpu_hot')) }}{% endif %}

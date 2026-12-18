@@ -283,7 +283,7 @@
   "cpu_temp": "Temperatur",
   "disk": "SD-Karte",
   "memory": "RAM",
-  "disk_free": "{free} GB frei von {total} GB",
+  "disk_used": "{used} / {total} GB",
   "clock": "Uhrzeit",
   "clock_unsynced": "noch nicht gestellt. Der Zeitplan wartet.",
   "check_update": "Jetzt nach Updates suchen",

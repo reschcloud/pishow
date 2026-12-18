@@ -28,7 +28,7 @@ def test_system_usage_labels_stay_short_and_keep_units_together():
     assert (en["memory"], en["cpu_temp"]) == ("RAM", "Temperature")
     # a line break never separates the number from its unit
     for dictionary in (de, en):
-        assert "\u00a0GB" in dictionary["disk_free"]
+        assert dictionary["disk_used"] == "{used}\u00a0/\u00a0{total}\u00a0GB"
 
 
 def test_pick_language():
