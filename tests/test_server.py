@@ -1154,10 +1154,13 @@ def test_live_view_with_the_screen_off(client, monkeypatch):
     assert f"/api/v1/images/{image_id}/medium" in page and 'action="/control/on"' not in page
 
 
-def test_check_update_stays_at_its_card_and_starts_a_due_update(client, monkeypatch):
-    from pishow import updatecheck
+def test_check_update_stays_at_its_card_and_starts_a_due_update(client, paths, monkeypatch):
+    from pishow import selfupdate, updatecheck
 
     core = client.app.state.core
+    monkeypatch.setattr(selfupdate, "available", lambda: True)
+    monkeypatch.setattr(selfupdate, "running", lambda: False)
+    monkeypatch.setattr(selfupdate, "LOG", paths.data_dir / "missing.log")
     monkeypatch.setattr(updatecheck, "check_now", lambda version: None)
     woken = []
     monkeypatch.setattr(core.updater, "wake", lambda: woken.append(1))
@@ -1168,11 +1171,18 @@ def test_check_update_stays_at_its_card_and_starts_a_due_update(client, monkeypa
     page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
     update = page[page.index('id="update"'):page.index('id="cache"')]
     assert 'class="banner ok"' in update and woken == []
+    assert "data-countdown-auto" not in update
     assert 'class="banner ok"' not in page[:page.index('id="update"')]
+    release = updatecheck.Release("9.9.9", "https://example.invalid")
+    monkeypatch.setattr(updatecheck, "available", lambda current: release)
     monkeypatch.setattr(core.updater, "due", lambda now: object())  # in the time window
     page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
-    assert woken == [1] and "installs the update automatically now" in page
-    assert "Installs automatically now" in page and "data-update-running" in page
+    update = page[page.index('id="update"'):page.index('id="cache"')]
+    # no immediate start: the page starts the 10 s countdown whose button cancels it
+    assert woken == [] and "Update found." in update
+    assert ('data-countdown="update-countdown" data-countdown-auto' in update
+            and 'data-cancel="Cancel update"' in update)
+    assert "data-update-running" not in update and 'class="banner ok"' in update
 
 
 def test_credentials_are_read_again_when_another_process_changes_them(paths):

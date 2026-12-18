@@ -856,7 +856,8 @@ async def system_page(request: Request) -> Response:
             await run_in_threadpool(updatecheck.check_now, VERSION)
             message = "update_checked"
             if await run_in_threadpool(c.updater.due, datetime.now()) is not None:
-                c.updater.wake()  # in the time window: the update starts right away
+                # in the time window: the page starts the 10 s countdown; the update
+                # starts only when the countdown ends without "Cancel update"
                 message = "self_update_due"
         elif what in ("poweroff", "reboot"):
             ok = await run_in_threadpool(system.power, what)

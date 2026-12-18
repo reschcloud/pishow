@@ -80,7 +80,7 @@
   <div class="charts">{% for c in perf.charts %}{{ ch.chart(c) }}{% endfor %}</div>
   {% endif %}
 </section>
-<section class="card" id="update"{% if self_update.running or message in ('self_update_started', 'self_update_due') %} data-update-running="/api/v1/system/update"{% endif %}>
+<section class="card" id="update"{% if self_update.running or message == 'self_update_started' %} data-update-running="/api/v1/system/update"{% endif %}>
   <h2>{{ t('updates_title') }}</h2>
   {% if message_at == 'update' %}{{ message_banner() }}{% endif %}
   <dl class="meta">
@@ -90,12 +90,12 @@
     {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
   </dl>
   {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
-  {% set updating = self_update.running or message in ('self_update_started', 'self_update_due') %}
+  {% set updating = self_update.running or message == 'self_update_started' %}
   {% if self_update.log or updating %}<details{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
   <div class="actions">
     <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
     {% if update_available and self_update.available and not self_update.running %}
-    <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
+    <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"{% if message == 'self_update_due' %} data-countdown-auto{% endif %}><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
     {% endif %}
   </div>
   {% if update_available and self_update.available and not self_update.running %}<p class="help" id="update-countdown" aria-live="polite" hidden>{{ t('self_update_countdown', version=update_available.version) }}</p>{% endif %}

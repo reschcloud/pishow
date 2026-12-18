@@ -277,6 +277,25 @@
       b.removeAttribute("data-sent");
     });
   }
+  // a countdown instead of a question: the button fills up in 10 s and cancels until then
+  function startCountdown(form, button) {
+    var info = document.getElementById(form.getAttribute("data-countdown"));
+    var label = button && button.querySelector("span");
+    if (!button) return;
+    form.label = label ? label.textContent : "";
+    if (label) label.textContent = button.getAttribute("data-cancel");
+    button.classList.add("counting");
+    if (info) info.hidden = false;
+    form.counting = setTimeout(function () {
+      form.counting = null;
+      button.classList.remove("counting");
+      if (info) info.hidden = true;
+      if (label) label.textContent = form.label;
+      form.setAttribute("data-go", "");
+      dirty = [];  // the question about unsaved changes came before the countdown
+      if (form.requestSubmit) form.requestSubmit(button); else form.submit();
+    }, 10000);
+  }
   document.addEventListener("submit", function (event) {
     var form = event.target;
     var button = event.submitter || form.querySelector("[type=submit]");
@@ -293,7 +312,6 @@
       event.preventDefault();
       return;
     }
-    // a countdown instead of a question: the button fills up in 10 s and cancels until then
     var countdown = form.getAttribute("data-countdown");
     if (countdown && !form.hasAttribute("data-go")) {
       event.preventDefault();
@@ -308,19 +326,7 @@
         return;
       }
       if (!button) return;
-      form.label = label ? label.textContent : "";
-      if (label) label.textContent = button.getAttribute("data-cancel");
-      button.classList.add("counting");
-      if (info) info.hidden = false;
-      form.counting = setTimeout(function () {
-        form.counting = null;
-        button.classList.remove("counting");
-        if (info) info.hidden = true;
-        if (label) label.textContent = form.label;
-        form.setAttribute("data-go", "");
-        dirty = [];  // the question about unsaved changes came before the countdown
-        if (form.requestSubmit) form.requestSubmit(button); else form.submit();
-      }, 10000);
+      startCountdown(form, button);
       return;
     }
     var question = form.getAttribute("data-confirm") ||
@@ -389,6 +395,13 @@
         refresh();
       }
     });
+  });
+
+  // "Check for updates" found a due update: start the same countdown at once, so that
+  // the button cancels the update during the 10 s before it starts
+  document.querySelectorAll("form[data-countdown-auto]").forEach(function (form) {
+    var button = form.querySelector("[type=submit]");
+    if (button) startCountdown(form, button);
   });
 
   // back/forward cache: a page that comes back must not keep its buttons blocked

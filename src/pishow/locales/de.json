@@ -910,7 +910,7 @@
   "perf_average": "Durchschnitt {value}",
   "perf_highest": "Höchstwert {value}",
   "self_update_due": "Wird jetzt automatisch installiert",
-  "msg_self_update_due": "Der Bilderrahmen installiert das Update jetzt automatisch. Der Bildschirm wird dabei kurz schwarz.",
+  "msg_self_update_due": "Update gefunden. Der Bilderrahmen installiert es in 10 s. „Update abbrechen“ stoppt es.",
   "h_display_startup_info_s": "Der Bildschirm zeigt so lange die Anzahl der Bilder und die Web-Adresse des Bilderrahmens. 0: aus.",
   "h_source_share": "Der Name des freigegebenen Ordners auf dem Server, z. B. fotos.",
   "msg_upload_rejected_1": "1 Datei nicht übernommen:",
