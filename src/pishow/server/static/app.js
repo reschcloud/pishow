@@ -890,6 +890,38 @@
     form.addEventListener("input", update);
     form.addEventListener("change", update);
     update();
+    var reset = form.querySelector("[data-mix-reset]");
+    if (reset) {
+      reset.hidden = false;
+      reset.addEventListener("click", function () {
+        var defaults = JSON.parse(reset.getAttribute("data-mix-reset"));
+        var setValue = function (name, value) {
+          var el = form.querySelector("[name='" + name + "']");
+          if (!el || el.value === String(value)) return;
+          el.value = String(value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        };
+        setValue("mix", defaults.mix);
+        setValue("favorites", defaults.favorites);
+        setValue("new_pictures", defaults.new_pictures);
+        rows.forEach(function (r) {
+          var slider = r.querySelector("[data-weight]");
+          if (slider && slider.value !== String(defaults.weight_step)) {
+            slider.value = String(defaults.weight_step);
+            slider.dispatchEvent(new Event("input", { bubbles: true }));
+            slider.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          var every = r.querySelector("[data-every]");
+          if (every && every.value !== String(defaults.every_n)) {
+            every.value = String(defaults.every_n);
+            every.dispatchEvent(new Event("input", { bubbles: true }));
+            every.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+        update();
+      });
+    }
   });
 
   // Save buttons work only when the form has changes. A form that came back with errors

@@ -421,9 +421,15 @@ async def section(request: Request) -> Response:
                      margin_defaults=(config_mod.MARGIN_X_PCT, config_mod.MARGIN_Y_PCT),
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
+        defaults, source_defaults = config_mod.Slideshow(), config_mod.Source()
         extra.update(mix_rows=_mix_rows(c, cfg, current, new_sources if errors else None),
                      weights=config_mod.WEIGHTS,
-                     weight_values=config_mod.WEIGHT_VALUES)
+                     weight_values=config_mod.WEIGHT_VALUES,
+                     mix_defaults={
+                         "mix": defaults.mix, "favorites": defaults.favorites,
+                         "new_pictures": defaults.new_pictures,
+                         "weight_step": config_mod.WEIGHTS.index(source_defaults.weight),
+                         "every_n": source_defaults.every_n})
     return render(request, "section.html", section=name, fields=fields_, saved=saved,
                   errors=errors, sources=cfg.sources, status_code=422 if errors else 200,
                   **extra)

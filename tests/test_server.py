@@ -1071,6 +1071,39 @@ def test_slideshow_weight_slider(client, paths):
     assert cfg.slideshow.favorites == "often" and cfg.slideshow.new_pictures == "more"
 
 
+def test_slideshow_mix_fields_live_in_sources_card_with_reset(client, paths):
+    login(client)
+    page = client.get("/settings/slideshow").text
+    marker = page.index('aria-labelledby="mix-label"')
+    before, card = page[:marker], page[marker:]
+    for name in ("mix", "favorites", "new_pictures"):
+        assert f'name="{name}"' not in before
+        assert card.count(f'name="{name}"') == 1
+    assert 'data-mix-reset=' in card and '"mix": "pictures"' in card
+    assert '"favorites": "more"' in card and '"weight_step": 2' in card
+    assert "Reset mixing to defaults" in card
+    # picture addresses show no picture count ("1 picture" is for real folders)
+    c = client.app.state.core
+    cfg = c.config()
+    cfg.sources.append(config.Source(id="cam", name="Webcam", type="image_url",
+                                     url="https://cam.example/a.jpg"))
+    c.save_config(cfg)
+    assert c.indexer is not None
+    cur = c.conn.execute(
+        "INSERT INTO images (source_id, path, relpath, size, mtime, status, indexed_at, "
+        "remote, cached_at) VALUES ('cam', ?, 'https://cam.example/a.jpg', 1, 0, 'ok', '', "
+        "1, ?)", (str(paths.data_dir / "cam.jpg"), time.time()))
+    assert cur.lastrowid
+    c.conn.commit()
+    page = client.get("/settings/slideshow").text
+    start = page.index('data-source="cam"')
+    item = page[start:page.index("</li>", start)]
+    assert '<span class="muted">' not in item
+    local = page.index('data-source="local"')
+    local_item = page[local:page.index("</li>", local)]
+    assert "1 picture" in local_item
+
+
 def test_system_page_shows_usage_and_performance(client):
     from pishow import stats
     core = client.app.state.core

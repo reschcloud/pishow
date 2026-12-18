@@ -3,6 +3,7 @@
 <section class="card" role="group" aria-labelledby="mix-label">
   <h2 id="mix-label">{{ t('f_slideshow_sources') }} {{ m.info(t('h_slideshow_sources'), 'slideshow') }}</h2>
   {% if errors and errors.sources %}<p class="error" role="alert">{{ t('err_' ~ errors.sources) }}</p>{% endif %}
+  {% for f in fields if f.name in ('mix', 'favorites', 'new_pictures') %}{{ m.field(f, section, show_when='order=shuffle') }}{% endfor %}
   {% if mix_rows %}
   <svg class="mix-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ t('mix_bar') }}" data-mix-bar{% if not mix_rows | selectattr('chosen') | list %} hidden{% endif %}>
     {% for r in mix_rows %}<rect class="c{{ r.color }}" x="{{ r.bar[0] }}" y="0" width="{{ r.bar[1] }}" height="10" data-bar="{{ r.src.id }}"><title>{{ r.src.name }}</title></rect>{% endfor %}
@@ -11,7 +12,7 @@
     {% for r in mix_rows %}
     <li data-count="{{ r.count }}" data-source="{{ r.src.id }}">
       <label class="check"><input type="checkbox" name="sources" value="{{ r.src.id }}" {% if r.chosen %}checked{% endif %}> <span class="dot c{{ r.color }}"></span><strong>{{ r.src.name }}</strong></label>
-      <span class="muted">{{ t('mix_pictures', n=r.count) }}</span>
+      {% if not r.src.on_demand %}<span class="muted">{{ t('mix_pictures', n=r.count) }}</span>{% endif %}
       <output class="share" data-share aria-label="{{ t('mix_share') }}: {{ r.src.name }}">{{ r.share }}</output>
       <span class="mix-controls">
         <label data-show-when="order=shuffle&mix=weights">{{ t('mix_weight') }}
@@ -26,6 +27,7 @@
     {% endfor %}
   </ul>
   <p class="note">{{ m.info(t('mix_help'), 'slideshow') }} <span>{{ t('mix_how') }}</span></p>
+  <div class="actions"><button type="button" data-mix-reset='{{ mix_defaults | tojson }}' hidden>{{ icon('back') }}<span>{{ t('mix_reset') }}</span></button></div>
   {% else %}
   <span class="muted">{{ t('no_sources') }}</span>
   {% endif %}

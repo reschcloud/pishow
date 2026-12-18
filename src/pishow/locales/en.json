@@ -452,6 +452,7 @@
   "mix_weight": "Weight",
   "mix_every": "Newest picture every N pictures",
   "mix_help": "The bar and the numbers on the right show the approximate share of the pictures shown. “Newest picture every N pictures”: 0 = off.",
+  "mix_reset": "Reset mixing to defaults",
   "p_age": "e.g. “5 min ago”, “yesterday” (for webcams)",
   "age_now": "just now",
   "age_minutes": "{n} min ago",

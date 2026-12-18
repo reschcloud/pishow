@@ -452,6 +452,7 @@
   "mix_weight": "Gewicht",
   "mix_every": "Neuestes Bild alle N Bilder",
   "mix_help": "Der Balken und die Zahlen rechts zeigen den ungefähren Anteil an den gezeigten Bildern. „Neuestes Bild alle N Bilder“: 0 = aus.",
+  "mix_reset": "Mischung auf Standard zurücksetzen",
   "p_age": "z. B. „vor 5 Min.“, „gestern“ (für Webcams)",
   "age_now": "gerade eben",
   "age_minutes": "vor {n} Min.",
