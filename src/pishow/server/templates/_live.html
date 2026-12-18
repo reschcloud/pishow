@@ -2,11 +2,6 @@
 {% set d = status.display %}
 {# screen off: the live view shows no picture either #}
 {% set current = current if d.display_on else none %}
-{% if only_examples and is_admin %}
-<div class="banner info">{{ icon('image') }} <span>{{ t('examples_hint') }}</span>
-  <span class="actions"><a class="button primary" href="/settings/sources#upload">{{ icon('upload') }}<span>{{ t('examples_upload') }}</span></a><a class="button" href="/settings/sources">{{ icon('add') }}<span>{{ t('examples_connect') }}</span></a></span>
-</div>
-{% endif %}
 <section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}" data-shown-at="{{ d.shown_at or '' }}" data-key="{{ live_key }}">
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">

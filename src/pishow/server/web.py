@@ -27,7 +27,6 @@ from pishow import (
     backup,
     cache,
     db,
-    examples,
     i18n,
     notify,
     overlay,
@@ -102,9 +101,8 @@ async def home(request: Request) -> Response:
         portrait = not portrait
     next_id = display.get("next_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
-    only_examples = [s.id for s in cfg.sources if s.enabled] == [examples.SOURCE_ID]
     return render(request, template, status=status, recent=recent, portrait=portrait,
-                  only_examples=only_examples, live_key=live_key(c, display),
+                  live_key=live_key(c, display),
                   current=_summary(request, status["image"]) if status["image"] else None,
                   next_url=f"/api/v1/images/{next_id}/medium" if next_id else "")
 
@@ -390,7 +388,7 @@ async def setup(request: Request) -> Response:
             if changed is None:
                 return _redirect("/login")
             request.session["admin"] = changed.admin_session
-            return _redirect("/")  # the example pictures play; the live view shows what next
+            return _redirect("/")  # the start pictures play; the live view shows what next
     return render(request, "setup.html", error=error)
 
 
@@ -640,7 +638,7 @@ async def source_edit(request: Request) -> Response:
             new_sources = [updated if s.id == src.id else s for s in cfg.sources]
             new_cfg = replace(cfg, sources=new_sources)
             if not source_id:
-                new_cfg = examples.retire(replace(cfg, sources=[*new_sources, updated]))
+                new_cfg = replace(cfg, sources=[*new_sources, updated])
             save_password = partial(c.credentials.set_source_password, updated.id, password)
             await run_in_threadpool(c.save_config, new_cfg, True, base=cfg,
                                     after_write=save_password if password else None)

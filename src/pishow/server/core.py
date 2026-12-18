@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from pishow import cache, db, examples, ipc, notify, selfupdate, stats, system, usb
+from pishow import cache, db, ipc, notify, selfupdate, stats, system, uploads, usb
 from pishow import config as config_mod
 from pishow.config import Config
 from pishow.credentials import CredentialStore
@@ -38,7 +38,7 @@ class Core:
         self.credentials.ensure()
         self.conn = db.open_db(paths.database)  # event loop thread only
         self._cfg_lock = threading.RLock()
-        examples.seed(paths)
+        uploads.seed(paths)
         self._cfg = config_mod.load(paths.config_file)
         self._cfg_mtime = self._mtime()
         self.indexer = Indexer(paths, db.connect(paths.database))

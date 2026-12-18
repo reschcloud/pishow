@@ -40,7 +40,7 @@ version = { attr = "pishow.version.VERSION" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-pishow = ["examples/*", "locales/*.json", "server/templates/*.html", "server/static/*", "server/static/**/*", "sbin/*", "geodata/*"]
+pishow = ["samples/*", "locales/*.json", "server/templates/*.html", "server/static/*", "server/static/**/*", "sbin/*", "geodata/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

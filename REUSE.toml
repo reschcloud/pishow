@@ -15,7 +15,7 @@ path = [
   "**/*.svg",
   "**/*.webp",
   # photos by Michael Resch, published with his permission
-  "src/pishow/examples/*.jpg",
+  "src/pishow/samples/*.jpg",
   "src/pishow/server/templates/**",
   ".github/**",
   ".gitignore",

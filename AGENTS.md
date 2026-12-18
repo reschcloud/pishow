@@ -97,11 +97,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   generated `rclone.conf` in `/var/lib/pishow`. Settings › System downloads and restores
   the configuration as a JSON backup, plain without secrets or encrypted with them
   (`backup.py`, ADR 0037); the session key never leaves the frame.
-- **Pictures without a source**: `examples.py` copies the shipped example pictures
-  (`src/pishow/examples/`) and sets up the source `examples` at the very first start (both
-  processes call it before reading the config); `uploads.py` stores uploads in
-  `/var/lib/pishow/uploads` (source `uploads`). The first own source or upload switches
-  the examples off.
+- **First start / uploads**: `uploads.py` stores uploads in `/var/lib/pishow/uploads`
+  (source `uploads`). At the very first start (no `config.toml` yet) it copies the shipped
+  pictures (`src/pishow/samples/`) there and creates the source `uploads` enabled (both
+  processes call `uploads.seed` before reading the config).
 - **Sources** (`sources/`): local folders are indexed in place. Remote folders
   (`cache.CACHED_TYPES`) are only listed (`rclone lsjson`); `cache.py` loads a picture
   with `rclone cat` when it is needed (the display prepares the next one and loads 2 more
@@ -176,7 +175,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `screen.gl_problems` reports what is missing. Without them the screen stays black or on
   the console. The whole screen is one GPU texture: modes above 2048 px (vc4 alone,
   Pi 1–3/Zero) or 4096 px (v3d, Pi 4/5) are replaced by a smaller one (`fit_mode`).
-- Read shipped package files (templates, static, locales, geodata, examples) only through
+- Read shipped package files (templates, static, locales, geodata, samples) only through
   `paths.PACKAGE_DIR`, which resolves `/opt/pishow/current` once at start: the installer
   switches that link before it restarts the services.
 - The display socket path must stay below 107 bytes (`PISHOW_SOCKET` overrides it).

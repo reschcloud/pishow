@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Example pictures at the first start, and uploads."""
+"""Pictures at the first start, and uploads."""
 
 import io
 
-from pishow import config, examples, uploads
+from pishow import config, uploads
 
 from .conftest import make_jpeg
 from .test_server import ORIGIN, client, login, token  # noqa: F401 – fixture
@@ -20,30 +20,28 @@ def test_safe_name():
     assert uploads.safe_name(".jpg") == "picture.jpg"
 
 
-def test_examples_seeded_once(paths, tmp_path, monkeypatch):
-    shipped = [make_jpeg(tmp_path / "ship" / f"e{i}.jpg") for i in range(3)]
-    monkeypatch.setattr(examples, "shipped", lambda: shipped)
-    examples.seed(paths)
+def test_samples_seeded_once_into_uploads(paths, tmp_path, monkeypatch):
+    shipped = [make_jpeg(tmp_path / "ship" / f"s{i}.jpg") for i in range(3)]
+    monkeypatch.setattr(uploads, "shipped", lambda: shipped)
+    uploads.seed(paths)
     cfg = config.load(paths.config_file)
-    assert cfg.source("examples").enabled
-    assert sorted(p.name for p in (paths.data_dir / "examples").iterdir()) == [
-        "e0.jpg", "e1.jpg", "e2.jpg"]
+    src = cfg.source("uploads")
+    assert src is not None and src.enabled and src.path == str(uploads.folder(paths))
+    assert sorted(p.name for p in uploads.folder(paths).iterdir()) == [
+        "s0.jpg", "s1.jpg", "s2.jpg"]
     cfg.sources.clear()  # the user removed everything: no second seeding
     config.save(cfg, paths.config_file)
-    examples.seed(paths)
+    uploads.seed(paths)
     assert config.load(paths.config_file).sources == []
 
 
-def test_no_examples_shipped(paths, monkeypatch):
-    monkeypatch.setattr(examples, "shipped", lambda: [])
-    examples.seed(paths)
+def test_no_samples_shipped(paths, monkeypatch):
+    monkeypatch.setattr(uploads, "shipped", lambda: [])
+    uploads.seed(paths)
     assert not paths.config_file.exists()
 
 
 def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
-    cfg = config.load(paths.config_file)
-    cfg.sources.append(config.Source(id="examples", name="Beispiele", path=str(tmp_path)))
-    config.save(cfg, paths.config_file)
     login(client)
     files = [("files", ("Urlaub 1.jpg", jpeg_bytes(tmp_path), "image/jpeg")),
              ("files", ("Urlaub 1.jpg", jpeg_bytes(tmp_path), "image/jpeg")),
@@ -58,7 +56,7 @@ def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
     stored = sorted(p.name for p in uploads.folder(paths).iterdir())
     assert stored == ["Urlaub_1-2.jpg", "Urlaub_1.jpg"]  # no temporary files left
     cfg = config.load(paths.config_file)
-    assert cfg.source("uploads").enabled and not cfg.source("examples").enabled
+    assert cfg.source("uploads").enabled and cfg.source("examples") is None
     core = client.app.state.core
     assert core.counts().get("uploads") == 2
 
@@ -96,20 +94,22 @@ def test_upload_uses_configured_file_limit(client, paths):  # noqa: F811
     assert r.status_code == 422 and r.json()["rejected"][0]["error"] == "too_big"
 
 
-def test_new_source_switches_examples_off(client, paths, tmp_path):  # noqa: F811
+def test_new_source_keeps_uploads_enabled(client, paths, tmp_path):  # noqa: F811
     cfg = config.load(paths.config_file)
-    cfg.sources.append(config.Source(id="examples", name="Beispiele", path=str(tmp_path)))
+    cfg.sources.append(config.Source(id="uploads", name="Hochgeladen",
+                                     path=str(uploads.folder(paths))))
     config.save(cfg, paths.config_file)
     login(client)
     r = client.post("/settings/sources/new?type=local", headers=ORIGIN, data={
         "name": "Fotos 2", "path": str(tmp_path), "enabled": "on"}, follow_redirects=False)
     assert r.status_code == 303
-    assert not config.load(paths.config_file).source("examples").enabled
+    loaded = config.load(paths.config_file)
+    assert loaded.source("uploads").enabled and loaded.source("examples") is None
 
 
-def test_three_examples_are_shipped():
-    assert [p.name for p in examples.shipped()] == [
-        "example-1-las-vegas.jpg", "example-2-isle-of-skye.jpg", "example-3-alta.jpg"]
+def test_three_samples_are_shipped():
+    assert [p.name for p in uploads.shipped()] == [
+        "sample-1-las-vegas.jpg", "sample-2-isle-of-skye.jpg", "sample-3-alta.jpg"]
 
 
 def test_delete_single_uploaded_pictures(client, paths, tmp_path):  # noqa: F811

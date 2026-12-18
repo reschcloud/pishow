@@ -16,7 +16,7 @@ version and the result. A model that failed is not listed; its failure goes into
 
 - [ ] Fresh SD card as in README › Quickstart; the install command runs through, shows
       address and password; no warnings except the expected ones.
-- [ ] The frame shows the start info (address) and then "no pictures yet".
+- [ ] The frame shows the start info (address) and then the three included pictures from “Uploaded pictures”.
 - [ ] `http://<hostname>.local/` opens; sign in with the shown password.
 - [ ] `pishow doctor` lists the connected output, KMS, `gl: yes`, CEC (TV), rclone, HEIC
   (64-bit: yes), and no `warning:` line.

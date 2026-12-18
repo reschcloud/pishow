@@ -90,8 +90,8 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   seconds, works on a Pi Zero 2 W. Picks up the resolution of whatever is connected and
   notices when a display is plugged in later.
 - Upload pictures in the web interface (several at once, drag and drop) or through the
-  API. A new frame starts with three example pictures; the first own source or upload
-  switches them off.
+  API. A new frame starts with three pictures in the source “Uploaded pictures”, enabled
+  in the slideshow; delete them there or switch the source off under Slideshow.
 - Sources: folders on the Pi or a USB disk; a Nextcloud/ownCloud share link (read-only),
   a Dropbox link, picture addresses (webcams, single files on the web),
   Nextcloud/ownCloud/WebDAV, SFTP and Windows shares (SMB). The source is the truth: the
@@ -282,8 +282,7 @@ window. Older Pis do not offer the setting.
 | `/etc/pishow.env` | Root-owned service settings |
 | `/var/lib/pishow/pishow.db` | picture index and history |
 | `/var/lib/pishow/library/` | cache of remote folders and picture addresses, copies of Dropbox links |
-| `/var/lib/pishow/uploads/` | pictures uploaded in the web interface (back them up!) |
-| `/var/lib/pishow/examples/` | the example pictures |
+| `/var/lib/pishow/uploads/` | pictures uploaded in the web interface and the pictures included at the first start (back them up!) |
 | `/var/lib/pishow/cache/` | thumbnails (can be deleted) |
 | `/opt/pishow/` | the program (one folder per installed version) |
 

@@ -1,15 +1,18 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Pictures uploaded in the web interface or through the API.
+"""Pictures uploaded in the web interface or through the API, and the pictures of the
+first start.
 
-They go into ``<data>/uploads``, which is the folder of the local source "uploads"
-(created with the first upload). Each file is checked before it is kept: a known picture
-type, a size limit, enough free space left on the SD card, and Pillow must be able to read
-it.
+Uploads go into ``<data>/uploads``, which is the folder of the local source "uploads"
+(created with the first upload). At the very first start the shipped pictures are copied
+there too and the source is enabled. Each uploaded file is checked before it is kept:
+a known picture type, a size limit, enough free space left on the SD card, and Pillow
+must be able to read it.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -21,9 +24,12 @@ from typing import BinaryIO
 
 from PIL import Image
 
-from pishow import examples, imaging
+from pishow import config as config_mod
+from pishow import imaging
 from pishow.config import Config, Source
-from pishow.paths import Paths
+from pishow.paths import PACKAGE_DIR, Paths
+
+log = logging.getLogger(__name__)
 
 SOURCE_ID = "uploads"
 MAX_FILE_BYTES = 100 * 1024**2
@@ -32,6 +38,38 @@ KEEP_FREE_BYTES = 500 * 1024**2  # the frame, its index and the OS need room too
 
 def folder(paths: Paths) -> Path:
     return paths.data_dir / "uploads"
+
+
+def shipped() -> list[Path]:
+    """The pictures delivered with pishow for the first start."""
+    samples = PACKAGE_DIR / "samples"
+    if not samples.is_dir():
+        return []
+    return sorted(Path(str(f)) for f in samples.iterdir() if imaging.is_image(f.name))
+
+
+def source_name() -> str:
+    return "Hochgeladen" if os.environ.get("LANG", "").startswith("de") else "Uploads"
+
+
+def seed(paths: Paths) -> None:
+    """Put the shipped pictures into uploads at the very first start and enable the source."""
+    if paths.config_file.exists():
+        return
+    pictures = shipped()
+    if not pictures:
+        return
+    target = folder(paths)
+    target.mkdir(parents=True, exist_ok=True)
+    for picture in pictures:
+        tmp = target / f".{picture.name}.tmp{os.getpid()}"
+        shutil.copyfile(picture, tmp)
+        tmp.replace(target / picture.name)
+    cfg = Config(sources=[Source(id=SOURCE_ID, name=source_name(), type="local",
+                                 path=str(target))])
+    if not paths.config_file.exists():  # the other process may have been faster
+        config_mod.save(cfg, paths.config_file)
+        log.info("first start: %d pictures in uploads", len(pictures))
 
 
 def safe_name(name: str) -> str:
@@ -88,10 +126,9 @@ def with_source(cfg: Config, paths: Paths) -> Config:
     """Add the uploads source if absent; only the slideshow switches existing sources."""
     src = cfg.source(SOURCE_ID)
     if src is None:
-        name = "Hochgeladen" if os.environ.get("LANG", "").startswith("de") else "Uploads"
         cfg = replace(cfg, sources=[*cfg.sources, Source(
-            id=SOURCE_ID, name=name, type="local", path=str(folder(paths)))])
-    return examples.retire(cfg)
+            id=SOURCE_ID, name=source_name(), type="local", path=str(folder(paths)))])
+    return cfg
 
 
 def delete(paths: Paths, conn: sqlite3.Connection, image_ids: list[int]) -> int:
