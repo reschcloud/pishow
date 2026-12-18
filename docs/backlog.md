@@ -35,5 +35,5 @@ go into an ADR.
 
 - Videos (Live Photos, short clips) – would need mpv next to pygame.
 - Several frames managed from one companion view.
-- Project website: a public page for pishow with features, screenshots, download and
-  installation guide. Parked for now; the website concept is not implemented.
+- Website screenshots: display screenshots of websites on the frame. Parked for now; the
+  website-screenshot concept is not implemented.
