@@ -25,8 +25,6 @@ go into an ADR.
       commands as root), NetworkManager, a check that the tunnel does not cover the
       frame's own network, and tests on a Pi; write an ADR first.
 - [ ] German names of large cities for places from GPS (GeoNames `alternateNamesV2`).
-- [ ] Settings backup: download the configuration (without secrets, or encrypted with
-      them) and restore it on the same or a new frame (Settings › System).
 - [ ] Clock/date overlay independent of the picture.
 - [ ] Automount of USB sticks as a source.
 - [ ] Read-only root file system (overlayfs) guide or installer option.

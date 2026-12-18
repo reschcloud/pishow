@@ -10,7 +10,7 @@
     {% if can_control %}
     <form {{ no_pm }} method="post" action="/control/show"><input type="hidden" name="id" value="{{ image.id }}"><button type="submit" class="primary"{% if not_shown %} disabled aria-describedby="not-shown"{% endif %}>{{ icon('slideshow') }}<span>{{ t('show_on_frame') }}</span></button></form>
     {% endif %}
-    {% if can_control %}{{ m.marks(image, hidden=not_shown == 'hidden') }}{% endif %}
+    {% if can_control %}{{ m.marks(image, hidden=not_shown == 'hidden', hideable=hideable) }}{% endif %}
     <a class="button" href="/api/v1/images/{{ image.id }}/original" download>{{ icon('download') }}<span>{{ t('original') }}</span></a>
     {% if osm %}<a class="button" href="{{ osm }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}<span>{{ t('show_on_map') }}</span></a>{% endif %}
     {% if is_admin and uploaded %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/delete" data-confirm="{{ t('upload_delete_confirm') }}"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></form>{% endif %}

@@ -60,7 +60,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 |---|---|---|---|
 | GET | `/images/recent?limit=N` | view | `{"images": [...]}`: the last N different pictures shown, newest first, each with `shown_at` |
 | GET | `/images/{id}` | view | `id`, `source_id`, `relpath`, `taken_at`, `width`, `height`, `camera`, `lens`, `exposure_time`, `f_number`, `iso`, `focal_length`, `gps_lat`, `gps_lon`, `title`, `description`, `keywords` (list), `rating`, `place`, `favorite`, `hidden`, `urls` |
-| PATCH | `/images/{id}` | control | `{"favorite": true}` and/or `{"hidden": true}` (or `false`): favorites come more often in shuffle; `hidden` adds the picture's path to the word filter `slideshow.exclude` (or removes it), and such pictures are never shown; answers the picture |
+| PATCH | `/images/{id}` | control | `{"favorite": true}` and/or `{"hidden": true}` (or `false`): favorites come more often in shuffle; `hidden` adds the picture's path to the word filter `slideshow.exclude` (or removes it), and such pictures are never shown; picture addresses (`image_url`) are never hidden and answer `409` for `"hidden": true`; answers the picture |
 | DELETE | `/images/{id}` | admin | delete an uploaded picture (file, previews, index); `409` for pictures of other sources |
 | GET | `/images/{id}/thumb` | view | JPEG, at most 480 px |
 | GET | `/images/{id}/preview` | view | JPEG, at most 1600 px |

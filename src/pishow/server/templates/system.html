@@ -220,6 +220,32 @@
     <button type="submit" name="form" value="notify_test" formnovalidate>{{ icon('info') }}<span>{{ t('notify_test') }}</span></button>
   </div>
 </form>
+<section class="card" id="backup">
+  <h2>{{ t('backup_title') }} {{ m.info(t('backup_help'), 'updates') }}</h2>
+  {% if message_at == 'backup' %}{{ message_banner() }}{% endif %}
+  {% if backup_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('backup_err_' ~ backup_error) }}</span></p>{% endif %}
+  <form {{ no_pm }} method="post" action="/settings/system/backup" class="form" data-download>
+    <input type="hidden" name="action" value="export_plain">
+    <p class="help">{{ t('backup_plain_help') }}</p>
+    <div class="actions"><button type="submit">{{ icon('download') }}<span>{{ t('backup_download') }}</span></button></div>
+  </form>
+  <form {{ no_pm }} method="post" action="/settings/system/backup" class="form sub" data-download>
+    <h3>{{ t('backup_secrets_title') }}</h3>
+    <input type="hidden" name="action" value="export_secrets">
+    <div class="field"><label for="backup-password">{{ t('f_backup_password') }}</label><input id="backup-password" name="password" type="text" class="secret" minlength="8" required {{ secret_input }}></div>
+    <div class="field"><label for="backup-password2">{{ t('f_backup_password2') }}</label><input id="backup-password2" name="password2" type="text" class="secret" minlength="8" required {{ secret_input }}></div>
+    <p class="help">{{ t('backup_secrets_help') }}</p>
+    <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('backup_download_secrets') }}</span></button></div>
+  </form>
+  <form {{ no_pm }} method="post" action="/settings/system/backup" enctype="multipart/form-data" class="form sub">
+    <h3>{{ t('backup_restore_title') }}</h3>
+    <input type="hidden" name="action" value="restore">
+    <div class="field"><label for="backup-file">{{ t('f_backup_file') }}</label><input id="backup-file" name="file" type="file" accept=".json,application/json" required></div>
+    <div class="field"><label for="backup-restore-password">{{ t('f_backup_restore_password') }}</label><input id="backup-restore-password" name="password" type="text" class="secret" {{ secret_input }}></div>
+    <p class="help">{{ t('backup_restore_help') }}</p>
+    <div class="actions"><button type="submit" data-confirm-button="{{ t('backup_restore_confirm') }}">{{ icon('upload') }}<span>{{ t('backup_restore') }}</span></button></div>
+  </form>
+</section>
 <section class="card">
   <h2>{{ t('security_title') }}</h2>
 <form {{ no_pm }} method="post" class="form">

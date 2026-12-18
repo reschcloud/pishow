@@ -77,10 +77,10 @@
           {% if img.favorite %}<button type="submit" name="mark" value="unfavorite" class="icon-only favorite" aria-pressed="true" title="{{ t('favorite_remove') }}" aria-label="{{ t('favorite') }}: {{ img.title }}">{{ icon('favorite') }}</button>
           {% else %}<button type="submit" name="mark" value="favorite" class="icon-only" aria-pressed="false" title="{{ t('favorite_add') }}" aria-label="{{ t('favorite') }}: {{ img.title }}">{{ icon('favorite_off') }}</button>{% endif %}
         </form>
-        <form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
+        {% if img.hideable %}<form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
           {% if img.hidden %}<button type="submit" name="mark" value="unhide" class="icon-only" title="{{ t('hidden_show_one') }}" aria-label="{{ t('hidden_show_one') }}: {{ img.title }}">{{ icon('unhide') }}</button>
           {% else %}<button type="submit" name="mark" value="hide" class="icon-only" title="{{ t('hide') }}: {{ t('hide_help') }}" aria-label="{{ t('hide') }}: {{ img.title }}">{{ icon('hide') }}</button>{% endif %}
-        </form>
+        </form>{% endif %}
         {% endif %}
         <a class="button icon-only" href="/image/{{ img.id }}" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.title }}">{{ icon('open') }}</a>
       </span>

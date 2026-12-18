@@ -145,3 +145,22 @@ def test_hidden_pictures_are_not_candidates(tmp_path):
     got = load_candidates(conn, ["s"])
     assert [c.folder_key for c in got] == ["s/0.jpg", "s/2.jpg"]
     assert [c.favorite for c in got] == [False, True]
+
+
+def test_picture_addresses_are_exempt_from_the_word_filter(tmp_path):
+    from pishow import db
+    from pishow.playlist import load_candidates
+
+    conn = db.open_db(tmp_path / "x.db")
+    conn.execute("INSERT INTO images (source_id, path, relpath, size, mtime, status, "
+                 "indexed_at, title) VALUES ('cam', '/var/lib/pishow/cam', "
+                 "'https://cam.example/webcam.jpg', 1, 0, 'ok', '', 'Webcam')")
+    assert load_candidates(conn, ["cam"], ["webcam"]) == []
+    got = load_candidates(conn, ["cam"], ["webcam"], on_demand={"cam"})
+    assert [c.source_id for c in got] == ["cam"]
+    # only the address source is exempt, not a local folder with the same word
+    conn.execute("INSERT INTO images (source_id, path, relpath, size, mtime, status, "
+                 "indexed_at, title) VALUES ('local', '/p/x.jpg', 'x.jpg', 1, 0, 'ok', '', "
+                 "'Webcam local')")
+    assert [c.source_id for c in load_candidates(
+        conn, ["cam", "local"], ["webcam"], on_demand={"cam"})] == ["cam"]

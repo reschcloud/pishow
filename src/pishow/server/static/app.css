@@ -462,6 +462,10 @@ button.primary.busy::after { border-color: var(--on-accent); border-top-color: t
   max-width: min(92vw, 520px); padding: 10px 16px; border-radius: var(--radius-ctl);
   background: var(--surface-3); color: var(--text);
 }
+/* wide screens: a toast stays out of the way at the bottom right */
+@media (min-width: 761px) {
+  .toast { left: auto; right: 20px; transform: none; }
+}
 .toast:empty { visibility: hidden; }  /* stays in the page, so new text is announced */
 .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 8px; display: inline-block; }
 .saved .actions { flex-wrap: nowrap; gap: 4px; }

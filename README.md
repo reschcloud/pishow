@@ -287,7 +287,9 @@ window. Older Pis do not offer the setting.
 | `/opt/pishow/` | the program (one folder per installed version) |
 
 A backup of `/etc/pishow` and `/var/lib/pishow/uploads` is enough to set up a frame
-again; remote sources synchronize themselves.
+again; remote sources synchronize themselves. Settings › System › Settings backup
+downloads the settings as a file (without secrets, or encrypted with them) and restores
+them on the same or a new frame. Uploaded pictures are not in that file.
 
 ### Rollback
 

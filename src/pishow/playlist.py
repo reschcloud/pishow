@@ -69,13 +69,15 @@ def excluded(row: Mapping[str, Any] | sqlite3.Row, terms: Sequence[str]) -> bool
 def load_candidates(conn: sqlite3.Connection,
                     sources: Mapping[str, int] | Sequence[str],
                     exclude: Sequence[str] = (),
-                    offline: Collection[str] = ()) -> list[Candidate]:
+                    offline: Collection[str] = (),
+                    on_demand: Collection[str] = ()) -> list[Candidate]:
     """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
 
     ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
     sources that do not answer now; of these only pictures in the cache come. A picture of
     a remote folder whose file was never read (``meta_rev`` 0) passes the rating filter
-    until its rating is known (ADR 0018)."""
+    until its rating is known (ADR 0018). Sources in ``on_demand`` (picture addresses) are
+    exempt from the word filter (ADR 0038)."""
     if not isinstance(sources, Mapping):
         sources = dict.fromkeys(sources, 0)
     if not sources:
@@ -96,7 +98,7 @@ def load_candidates(conn: sqlite3.Connection,
     return [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
                       bool(r["favorite"]), r["added_at"])
             for r in rows
-            if not excluded(r, exclude)
+            if (r["source_id"] in on_demand or not excluded(r, exclude))
             and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
 
 

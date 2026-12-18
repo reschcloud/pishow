@@ -24,6 +24,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from pishow import (
+    backup,
     cache,
     db,
     examples,
@@ -109,18 +110,19 @@ async def home(request: Request) -> Response:
 def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     """Title and the same four facts for every picture, so that the layout keeps still."""
     lang = language(request)
+    cfg = core(request).config()
     row = dict(image)
     if isinstance(row.get("keywords"), list):
         row["keywords"] = ", ".join(row["keywords"])
-    src = core(request).config().source(row.get("source_id", ""))
+    src = cfg.source(row.get("source_id", ""))
     vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""),
-                          gps_place=core(request).config().overlay.gps_place)
+                          gps_place=cfg.overlay.gps_place)
     taken = " ".join(v for v in (vals["date"], vals["time"]) if v)
     facts = [("meta_date_taken", taken), ("meta_place", vals["place"]),
              ("meta_camera", vals["camera"]), ("meta_source", vals["source"])]
     return {"id": row["id"], "title": vals["title"] or vals["filename"],
             "favorite": bool(row.get("favorite")),
-            "hidden": _is_hidden(core(request).config(), row),
+            "hidden": _is_hidden(cfg, row), "hideable": not cfg.is_address(row["source_id"]),
             "facts": [(i18n.t(lang, key), value) for key, value in facts]}
 
 
@@ -156,13 +158,18 @@ async def image_page(request: Request) -> Response:
     if row["gps_lat"] is not None and row["gps_lon"] is not None:
         osm = (f"https://www.openstreetmap.org/?mlat={row['gps_lat']}&mlon={row['gps_lon']}"
                f"#map=15/{row['gps_lat']}/{row['gps_lon']}")
+    cfg = core(request).config()
     return render(request, "image.html", image=row, meta=_meta_rows(request, row), osm=osm,
                   uploaded=row["source_id"] == uploads.SOURCE_ID,
-                  not_shown=_not_shown(core(request).config(), row))
+                  hideable=not cfg.is_address(row["source_id"]),
+                  not_shown=_not_shown(cfg, row))
 
 
 def _is_hidden(cfg: Any, row: Any) -> bool:
-    """Hidden with "Hide": its path is a line of the word filter (ADR 0035)."""
+    """Hidden with "Hide": its path is a line of the word filter (ADR 0035); picture
+    addresses are exempt (ADR 0038)."""
+    if cfg.is_address(row["source_id"]):
+        return False
     return str(row["relpath"]).casefold() in cfg.slideshow.exclude_terms()
 
 
@@ -181,7 +188,7 @@ def _not_shown(cfg: Any, row: Any) -> str:
     if src.min_rating and (row["rating"] or 0) < src.min_rating and not (
             row["remote"] and row["meta_rev"] == 0):
         return "rating"
-    if excluded(row, cfg.slideshow.exclude_terms()):
+    if not src.on_demand and excluded(row, cfg.slideshow.exclude_terms()):
         return "excluded"
     return ""
 
@@ -235,7 +242,13 @@ async def image_mark(request: Request) -> Response:
         raise HTTPException(404) from exc
     if marks is None:
         raise HTTPException(400)
-    if not await run_in_threadpool(core(request).mark, image_id, **marks):
+    c = core(request)
+    row = c.image(image_id)
+    if row is None:
+        raise HTTPException(404)
+    if marks.get("hidden") and c.config().is_address(row["source_id"]):
+        raise HTTPException(409, "picture addresses cannot be hidden")
+    if not await run_in_threadpool(c.mark, image_id, **marks):
         raise HTTPException(404)
     if _is_fetch(request):  # the live view loads its part again itself
         return Response(status_code=204)
@@ -449,8 +462,9 @@ def _mix_rows(c: Any, cfg: Any, show: Any,
     """
     sources = sources or cfg.sources
     counts: dict[str, int] = {}
+    addresses = {s.id for s in cfg.sources if s.on_demand}
     for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources},
-                                show.exclude_terms()):
+                                show.exclude_terms(), on_demand=addresses):
         counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
     active = {s.id: counts.get(s.id, 0) for s in sources if s.enabled}
     share = shares(active, {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in sources},
@@ -691,11 +705,14 @@ async def system_page(request: Request) -> Response:
     cfg = c.config()
     message, errors, notify_error, usb_error = "", {}, "", ""
     message_at = ""  # the card that shows the message: the page comes back to it
+    backup_error = ""
     if request.method == "GET":  # the result of an action, after its redirect
         message = request.query_params.get("msg", "")
         message = message if message in SYSTEM_MESSAGES else ""
         message_at = request.query_params.get("at", "")
         message_at = message_at if message_at in MESSAGE_AT.values() else ""
+        backup_error = request.query_params.get("backup_error", "")
+        backup_error = backup_error if backup_error in BACKUP_ERRORS else ""
     # what the forms show: after a 422 the values that were sent, not the saved ones
     shown_companion, shown_system, shown_notify = cfg.companion, cfg.system, cfg.notify
     if request.method == "POST":
@@ -884,7 +901,79 @@ async def system_page(request: Request) -> Response:
                   update_due=not self_update["running"] and due is not None,
                   update_command=updatecheck.UPDATE_COMMAND,
                   tls_info=tls.info(c.paths) if request.app.state.https_port else {},
+                  backup_error=backup_error,
                   status_code=422 if errors else 200)
+
+
+BACKUP_ERRORS = {"no_file", "too_large", "invalid_file", "unsupported_version", "invalid_config",
+                 "password_required", "wrong_password", "password_short", "password_mismatch"}
+
+
+def _backup_response(data: bytes, encrypted: bool) -> Response:
+    day = datetime.now().strftime("%Y-%m-%d")
+    name = f"pishow-settings-{day}{'-with-secrets' if encrypted else ''}.json"
+    return Response(data, media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"',
+                             "Cache-Control": "no-store"})
+
+
+def _restore_backup(c: Any, cfg: Any, secrets: dict[str, Any] | None) -> None:
+    """Apply a loaded backup: credentials (if included), config, then resync sources."""
+    if secrets is not None:
+        known = {s.id for s in cfg.sources}
+        c.credentials.update(
+            admin_password=secrets["admin_password"], api_token=secrets["api_token"],
+            telegram_token=secrets["telegram_token"],
+            source_passwords={k: v for k, v in secrets["source_passwords"].items()
+                              if k in known})
+        c.credentials.ensure()
+    old_sources = {s.id: s for s in c.config().sources}
+    c.save_config(cfg, sources_changed=True)
+    for src in cfg.sources:
+        prev = old_sources.get(src.id)
+        moved = prev is None or any(getattr(prev, field) != getattr(src, field)
+                                    for field in LOCATION_FIELDS)
+        if moved and src.on_demand:  # another address: another picture (ADR 0033)
+            c.indexer.forget_source(src.id)
+        elif moved and src.synced:
+            c.sync.reset(src.id)
+        if src.synced and src.enabled:
+            c.sync.request(src.id)
+
+
+async def system_backup(request: Request) -> Response:
+    """Settings › System: download a settings backup or restore one (ADR 0037)."""
+    if (r := _need(request, "admin")) is not None:
+        return r
+    c = core(request)
+    form = await request.form()
+    action = str(form.get("action", ""))
+    if action == "export_plain":
+        return _backup_response(backup.export(c.config()), False)
+    if action == "export_secrets":
+        password, password2 = str(form.get("password", "")), str(form.get("password2", ""))
+        error = "password_short" if len(password) < 8 else (
+            "password_mismatch" if password != password2 else "")
+        if error:
+            return _redirect(f"/settings/system?backup_error={error}&at=backup#backup")
+        data = backup.export(c.config(), c.credentials.load(), password)
+        return _backup_response(data, True)
+    if action != "restore":
+        raise HTTPException(400)
+    upload = form.get("file")
+    if not hasattr(upload, "read"):
+        return _redirect("/settings/system?backup_error=no_file&at=backup#backup")
+    data = await upload.read(backup.MAX_BYTES + 1)
+    error = "too_large" if len(data) > backup.MAX_BYTES else ""
+    if not error:
+        try:
+            cfg, secrets = backup.load(data, str(form.get("password", "")))
+        except backup.BackupError as exc:
+            error = exc.code
+        else:
+            await run_in_threadpool(_restore_backup, c, cfg, secrets)
+            return _redirect("/settings/system?msg=backup_restored&at=backup#backup")
+    return _redirect(f"/settings/system?backup_error={error}&at=backup#backup")
 
 
 async def _nothing(value: Any) -> Any:
@@ -898,13 +987,14 @@ SYSTEM_MESSAGES = {
     "self_update_started", "self_update_running", "self_update_failed", "self_update_none",
     "self_update_disk_full",
     "update_checked", "self_update_due", "poweroff_started", "reboot_started",
-    "power_failed", "auto_updates_on", "auto_updates_off", "auto_updates_failed"}
+    "power_failed", "auto_updates_on", "auto_updates_off", "auto_updates_failed",
+    "backup_restored"}
 # form of Settings › System -> the card (id) it belongs to; its forms post to that anchor
 MESSAGE_AT = {"language": "appearance", "check_update": "update", "self_update": "update",
               "updates": "update", "auto_updates": "update", "cache": "cache",
               "clear_cache": "cache",
               "notify": "notify", "notify_test": "notify", "usb_format": "usb",
-              "usb_eject": "usb", "usb_mount": "usb"}
+              "usb_eject": "usb", "usb_mount": "usb", "backup": "backup"}
 TEMP_LIMIT_C = 85  # the Pi slows down at 80–85 °C
 
 
@@ -1095,6 +1185,7 @@ routes = [
     Route("/settings/sources/{source_id}", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),
+    Route("/settings/system/backup", system_backup, methods=["POST"]),
     Route("/settings/api", api_page),
     Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
     Route("/settings/overlay/sample", overlay_sample),

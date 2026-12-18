@@ -94,7 +94,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - **Data**: `config.toml` (`config.py`, dataclasses, tolerant loading) and
   `credentials.toml` (`credentials.py`, mode 0600) in `/etc/pishow`; SQLite
   (`db.py`: `images`, `history`, `sync_runs`, `stats`, `loads`), thumbnails, synchronized copies and the
-  generated `rclone.conf` in `/var/lib/pishow`.
+  generated `rclone.conf` in `/var/lib/pishow`. Settings › System downloads and restores
+  the configuration as a JSON backup, plain without secrets or encrypted with them
+  (`backup.py`, ADR 0037); the session key never leaves the frame.
 - **Pictures without a source**: `examples.py` copies the shipped example pictures
   (`src/pishow/examples/`) and sets up the source `examples` at the very first start (both
   processes call it before reading the config); `uploads.py` stores uploads in
@@ -124,7 +126,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `every_n` brings a source's newest picture after N others; `peek_next` reserves the
   pick that `next` returns (ADR 0017). Favorites and new pictures (`added_at` within 30 days) come
   2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
-  path of a picture into the word filter `slideshow.exclude` (ADR 0035).
+  path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
+  addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038).
 - **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
   rule for poweroff/reboot, for `/usr/local/sbin/pishow-auto-updates on|off`

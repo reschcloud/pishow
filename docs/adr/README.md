@@ -40,5 +40,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0032](0032-one-switch-per-source.md) | One switch per picture source: the check box in the slideshow settings | accepted |
 | [0033](0033-picture-addresses-on-demand.md) | Picture addresses are loaded just before they are shown; one file limit for all sources | accepted |
 | [0034](0034-shipped-overlay-fonts.md) | Ship five OFL fonts for the picture info | accepted |
-| [0035](0035-hide-a-picture-with-the-word-filter.md) | Hide a picture by putting its path into the word filter | accepted |
+| [0035](0035-hide-a-picture-with-the-word-filter.md) | Hide a picture by putting its path into the word filter | accepted, extended by 0038 |
 | [0036](0036-usb-cache-drive-mounted-again-by-the-server.md) | The server mounts the USB cache drive again and repairs it | accepted |
+| [0037](0037-settings-backup.md) | Settings backup as a plain or encrypted file in Settings › System | accepted |
+| [0038](0038-picture-addresses-are-not-hidden.md) | Picture addresses are exempt from hiding and the word filter | accepted |

@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
+import json
 import time
 
 import pytest
@@ -215,6 +216,10 @@ def test_security_headers(client):
     r = client.get("/")
     assert "default-src 'self'" in r.headers["content-security-policy"]
     assert r.headers["x-frame-options"] == "DENY"
+    # toasts sit at the bottom right on wide screens (centered on phones)
+    css = client.get("/static/app.css").text
+    assert "@media (min-width: 761px)" in css and "left: auto; right: 20px; transform: none;" in css
+    assert 'data-download' in client.get("/static/app.js").text
 
 
 def test_language(client, paths):
@@ -914,6 +919,130 @@ def test_favorite_and_hide(client, paths):
     client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": "unhide"})
     assert row["relpath"] not in config.load(paths.config_file).slideshow.exclude
     assert client.get("/settings/hidden", follow_redirects=False).status_code == 303
+
+
+def test_picture_addresses_are_not_hidden(client, paths):
+    c = client.app.state.core
+    cfg = c.config()
+    cfg.sources.append(config.Source(id="cam", name="Cam", type="image_url",
+                                     url="https://cam.example/a.jpg"))
+    cfg.slideshow.exclude = "cam"
+    c.save_config(cfg)
+    picture = make_jpeg(paths.data_dir / "cam.jpg")
+    cur = c.conn.execute(
+        "INSERT INTO images (source_id, path, relpath, size, mtime, status, indexed_at, "
+        "remote, cached_at, title) VALUES ('cam', ?, 'cam.jpg', 1, 0, 'ok', '', 1, ?, "
+        "'Webcam')", (str(picture), time.time()))
+    image_id = cur.lastrowid
+    c.conn.execute("INSERT INTO history (image_id, shown_at) VALUES (?, "
+                   "'2026-01-01T00:00:00')", (image_id,))
+    c.conn.commit()
+    # the word filter does not hide it: it stays in the live view and can be shown
+    page = client.get("/").text
+    start = page.index(f"/api/v1/images/{image_id}/small")
+    item = page[page.rfind("<li>", 0, start):page.find("</li>", start)]
+    assert 'value="hide"' not in item and 'value="favorite"' in item
+    detail = client.get(f"/image/{image_id}").text
+    assert 'value="hide"' not in detail and 'value="favorite"' in detail
+    assert 'aria-describedby="not-shown"' not in detail and "cannot show" not in detail
+    # API and form refuse hiding it; it is never reported as hidden
+    r = client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN, json={"hidden": True})
+    assert r.status_code == 409 and r.json()["error"] == "not_hideable"
+    r = client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": "hide"})
+    assert r.status_code == 409
+    assert client.get(f"/api/v1/images/{image_id}").json()["hidden"] is False
+    recent = client.get("/api/v1/images/recent").json()["images"]
+    assert recent[0]["id"] == image_id and recent[0]["hidden"] is False
+    assert config.load(paths.config_file).slideshow.exclude.splitlines() == ["cam"]
+    # favorites still work
+    assert client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN,
+                        json={"favorite": True}).json()["favorite"] is True
+
+
+def test_settings_backup_download_and_restore(client, paths):
+    from pishow.credentials import CredentialStore, verify_password
+
+    r = client.post("/settings/system/backup", headers=ORIGIN,
+                    data={"action": "export_plain"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    login(client)
+    c = client.app.state.core
+    cfg = c.config()
+    cfg.system.name, cfg.slideshow.interval_s = "Wohnzimmer", 45
+    c.save_config(cfg)
+    store = CredentialStore(paths.credentials_file)
+    store.set_source_password("local", "foto-geheim")
+    store.update(telegram_token="123456:" + "A" * 35)
+    original_token = store.load().api_token
+    assert 'id="backup"' in client.get("/settings/system").text
+    # plain download: config only, no secrets
+    r = client.post("/settings/system/backup", headers=ORIGIN,
+                    data={"action": "export_plain"})
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    assert r.headers["cache-control"] == "no-store"
+    plain = r.content
+    assert json.loads(plain)["encrypted"] is False
+    assert b"foto-geheim" not in plain and original_token.encode() not in plain
+    # encrypted download: password rules and no plaintext secrets in the file
+    r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,
+                    data={"action": "export_secrets", "password": "short",
+                          "password2": "short"})
+    assert r.status_code == 303 and "backup_error=password_short" in r.headers["location"]
+    r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,
+                    data={"action": "export_secrets", "password": "backup-pass",
+                          "password2": "other-pass"})
+    assert r.status_code == 303 and "backup_error=password_mismatch" in r.headers["location"]
+    r = client.post("/settings/system/backup", headers=ORIGIN,
+                    data={"action": "export_secrets", "password": "backup-pass",
+                          "password2": "backup-pass"})
+    assert r.status_code == 200
+    encrypted = r.content
+    assert b"foto-geheim" not in encrypted and original_token.encode() not in encrypted
+    # change config and secrets, then a wrong password is refused
+    cfg = c.config()
+    cfg.system.name, cfg.slideshow.interval_s = "Anders", 99
+    c.save_config(cfg)
+    store.update(admin_password=hash_password("otherpass"), api_token="other-token",
+                 telegram_token="")
+    store.set_source_password("local", "weg")
+    upload = {"file": ("backup.json", encrypted, "application/json")}
+    r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,
+                    data={"action": "restore", "password": "wrong"}, files=upload)
+    assert r.status_code == 303 and "backup_error=wrong_password" in r.headers["location"]
+    assert config.load(paths.config_file).system.name == "Anders"
+    # a plain restore brings back the config and leaves the secrets as they are
+    r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,
+                    data={"action": "restore"},
+                    files={"file": ("plain.json", plain, "application/json")})
+    assert r.status_code == 303
+    assert r.headers["location"] == "/settings/system?msg=backup_restored&at=backup#backup"
+    restored = config.load(paths.config_file)
+    assert restored.system.name == "Wohnzimmer" and restored.slideshow.interval_s == 45
+    assert store.load().api_token == "other-token"
+    assert store.load().source_passwords == {"local": "weg"}
+    # an encrypted restore brings back the config and the secrets
+    cfg = c.config()
+    cfg.system.name = "Noch anders"
+    c.save_config(cfg)
+    r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,
+                    data={"action": "restore", "password": "backup-pass"}, files=upload)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/settings/system?msg=backup_restored&at=backup#backup"
+    assert config.load(paths.config_file).system.name == "Wohnzimmer"
+    creds = store.load()
+    assert creds.api_token == original_token
+    assert creds.source_passwords == {"local": "foto-geheim"}
+    assert creds.telegram_token == "123456:" + "A" * 35
+    assert verify_password("secret123", creds.admin_password)
+    page = client.get(r.headers["location"]).text
+    assert "Settings restored." in page and 'id="backup"' in page
+    # a file that is not a backup gives an error message on the page
+    r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,
+                    data={"action": "restore"},
+                    files={"file": ("x.json", b"not a backup", "application/json")})
+    assert r.status_code == 303 and "backup_error=invalid_file" in r.headers["location"]
+    assert "This is not a pishow settings backup file." in client.get(
+        r.headers["location"]).text
 
 
 def test_pictures_hidden_before_go_into_the_word_filter(client, paths):

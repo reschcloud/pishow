@@ -130,8 +130,8 @@ class Core:
         row = self.image(image_id)
         if row is None:
             return False
-        if hidden is not None:
-            self.set_hidden(row["relpath"], hidden)
+        if hidden is not None and not self.config().is_address(row["source_id"]):
+            self.set_hidden(row["relpath"], hidden)  # picture addresses stay exempt (ADR 0038)
         sets = {"favorite": int(favorite)} if favorite is not None else {}
         if not sets:
             return True

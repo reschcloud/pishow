@@ -37,7 +37,8 @@
   function counts(el) {
     var form = el && el.form;
     return !!(form && el.name && form.method === "post" &&
-      !form.hasAttribute("data-needs-selection") && !el.hasAttribute("data-autosubmit") &&
+      !form.hasAttribute("data-needs-selection") && !form.hasAttribute("data-download") &&
+      !el.hasAttribute("data-autosubmit") &&
       ["hidden", "submit", "button", "reset"].indexOf(el.type) < 0);
   }
   function markDirty(event) {
@@ -286,7 +287,7 @@
       return;
     }
     // a normal form loads the page again: changes in the other sections would go
-    var reloads = !form.hasAttribute("data-fetch");
+    var reloads = !form.hasAttribute("data-fetch") && !form.hasAttribute("data-download");
     var others = dirty.filter(function (f) { return f !== form && document.contains(f); });
     if (reloads && others.length && !window.confirm(T.unsaved)) {
       event.preventDefault();
@@ -328,6 +329,8 @@
       event.preventDefault();
       return;
     }
+    // a download form answers with a file: the page stays, so leave its buttons alone
+    if (form.hasAttribute("data-download")) return;
     if (reloads) {
       dirty = [];  // sent, or given up above
       keepPlace();

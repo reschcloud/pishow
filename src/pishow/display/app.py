@@ -144,8 +144,9 @@ class DisplayApp:
 
     def _candidates(self) -> list[Any]:
         self._offline_seen = self._offline_sources()
+        addresses = {s.id for s in self.cfg.sources if s.enabled and s.on_demand}
         return load_candidates(self.conn, self._sources(), self.cfg.slideshow.exclude_terms(),
-                               self._offline_seen)
+                               self._offline_seen, addresses)
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()

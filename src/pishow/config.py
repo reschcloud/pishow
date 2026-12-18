@@ -221,6 +221,11 @@ class Config:
     def source(self, source_id: str) -> Source | None:
         return next((s for s in self.sources if s.id == source_id), None)
 
+    def is_address(self, source_id: str) -> bool:
+        """A picture address (webcam, file on the web): loaded on demand (ADR 0033)."""
+        src = self.source(source_id)
+        return src is not None and src.on_demand
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 

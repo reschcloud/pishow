@@ -1,6 +1,6 @@
 # 0035 – Hide a picture by putting its path into the word filter
 
-- Status: accepted
+- Status: accepted, extended by 0038
 - Date: 2026-12-18
 
 ## Context
