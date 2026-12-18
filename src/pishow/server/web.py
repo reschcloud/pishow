@@ -746,7 +746,7 @@ async def source_action(request: Request) -> Response:
 UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
 NOTIFY_FIELDS = ["telegram", "chat_ids"]
 TELEGRAM_TOKEN = re.compile(r"^\d{5,20}:[A-Za-z0-9_-]{30,60}$")  # as @BotFather gives it
-CACHE_FIELDS = ["cache", "cache_gb"]
+CACHE_FIELDS = ["cache", "cache_scale", "cache_jpeg_quality", "cache_gb"]
 
 
 def _cache_info(c: Any) -> dict[str, Any]:

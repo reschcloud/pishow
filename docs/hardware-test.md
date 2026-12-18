@@ -34,6 +34,8 @@ version and the result. A model that failed is not listed; its failure goes into
       change something on the server, next sync picks it up.
 - [ ] Cache: the source page shows "N of M pictures"; cached files are scaled to the
       screen (`identify` or file size); "Empty the cache of this picture source" works.
+      Turn scaling off: new cache files keep the original size. Change JPEG quality: new
+      scaled files change their size.
       Delete half of a remote folder: the next sync removes these pictures from the frame.
 - [ ] USB cache drive: plug in a stick, Settings › System › USB drive for the cache shows
       maker, model and size; erase it (checkbox needed); it is mounted at

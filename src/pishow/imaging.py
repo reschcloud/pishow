@@ -117,11 +117,12 @@ def write_jpeg_atomic(img: Image.Image, dest: Path, quality: int = 82) -> None:
         raise
 
 
-def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int]) -> None:
+def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int], quality: int = 90) -> None:
     """Write ``src`` as a JPEG that just covers ``screen`` in either orientation (the
     frame may be turned, and "fill" crops). A JPEG that is not larger stays as it is;
     other formats (HEIC, PNG, …) always become a JPEG, which decodes faster on a Pi.
-    EXIF stays (orientation applied); XMP is read from the original before."""
+    ``quality`` is the JPEG quality (1–100). EXIF stays (orientation applied); XMP is
+    read from the original before."""
     long_side, short_side = max(screen), min(screen)
     with Image.open(src) as probe:
         width, height = probe.size
@@ -145,7 +146,7 @@ def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int]) -> None:
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".scale-", suffix=".part")
     os.close(fd)
     try:
-        img.save(tmp, "JPEG", quality=90, exif=exif.tobytes())
+        img.save(tmp, "JPEG", quality=quality, exif=exif.tobytes())
         with open(tmp, "rb") as fh:
             os.fsync(fh.fileno())
         os.replace(tmp, dest)

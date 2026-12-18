@@ -8,6 +8,7 @@ from pishow import config
 def test_defaults_when_file_missing(tmp_path):
     cfg = config.load(tmp_path / "missing.toml")
     assert cfg.slideshow.interval_s == 30
+    assert cfg.system.cache_scale and cfg.system.cache_jpeg_quality == 90
     assert cfg.sources == []
 
 

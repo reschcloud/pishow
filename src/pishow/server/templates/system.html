@@ -133,6 +133,8 @@
 <form {{ no_pm }} method="post" action="#cache" class="form">
   <input type="hidden" name="form" value="cache">
   {{ m.field(cache_fields[0], 'system') }}
+  {{ m.field(cache_fields[1], 'system', show_when='cache=on') }}
+  {{ m.field(cache_fields[2], 'system', show_when='cache=on&cache_scale=on') }}
   {% if cache_info.count %}
   <div class="used">
     <span>{{ t('cache_used') }}: {{ t('cache_used_value', n=cache_info.count, used=size(cache_info.used), limit=size(cache_info.limit)) }}</span>
@@ -158,7 +160,7 @@
     {% if cache_info.problem %}<p>{{ m.badge('warn', t('cache_drive_' ~ cache_info.problem)) }}</p>{% endif %}
 
   </div>
-  {% set auto_size = not cache_fields[1].value %}
+  {% set auto_size = not cache_fields[3].value %}
   <div class="field" data-show-when="cache=on">
     <label for="f-cache_size">{{ t('f_system_cache_size') }}</label>
     <select {{ no_pm_input }} id="f-cache_size" name="cache_size">
@@ -166,7 +168,7 @@
       <option value="custom"{% if not auto_size %} selected{% endif %}>{{ t('o_cache_size_custom') }}</option>
     </select>
   </div>
-  {{ m.field(cache_fields[1], 'system', show_when='cache=on&cache_size=custom') }}
+  {{ m.field(cache_fields[3], 'system', show_when='cache=on&cache_size=custom') }}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% if usb.available %}

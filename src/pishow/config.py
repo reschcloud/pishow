@@ -156,6 +156,9 @@ class System:
     # folder on another drive (USB stick) for the cache; empty: the SD card. Without the
     # drive the cache falls back to the card (cache.root)
     cache_dir: str = ""
+    # scale cached pictures to the screen and re-encode them as JPEG (ADR 0041)
+    cache_scale: bool = True
+    cache_jpeg_quality: int = field(default=90, metadata=_range(1, 100))
     # the largest picture file the frame loads from any source (ADR 0033)
     max_file_mb: int = field(default=100, metadata=_range(1, 10000))
 

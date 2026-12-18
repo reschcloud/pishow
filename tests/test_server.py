@@ -822,6 +822,28 @@ def test_system_page_groups_and_automatic_cache_size(client, paths):
     assert config.load(paths.config_file).system.cache_gb == 0
 
 
+def test_cache_scaling_and_jpeg_quality_settings(client, paths):
+    login(client)
+    page = client.get("/settings/system").text
+    assert 'name="cache_scale"' in page and 'name="cache_jpeg_quality"' in page
+    assert 'data-show-when="cache=on&amp;cache_scale=on"' in page
+    r = client.post("/settings/system", headers=ORIGIN, data={
+        "form": "cache", "cache": "on", "cache_scale": "on", "cache_jpeg_quality": "75",
+        "cache_gb": "2"})
+    assert r.status_code == 200
+    saved = config.load(paths.config_file).system
+    assert saved.cache_scale and saved.cache_jpeg_quality == 75
+    r = client.post("/settings/system", headers=ORIGIN, data={
+        "form": "cache", "cache": "on", "cache_jpeg_quality": "75", "cache_gb": "2"})
+    assert r.status_code == 200 and not config.load(paths.config_file).system.cache_scale
+    for bad in ("0", "101"):
+        r = client.post("/settings/system", headers=ORIGIN, data={
+            "form": "cache", "cache": "on", "cache_scale": "on", "cache_jpeg_quality": bad,
+            "cache_gb": "2"})
+        assert r.status_code == 422
+        assert config.load(paths.config_file).system.cache_jpeg_quality == 75
+
+
 def test_help_puts_expert_topics_last(client):
     page = client.get("/help", headers={"accept-language": "en"}).text
     assert page.index('class="group"') < page.index('id="security"') < page.index('id="api"')

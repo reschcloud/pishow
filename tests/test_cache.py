@@ -340,6 +340,54 @@ def test_cached_pictures_are_scaled_to_the_screen_and_reloaded_for_a_larger_one(
     assert not list((paths.library / "cloud").rglob("*.part"))
 
 
+def test_fits_checks_screen_scaling_and_quality():
+    assert cache.fits("400x300", (400, 300))
+    assert cache.fits("400x300@90", (400, 300), quality=90)
+    assert not cache.fits("400x300", (400, 300), quality=80)
+    assert cache.fits("400x300@80", (400, 300), quality=80)
+    assert not cache.fits("400x300@80", (400, 300), scale=False)
+    assert cache.fits("original", (400, 300), scale=False)
+    assert not cache.fits("original", (400, 300), scale=True)
+    assert cache.fits(None, (400, 300))
+
+
+def test_cache_scaling_and_quality_are_settings(paths, conn, remote):
+    import random
+
+    from PIL import Image
+
+    rng = random.Random(1)
+    noise = bytes(rng.randrange(256) for _ in range(800 * 600 * 3))
+    Image.frombytes("RGB", (800, 600), noise).save(remote / "big.jpg", quality=95)
+    original = (remote / "big.jpg").read_bytes()
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    row = conn.execute("SELECT * FROM images").fetchone()
+
+    off = cfg(cache_scale=False, cache_jpeg_quality=30)
+    path = cache.fetch(conn, paths, off, row, screen=(400, 300))
+    assert path.read_bytes() == original  # original stored unchanged
+    row = conn.execute("SELECT * FROM images").fetchone()
+    assert row["cached_for"] == "original" and row["cached_bytes"] == len(original)
+
+    low = cache.fetch(conn, paths, cfg(cache_scale=True, cache_jpeg_quality=30), row,
+                      screen=(400, 300))
+    row = conn.execute("SELECT * FROM images").fetchone()
+    assert row["cached_for"] == "400x300@30"
+    with Image.open(low) as img:
+        assert img.size == (400, 300)
+    low_size = low.stat().st_size
+
+    high = cache.fetch(conn, paths, cfg(cache_scale=True, cache_jpeg_quality=95), row,
+                       screen=(400, 300))
+    row = conn.execute("SELECT * FROM images").fetchone()
+    assert row["cached_for"] == "400x300@95"
+    assert high.stat().st_size > low_size
+
+    again = cache.fetch(conn, paths, cfg(cache_scale=False), row, screen=(400, 300))
+    assert again.read_bytes() == original
+    assert conn.execute("SELECT cached_for FROM images").fetchone()[0] == "original"
+
+
 def test_the_server_loads_for_the_screen_the_display_reported(paths):
     assert cache.screen_size(paths) == cache.DEFAULT_SCREEN
     cache.remember_screen(paths, (1280, 1024))

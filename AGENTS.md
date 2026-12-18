@@ -104,8 +104,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - **Sources** (`sources/`): local folders are indexed in place. Remote folders
   (`cache.CACHED_TYPES`) are only listed (`rclone lsjson`); `cache.py` loads a picture
   with `rclone cat` when it is needed (the display prepares the next one and loads 2 more
-  ahead), reads its metadata from the original and keeps only a copy scaled to the
-  screen (ADR 0021) in a cache with a size limit, oldest loaded first out, on the card or
+  ahead), reads its metadata from the original and keeps a copy scaled to the screen by
+  default (ADR 0021; scaling off and JPEG quality are `system.cache_scale` and
+  `system.cache_jpeg_quality`, ADR 0041) in a cache with a size limit, oldest loaded first
+  out, on the card or
   a USB drive (`system.cache_dir`, ADR 0018; `usb.py` and the root helper `pishow-usb` set
   up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024;
   `usb.Keeper` mounts it again when it is plugged in but not mounted, ADR 0036). The source is the truth: every listing is

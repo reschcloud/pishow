@@ -118,9 +118,9 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 - REST API for scripts and home automation, including shutdown and restart
   ([docs/api.md](docs/api.md)); Settings › System › For experts › Commands lists the most used commands ready to copy.
 - Large remote folders: the frame reads only the list and loads each picture when it
-  needs it, scaled to the screen, into a cache on the SD card or a USB stick with a size
-  you set; its use is shown per source ([Cache](#cache)). Each picture shows for at
-  least 15 seconds while the next 3 load.
+  needs it, by default scaled to the screen, into a cache on the SD card or a USB stick
+  with a size you set; scaling and JPEG quality are settings ([Cache](#cache)). Its use
+  is shown per source. Each picture shows for at least 15 seconds while the next 3 load.
 - Hide pictures by words in the file name, folder or picture info (Settings › Slideshow).
 - Covered screen edges: a black border of its own size at each side, with a test picture
   (Settings › Screen).
@@ -313,14 +313,17 @@ your own certificate authority for the name of the frame.
 
 Nextcloud, WebDAV, SFTP and SMB folders are not copied. A sync reads only the list of
 pictures; the frame loads a picture when it shows it (the next 3 while the current one is
-on screen), reads its picture info and keeps a copy scaled to the screen. A larger screen
-later loads the pictures again. Loaded pictures stay in the cache until it is full; then
-the pictures loaded first leave first. Without network the frame shows the cached
-pictures. What is deleted at the source leaves the frame at the next sync, also when it
-is most of the folder. The page of a source shows how many of its pictures are cached and
-empties its part of the cache; deleting a source deletes its pictures on the frame.
-**Settings › System › Cache** sets on/off, the size (0: automatic, half the card) and the
-storage place: the SD card or a USB drive.
+on screen), reads its picture info and by default keeps a copy scaled to the screen.
+A larger screen later loads the pictures again. Loaded pictures stay in the cache until it
+is full; then the pictures loaded first leave first. Without network the frame shows the
+cached pictures. What is deleted at the source leaves the frame at the next sync, also
+when it is most of the folder. The page of a source shows how many of its pictures are
+cached and empties its part of the cache; deleting a source deletes its pictures on the
+frame.
+**Settings › System › Cache** sets on/off, the size (0: automatic, half the card), the
+storage place (SD card or USB drive), whether pictures are scaled down before storing and
+the JPEG quality (1–100, default 90) used for that. Without scaling, the cache keeps the
+original files. Changing scaling or quality loads cached pictures again when needed.
 
 **A USB stick or disk as cache drive** spares the SD card: plug it in and choose
 **Settings › System › USB drive for the cache › Erase and use as cache drive**. The frame

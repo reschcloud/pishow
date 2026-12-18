@@ -46,3 +46,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0038](0038-picture-addresses-are-not-hidden.md) | Picture addresses are exempt from hiding and the word filter | accepted |
 | [0039](0039-root-owned-service-environment.md) | Keep the service environment in root-owned `/etc/pishow.env` | accepted, amends 0003 |
 | [0040](0040-fetch-interval-for-single-picture-sources.md) | Fetch interval only for picture sources with one picture | accepted |
+| [0041](0041-cache-scaling-and-jpeg-quality.md) | Cache scaling and JPEG quality are settings | accepted |

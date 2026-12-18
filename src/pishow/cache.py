@@ -13,7 +13,8 @@ two are on the card.
 
 A picture address (``image_url``, ADR 0033) has one row and no sync: ``fetch`` asks the
 address again every time the picture is needed, with the ETag and date of the last answer,
-and keeps the copy in screen size like any cached picture.
+and keeps a copy like any cached picture; by default it is scaled to the screen (ADR 0041
+makes scaling and JPEG quality settings).
 
 Both processes use this module; every file is written under a temporary name and renamed,
 so that a power loss leaves either the old state or a whole file.
@@ -295,14 +296,35 @@ def remember_screen(paths: Paths, size: tuple[int, int]) -> None:
         os.replace(tmp, target)
 
 
-def fits(cached_for: str | None, screen: tuple[int, int]) -> bool:
-    """Is a picture made for ``cached_for`` large enough for ``screen`` (any orientation)?
-    Only a larger screen needs a new load; a smaller one scales the picture down."""
+DEFAULT_JPEG_QUALITY = 90
+
+
+def cached_for_value(screen: tuple[int, int], scale: bool, quality: int) -> str:
+    """The ``cached_for`` value of a newly stored file (ADR 0021, 0041)."""
+    if not scale:
+        return "original"
+    value = f"{screen[0]}x{screen[1]}"
+    return value if quality == DEFAULT_JPEG_QUALITY else f"{value}@{quality}"
+
+
+def fits(cached_for: str | None, screen: tuple[int, int], scale: bool = True,
+         quality: int = DEFAULT_JPEG_QUALITY) -> bool:
+    """Is the cached file described by ``cached_for`` usable for ``screen`` and the cache
+    settings? Only a larger screen, or changed scaling/JPEG quality, needs a new load; a
+    smaller one scales the picture down."""
+    if cached_for == "original":
+        return not scale
     if not cached_for:
-        return True  # an original of an older release
+        return True  # an original of an older release, or scaling failed
+    if not scale:
+        return False  # a scaled copy is not the original
+    size, sep, cached_quality = cached_for.partition("@")
     try:
-        w, h = (int(x) for x in cached_for.split("x"))
+        cached_q = int(cached_quality) if sep else DEFAULT_JPEG_QUALITY
+        w, h = (int(x) for x in size.split("x"))
     except ValueError:
+        return False
+    if cached_q != quality:
         return False
     return max(w, h) >= max(screen) and min(w, h) >= min(screen)
 
@@ -310,8 +332,9 @@ def fits(cached_for: str | None, screen: tuple[int, int]) -> bool:
 def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row | dict[str, Any],
           timeout: float = FETCH_TIMEOUT_S, screen: tuple[int, int] | None = None) -> Path:
     """The file of an image row on the card: loaded from its source if it is not there, or
-    if it was made for a smaller screen (ADR 0021). Raises FetchError. Local pictures are
-    returned as they are. ``screen``: the display's size; None: the last one it reported."""
+    if it was made for a smaller screen or other cache settings (ADR 0021, 0041). Raises
+    FetchError. Local pictures are returned as they are. ``screen``: the display's size;
+    None: the last one it reported."""
     from pishow.indexer import META_REV, preview_path
 
     screen = screen or screen_size(paths)
@@ -329,7 +352,9 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
         return _fetch_address(conn, paths, cfg, row, src, screen)
     if row["size"] > max_bytes:
         raise FetchError("larger than the limit", offline=False)
-    if row["cached_at"] and path.is_file() and fits(_get(row, "cached_for"), screen) \
+    if row["cached_at"] and path.is_file() and fits(_get(row, "cached_for"), screen,
+                                                    cfg.system.cache_scale,
+                                                    cfg.system.cache_jpeg_quality) \
             and row["meta_rev"] >= META_REV:
         return path
     if not is_cached_source(src):
@@ -339,7 +364,8 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
     with _lock(path):  # two requests for one picture in this process load it once
         now = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND path = ?",
                            (row["id"], str(path))).fetchone()
-        if now is not None and now[0] and path.is_file() and fits(now[1], screen) \
+        if now is not None and now[0] and path.is_file() and fits(
+                now[1], screen, cfg.system.cache_scale, cfg.system.cache_jpeg_quality) \
                 and row["meta_rev"] >= META_REV:
             return path
         began = time.monotonic()
@@ -363,13 +389,18 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             if row["meta_rev"] < META_REV:  # XMP and IPTC only exist in the original
                 status, fields = read_fields(src, original)
                 fields["meta_rev"] = META_REV
-            made_for: str | None = f"{screen[0]}x{screen[1]}"
-            try:
-                imaging.scale_for_screen(original, path, screen)
-            except Exception as exc:  # keep the original: the display can still try it
-                log.warning("cannot scale %s: %s", row["relpath"], exc)
-                os.replace(original, path)
-                made_for = None
+            made_for: str | None = cached_for_value(screen, cfg.system.cache_scale,
+                                                    cfg.system.cache_jpeg_quality)
+            if not cfg.system.cache_scale:
+                os.replace(original, path)  # store the original unchanged
+            else:
+                try:
+                    imaging.scale_for_screen(original, path, screen,
+                                             quality=cfg.system.cache_jpeg_quality)
+                except Exception as exc:  # keep the original: the display can still try it
+                    log.warning("cannot scale %s: %s", row["relpath"], exc)
+                    os.replace(original, path)
+                    made_for = None
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
@@ -425,7 +456,9 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         cached = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND "
                               "path = ?", (row["id"], str(path))).fetchone()
         usable = (cached is not None and cached[0] and path.is_file()
-                  and fits(cached[1], screen) and answer.get("url") == src.url)
+                  and fits(cached[1], screen, cfg.system.cache_scale,
+                           cfg.system.cache_jpeg_quality)
+                  and answer.get("url") == src.url)
         if not usable:  # load it whole
             answer.clear()
         answer["url"] = src.url
@@ -449,13 +482,18 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         try:
             st = original.stat()
             status, fields = read_fields(src, original, st)
-            made_for: str | None = f"{screen[0]}x{screen[1]}"
-            try:
-                imaging.scale_for_screen(original, path, screen)
-            except Exception as exc:
-                log.warning("cannot scale the picture of %s: %s", src.id, exc)
+            made_for: str | None = cached_for_value(screen, cfg.system.cache_scale,
+                                                    cfg.system.cache_jpeg_quality)
+            if not cfg.system.cache_scale:
                 os.replace(original, path)
-                made_for = None
+            else:
+                try:
+                    imaging.scale_for_screen(original, path, screen,
+                                             quality=cfg.system.cache_jpeg_quality)
+                except Exception as exc:
+                    log.warning("cannot scale the picture of %s: %s", src.id, exc)
+                    os.replace(original, path)
+                    made_for = None
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
