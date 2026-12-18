@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: EUPL-1.2
 """The installed version. scripts/release.sh sets it; between releases it ends in -dev."""
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
