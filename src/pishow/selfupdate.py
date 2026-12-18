@@ -158,6 +158,13 @@ class AutoUpdater:
             return False
         return True
 
+    def _notify_start(self, version: str) -> None:
+        if self.on_start is not None:
+            try:
+                self.on_start(version)
+            except Exception:  # a message must never stop the update
+                log.exception("self-update: start notice failed")
+
     def due(self, now: datetime) -> updatecheck.Release | None:
         """The release to install now, or None. ``now`` is local time."""
         cfg = self.config().system
@@ -191,6 +198,7 @@ class AutoUpdater:
         log.info("self-update: installing pishow %s (by hand)", release.version)
         if not self.record(release.version, "manual"):
             return "disk_full"
+        self._notify_start(release.version)
         return "started" if start() else "failed"
 
     def tick(self, now: datetime | None = None) -> bool:
@@ -203,11 +211,7 @@ class AutoUpdater:
         # without the note the window would start the same update every 5 minutes
         if not self.record(release.version, "auto"):
             return False
-        if self.on_start is not None:
-            try:
-                self.on_start(release.version)
-            except Exception:  # a message must never stop the update
-                log.exception("self-update: start notice failed")
+        self._notify_start(release.version)
         return start()
 
     def start(self) -> threading.Thread:

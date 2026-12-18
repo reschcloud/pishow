@@ -327,6 +327,9 @@ def test_self_update(client, paths, monkeypatch):
     monkeypatch.setattr(selfupdate, "running", lambda: running["now"])
     monkeypatch.setattr(selfupdate, "start", lambda: started.append(1) or True)
     monkeypatch.setattr(selfupdate, "LOG", paths.data_dir / "missing.log")
+    notices = []
+    monkeypatch.setattr(client.app.state.core.notifier, "send_now",
+                        lambda status, message: notices.append((status, message)) or True)
     headers = {"Authorization": f"Bearer {token(paths)}"}
     # nothing newer known
     monkeypatch.setattr(updatecheck, "available", lambda current: None)
@@ -341,6 +344,8 @@ def test_self_update(client, paths, monkeypatch):
     assert 'aria-live="polite" hidden>pishow 9.9.9 is installed in 10 s' in page
     r = client.post("/settings/system", headers=ORIGIN, data={"form": "self_update"})
     assert r.status_code == 200 and started == [1] and "data-update-running" in r.text
+    assert notices == [("info", "Update to pishow 9.9.9 starts now. The frame is back "
+                               "in a few minutes.")]
     assert "<details open><summary>" in r.text and "data-update-log" in r.text  # follows live
     running["now"] = True
     (paths.data_dir / "update.log").write_text("pishow-self-update: started\n==> Installing\n")

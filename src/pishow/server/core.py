@@ -42,7 +42,7 @@ class Core:
         self.updater = selfupdate.AutoUpdater(
             paths.data_dir, self.config, VERSION,
             on_start=lambda version: self.notifier.send_now(
-                "info", f"Automatic update to pishow {version} starts now. The frame is back "
+                "info", f"Update to pishow {version} starts now. The frame is back "
                         "in a few minutes."))
         self.sync.on_finish = self._sync_finished
         self.watcher = notify.Watcher(

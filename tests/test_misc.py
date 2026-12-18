@@ -156,6 +156,17 @@ def test_auto_update_only_in_window_and_once_per_version(tmp_path, monkeypatch):
     assert started == [1]
 
 
+def test_update_by_hand_notices_before_start(tmp_path, monkeypatch):
+    from pishow import selfupdate
+
+    updater, started, _ = _updater(tmp_path, monkeypatch)
+    events = []
+    monkeypatch.setattr(selfupdate, "start", lambda: events.append("start") or True)
+    updater.on_start = lambda version: events.append(f"notice:{version}")
+    assert updater.install_now() == "started"
+    assert events == ["notice:9.9.9", "start"]
+
+
 def test_self_update_needs_room_on_the_card(tmp_path, monkeypatch):
     import shutil
     from collections import namedtuple
