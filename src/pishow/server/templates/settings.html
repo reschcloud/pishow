@@ -9,28 +9,4 @@
   <li><a href="/settings/wifi">{{ icon('wifi') }}<span><strong>{{ t('s_wifi') }}</strong><span class="muted">{{ t('s_wifi_text') }}</span></span></a></li>
   <li><a href="/settings/system">{{ icon('server') }}<span><strong>{{ t('s_system') }}</strong><span class="muted">{{ t('s_system_text') }}</span></span></a></li>
 </ul>
-{% set lang_pref = request.cookies.get('pishow_lang') if request.cookies.get('pishow_lang') in ('de', 'en') else 'auto' %}
-<section class="card">
-  <h2>{{ t('s_appearance') }}</h2>
-  <div class="appearance">
-    <fieldset class="segmented" data-theme-select hidden>
-      <legend>{{ t('theme') }}</legend>
-      <div class="segmented-track">
-        {% for v in ('auto', 'dark', 'light') %}<label><input type="radio" name="theme" value="{{ v }}"><span>{{ t('theme_' ~ v) }}</span></label>{% endfor %}
-      </div>
-    </fieldset>
-    <form {{ no_pm }} method="post" action="/language">
-      <input type="hidden" name="back" value="/settings">
-      <fieldset class="segmented">
-        <legend>{{ t('language') }}</legend>
-        <div class="segmented-track">
-          <label><input type="radio" name="lang" value="auto" data-autosubmit {% if lang_pref == 'auto' %}checked{% endif %}><span>{{ t('o_language_') }}</span></label>
-          <label><input type="radio" name="lang" value="de" data-autosubmit {% if lang_pref == 'de' %}checked{% endif %}><span>Deutsch</span></label>
-          <label><input type="radio" name="lang" value="en" data-autosubmit {% if lang_pref == 'en' %}checked{% endif %}><span>English</span></label>
-        </div>
-      </fieldset>
-      <div class="actions lang-save"><button type="submit">{{ t('save') }}</button></div>
-    </form>
-  </div>
-</section>
 {% endblock %}

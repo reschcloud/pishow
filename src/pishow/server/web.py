@@ -45,7 +45,6 @@ from pishow.playlist import load_candidates, shares
 from pishow.server import charts, forms, tls
 from pishow.server.api import MAX_UPLOAD_FILES, live_key, receive_uploads, status_data
 from pishow.server.common import (
-    LANG_COOKIE,
     LEVELS,
     access,
     allowed,
@@ -358,18 +357,6 @@ async def settings(request: Request) -> Response:
 async def help_page(request: Request) -> Response:
     """Help for everyone: it holds nothing about this frame (texts in the locales)."""
     return render(request, "help.html")
-
-
-async def set_language(request: Request) -> Response:
-    form = await request.form()
-    value = str(form.get("lang", ""))
-    response = _redirect(str(form.get("back", "/settings")) if str(
-        form.get("back", "")).startswith("/") else "/settings")
-    if value in ("de", "en"):
-        response.set_cookie(LANG_COOKIE, value, max_age=365 * 86400, samesite="strict")
-    else:
-        response.delete_cookie(LANG_COOKIE)
-    return response
 
 
 async def section(request: Request) -> Response:
@@ -825,6 +812,12 @@ async def system_page(request: Request) -> Response:
             usb_error = await run_in_threadpool(usb.mount) or ""
             if not usb_error:
                 message = "usb_mounted"
+        elif what == "language":
+            chosen = str(form.get("language", ""))
+            if chosen in config_mod.LANGUAGES:
+                cfg = replace(cfg, system=replace(cfg.system, language=chosen))
+                c.save_config(cfg)  # the screen follows at once (reload)
+                message = "saved"
         elif what == "name":
             system_cfg, errors = forms.parse(form, config_mod.System, ["name"], cfg.system)
             shown_system = system_cfg
@@ -882,6 +875,7 @@ async def system_page(request: Request) -> Response:
         run_in_threadpool(c.updater.due, datetime.now()))
     cache_info = _cache_info(c)
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
+                  system_language=cfg.system.language,
                   info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
                   perf=perf, span=span, message_at=message_at, usage=_usage(info, cache_info, perf),
                   token=c.credentials.load().api_token,
@@ -912,8 +906,9 @@ SYSTEM_MESSAGES = {
     "update_checked", "self_update_due", "poweroff_started", "reboot_started",
     "power_failed", "auto_updates_on", "auto_updates_off", "auto_updates_failed"}
 # form of Settings › System -> the card (id) it belongs to; its forms post to that anchor
-MESSAGE_AT = {"check_update": "update", "self_update": "update", "updates": "update",
-              "auto_updates": "update", "cache": "cache", "clear_cache": "cache",
+MESSAGE_AT = {"language": "appearance", "check_update": "update", "self_update": "update",
+              "updates": "update", "auto_updates": "update", "cache": "cache",
+              "clear_cache": "cache",
               "notify": "notify", "notify_test": "notify", "usb_format": "usb",
               "usb_eject": "usb", "usb_mount": "usb"}
 TEMP_LIMIT_C = 85  # the Pi slows down at 80–85 °C
@@ -1105,7 +1100,6 @@ routes = [
     Route("/login", login, methods=["GET", "POST"]),
     Route("/logout", logout, methods=["POST"]),
     Route("/setup", setup, methods=["GET", "POST"]),
-    Route("/language", set_language, methods=["POST"]),
     Route("/settings", settings),
     Route("/help", help_page),
     Route("/settings/sources", sources, methods=["GET", "POST"]),

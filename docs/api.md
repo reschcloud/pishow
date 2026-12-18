@@ -37,7 +37,7 @@ same origin; requests with a token are not checked for that.
 (UTC), `paused`, `display_on`, `manual` (null: follows the schedule; true/false: switched
 by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `next_image_id`,
 `power_pending` (a switch waits for the end of the dead time), `power_ready_in` (seconds
-until the screen can switch again, up to 8), `offline_sources` (ids of sources that did
+until the screen can switch again), `power_settle_s` (the whole dead time, 8), `offline_sources` (ids of sources that did
 not answer in the last 5 minutes), `screen` (`width`, `height`, `driver`, `output`,
 `open`).
 

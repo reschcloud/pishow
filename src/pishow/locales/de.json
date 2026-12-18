@@ -135,7 +135,6 @@
   "h_overlay_duration_s": "0: so lange wie das Bild.",
   "f_display_rotation": "Drehung",
   "h_display_rotation": "Für einen Bildschirm im Hochformat.",
-  "f_display_language": "Sprache auf dem Bildschirm",
   "f_display_cec": "Fernseher mit dem Bildschirm ein- und ausschalten",
   "f_display_schedule_enabled": "Bildschirm nach Zeitplan ein- und ausschalten",
   "f_display_on_time": "Einschalten um",
@@ -277,7 +276,7 @@
   "delete_local_help": "Der Ordner und seine Bilder bleiben, wie sie sind.",
   "version": "Version",
   "model": "Modell",
-  "hostname": "Name und Adresse",
+  "hostname": "Hostname",
   "screen": "Bildschirm",
   "screen_closed": "aus oder nicht angeschlossen",
   "cpu_temp": "Temperatur des Prozessors",
@@ -295,8 +294,10 @@
   "power": "Ein und aus",
   "reboot": "Neu starten",
   "poweroff": "Ausschalten",
-  "reboot_confirm": "Bilderrahmen jetzt neu starten?",
-  "poweroff_confirm": "Bilderrahmen jetzt ausschalten? Zum Einschalten danach das Netzteil aus- und wieder einstecken.",
+  "reboot_cancel": "Neustart abbrechen",
+  "reboot_countdown": "Der Bilderrahmen startet in 10 s neu. „Neustart abbrechen“ wählen, um es zu stoppen.",
+  "poweroff_cancel": "Ausschalten abbrechen",
+  "poweroff_countdown": "Der Bilderrahmen schaltet sich in 10 s aus. „Ausschalten abbrechen“ wählen, um es zu stoppen. Zum Einschalten die Stromversorgung trennen und wieder verbinden.",
   "msg_saved": "Gespeichert.",
   "msg_password_changed": "Passwort geändert.",
   "msg_token_renewed": "Neues API-Token erstellt.",
@@ -325,7 +326,8 @@
   "self_update": "Updates für den Bilderrahmen",
   "self_update_settings": "Update-Einstellungen",
   "self_update_now": "Jetzt auf {version} aktualisieren",
-  "self_update_confirm": "pishow {version} jetzt installieren? Der Bildschirm ist etwa 1 Minute dunkel. Die Seite lädt neu, wenn das Update fertig ist.",
+  "self_update_countdown": "pishow {version} wird in 10 s installiert. „Update abbrechen“ wählen, um es zu stoppen. Der Bildschirm ist etwa 1 Minute dunkel.",
+  "self_update_cancel": "Update abbrechen",
   "self_update_running": "Update läuft",
   "self_update_running_help": "Das Update dauert 2 bis 10 Minuten, auf einem Pi Zero länger. Die Weboberfläche ist kurz nicht erreichbar. Die Seite lädt neu, wenn das Update fertig ist.",
   "self_update_last": "Letztes Update",
@@ -532,7 +534,7 @@
   "cert_names": "Gültig für",
   "cert_issuer": "Ausgestellt von",
   "cert_ends": "Gültig bis",
-  "cert_upload_help": "Mit einem Zertifikat einer vertrauenswürdigen Zertifizierungsstelle für den Namen des Bilderrahmens warnt der Browser nicht mehr. Zertifikat und privaten Schlüssel im PEM-Format auswählen.",
+  "cert_upload_help": "Mit einem Zertifikat einer vertrauenswürdigen Zertifizierungsstelle für den Namen des Bilderrahmens warnt der Browser nicht mehr.",
   "cert_file": "Zertifikat (mit Zwischenzertifikaten)",
   "cert_key_file": "Privater Schlüssel",
   "cert_key_help": "Leer lassen, wenn der Schlüssel in der Zertifikatsdatei ist. Der Schlüssel darf nicht verschlüsselt sein.",
@@ -624,6 +626,7 @@
       "items": [
         "Welche Bildquellen der Bilderrahmen zeigt: Unter Einstellungen › Diashow anhaken. Eine neue Bildquelle ist automatisch angehakt.",
         "„Zufällig“ zeigt jedes Bild einmal, bevor ein Bild wiederkommt. Andere Reihenfolgen: neueste oder älteste zuerst, nach Ordner, „Heute vor X Jahren“.",
+        "„Neueste zuerst“, „Älteste zuerst“ und „Nach Ordner“ beginnen bei jedem Start des Bilderrahmens mit dem ersten Bild. Nach dem letzten Bild beginnen sie von vorn.",
         "Mischung bei Zufall: „Jedes Bild gleich oft“ zeigt große Bildquellen öfter. „Nach Gewicht“ gibt jeder Bildquelle ihren Anteil: selten, normal oder oft. Jede Stufe ist 3-mal so oft.",
         "Neuestes Bild alle N Bilder: Das neueste Bild einer Bildquelle kommt regelmäßig, z. B. eine Webcam nach je 10 Fotos.",
         "Die Liste zeigt rechts den ungefähren Anteil jeder Bildquelle. Er ändert sich beim Einstellen sofort.",
@@ -664,9 +667,10 @@
       "items": [
         "Zeitplan: Der Bildschirm schaltet zu festen Zeiten aus und ein. Fernseher schaltet der Bilderrahmen mit HDMI-CEC, Monitore gehen in den Standby. Ein Schalten von Hand gilt bis zur nächsten Schaltzeit.",
         "Drehung: Für einen Bildschirm im Hochformat 90° oder 270° wählen.",
-        "Verdeckte Ränder: Wenn ein Rahmen oder der Fernseher den Bildrand verdeckt, für jede Seite einen Wert eingeben. Während der Eingabe zeigt der Bildschirm ein Testbild mit dem sichtbaren Teil.",
+        "Verdeckte Ränder: Wenn ein Rahmen oder der Fernseher den Bildrand verdeckt, für jede Seite mit − und + einen Wert einstellen. Dabei zeigt der Bildschirm ein Testbild mit dem sichtbaren Teil.",
         "Raspberry Pi 5: Der Pi kann schlafen, solange der Bildschirm nach Zeitplan aus ist. Er wacht zur Einschaltzeit auf.",
-        "Ein Bildschirm, der später angeschlossen wird, funktioniert ohne Neustart."
+        "Ein Bildschirm, der später angeschlossen wird, funktioniert ohne Neustart.",
+        "Sprache: Einstellungen › System › Darstellung. Sie gilt für die Weboberfläche und den Bildschirm. Das Farbschema stellt jeder Browser selbst ein."
       ],
       "links": [
         [
@@ -907,7 +911,6 @@
   "perf_loads_failed": "{n} nicht geladen",
   "perf_average": "Durchschnitt {value}",
   "perf_highest": "Höchstwert {value}",
-  "h_display_language": "„Automatisch“: die Sprache des Systems (LANG in /etc/pishow/pishow.env). Der Installer übernimmt sie aus Raspberry Pi OS.",
   "self_update_due": "Wird jetzt automatisch installiert",
   "msg_self_update_due": "Der Bilderrahmen installiert das Update jetzt automatisch. Der Bildschirm wird dabei kurz schwarz.",
   "h_display_startup_info_s": "Der Bildschirm zeigt so lange die Anzahl der Bilder und die Web-Adresse des Bilderrahmens. 0: aus.",
@@ -925,5 +928,12 @@
   "h_system_max_file_mb": "Für alle Bildquellen. Größere Dateien lädt der Bilderrahmen nicht.",
   "sources_limits": "Für alle Bildquellen",
   "address_title": "Bild-Adresse",
-  "address_on_demand": "Der Bilderrahmen lädt das Bild kurz bevor er es zeigt. Antwortet die Adresse nicht, überspringt er das Bild."
+  "address_on_demand": "Der Bilderrahmen lädt das Bild kurz bevor er es zeigt. Antwortet die Adresse nicht, überspringt er das Bild.",
+  "h_system_language": "Für die Weboberfläche und den Bildschirm. „Automatisch“: die Sprache des Browsers, auf dem Bildschirm die Sprache des Systems.",
+  "theme_help": "Nur für diesen Browser. „Automatisch“ folgt der Einstellung des Geräts.",
+  "order_start": "Wo beginnt die Reihenfolge?",
+  "order_start_help": "Beim ersten Bild, jedes Mal wenn der Bilderrahmen startet (Einschalten, Neustart, Update). Danach Bild für Bild. Nach dem letzten Bild beginnt sie von vorn.",
+  "order_start_help_on_this_day": "Bei jedem Start des Bilderrahmens und in jeder neuen Runde kommen zuerst die Bilder von diesem Tag in früheren Jahren. Die anderen Bilder folgen zufällig.",
+  "mix_how": "Wie werden die Anteile berechnet?",
+  "cert_formats": "Format: PEM (.pem, .crt, .cer, Schlüssel auch .key). DER und PKCS#12 (.pfx, .p12) sind nicht möglich."
 }

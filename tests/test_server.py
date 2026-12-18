@@ -132,12 +132,20 @@ def test_overlay_settings_draw_the_distances(client, paths):
     assert lines.json() == {"lines": ["2017"]}
 
 
+def without_side_nav(page):
+    """The page without the bar of settings sections, which links to all of them."""
+    start = page.index('<nav class="side"')
+    return page[:start] + page[page.index("</nav>", start):]
+
+
 def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, paths):
     login(client)
     for url in ("/settings/slideshow", "/settings/sources", "/settings/system"):
         assert 'class="back" href="/settings"' in client.get(url).text, url
     assert 'class="back" href="/settings/sources"' in client.get("/settings/sources/local").text
-    assert 'href="/settings/slideshow"' not in client.get("/settings/sources").text  # all shown
+    page = client.get("/settings/sources").text
+    assert '<nav class="side"' in page and 'href="/settings/sources" aria-current="page"' in page
+    assert 'href="/settings/slideshow"' not in without_side_nav(page)  # all shown
     page = client.get("/settings/sources/new?type=webdav").text
     assert "/settings/sources/new?type=nextcloud_share" in page
     page = client.get("/settings/sources/new?type=nextcloud_share").text
@@ -150,7 +158,7 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
     assert "Not in the slideshow" in page and 'badge warn' in page
     page = client.get(f"/settings/sources/{cfg.sources[0].id}").text
     assert "The slideshow does not show this picture source" in page
-    assert 'href="/settings/slideshow"' in page
+    assert 'href="/settings/slideshow"' in without_side_nav(page)
 
 
 def test_add_and_delete_source(client, paths, tmp_path):
@@ -198,9 +206,39 @@ def test_security_headers(client):
     assert r.headers["x-frame-options"] == "DENY"
 
 
-def test_language(client):
+def test_language(client, paths):
     assert "Zuletzt gezeigt" in client.get("/", headers={"accept-language": "de"}).text
     assert "Recently shown" in client.get("/", headers={"accept-language": "en"}).text
+    # one setting for the web interface and the screen, under System › Appearance
+    login(client)
+    r = client.post("/settings/system", headers=ORIGIN, follow_redirects=False,
+                    data={"form": "language", "language": "de"})
+    assert r.status_code == 303 and "at=appearance" in r.headers["location"]
+    assert config.load(paths.config_file).system.language == "de"
+    assert "Zuletzt gezeigt" in client.get("/", headers={"accept-language": "en"}).text
+    client.post("/settings/system", headers=ORIGIN, data={"form": "language", "language": ""})
+    assert "Recently shown" in client.get("/", headers={"accept-language": "en"}).text
+    # an older file had it for the screen only
+    old = config.from_dict({"display": {"language": "en"}})
+    assert old.system.language == "en"
+
+
+def test_settings_pages_are_compact(client, paths, monkeypatch):
+    login(client)
+    page = client.get("/settings/slideshow").text
+    # the sections beside the page, help behind an "i" that links to the help page
+    assert 'href="/settings/slideshow" aria-current="page"' in page
+    assert '<a class="info" href="/help#slideshow">' in page
+    assert 'data-show-when="order=newest|oldest|folder"' in page
+    assert 'class="primary" data-save>' in page  # app.js turns it on with a change
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
+        "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0"})
+    assert 'role="status" data-flash>' in r.text  # app.js shows it as a toast
+    page = client.get("/settings/system").text
+    assert ">Hostname</dt>" in page and 'id="appearance"' in page
+    assert 'data-countdown="poweroff-countdown"' in page and "Cancel shutdown" in page
+    assert 'data-confirm="' not in page.split('id="perf"')[0]  # no question before power
 
 
 def test_auto_updates(client, paths, monkeypatch):
@@ -248,6 +286,9 @@ def test_self_update(client, paths, monkeypatch):
     login(client)
     page = client.get("/settings/system").text
     assert "9.9.9" in page and 'value="self_update"' in page
+    # no question: the button counts down 10 s and cancels until then (app.js)
+    assert 'data-countdown="update-countdown"' in page and 'data-cancel="Cancel update"' in page
+    assert 'aria-live="polite" hidden>pishow 9.9.9 is installed in 10 s' in page
     r = client.post("/settings/system", headers=ORIGIN, data={"form": "self_update"})
     assert r.status_code == 200 and started == [1] and "data-update-running" in r.text
     assert "<details open><summary>" in r.text and "data-update-log" in r.text  # follows live
@@ -450,6 +491,7 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     login(client)
     r = client.get("/settings/wifi")
     assert r.text.index("Heim") < r.text.index("Büro") < r.text.index("Oma")
+    assert '<li class="pill on"><span class="dot"' in r.text  # names only, connected marked
     assert 'value="add" class="primary" disabled' in r.text  # three saved: no room
     client.post("/settings/wifi", headers=ORIGIN, data={"form": "up", "name": "Oma"})
     assert calls == [["Heim", "Oma", "Büro"]]
@@ -468,8 +510,12 @@ def test_live_view_shows_progress_and_locks_the_screen_button(client, monkeypatc
     monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
     r = client.get("/?part=live")
     assert 'data-progress data-left="12" data-total="30"' in r.text
-    assert 'disabled data-wait="5"' in r.text  # the screen is still switching
+    assert 'disabled data-wait="5" data-wait-of="8"' in r.text  # the screen is still switching
     assert "data-expect" in r.text and "data-optimistic" in r.text
+    # screen off: the big button in the empty frame fills up during the dead time as well
+    status.update(display_on=False, power_settle_s=8)
+    r = client.get("/?part=live")
+    assert r.text.count('disabled data-wait="5" data-wait-of="8"') == 2
     page = client.get("/").text
     assert ">Live</a>" in page.replace('<span class="live-dot" data-live-dot hidden></span>', "")
 

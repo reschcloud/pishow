@@ -1,8 +1,7 @@
 {# Settings › Slideshow: which sources, their weight and the share of the pictures
    (ADR 0017, 0027): a slider per source and a bar with the shares #}
 <div class="field" role="group" aria-labelledby="mix-label">
-  <span class="label" id="mix-label">{{ t('f_slideshow_sources') }}</span>
-  <p class="help">{{ t('h_slideshow_sources') }}</p>
+  <div class="label-row"><span class="label" id="mix-label">{{ t('f_slideshow_sources') }}</span>{{ m.info(t('h_slideshow_sources'), 'slideshow') }}</div>
   {% if errors and errors.sources %}<p class="error" role="alert">{{ t('err_' ~ errors.sources) }}</p>{% endif %}
   {% if mix_rows %}
   <svg class="mix-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ t('mix_bar') }}" data-mix-bar>
@@ -26,7 +25,7 @@
     </li>
     {% endfor %}
   </ul>
-  <p class="help">{{ t('mix_help') }}</p>
+  <p class="note">{{ m.info(t('mix_help'), 'slideshow') }} <span>{{ t('mix_how') }}</span></p>
   {% else %}
   <span class="muted">{{ t('no_sources') }}</span>
   {% endif %}

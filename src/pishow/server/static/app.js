@@ -21,10 +21,12 @@
     failed: "Das hat nicht funktioniert. Erneut versuchen.",
     unsaved: "Andere Abschnitte haben ungespeicherte Änderungen. Sie gehen verloren, wenn die Seite neu lädt. Fortfahren?",
     updated: "Das Update ist fertig. Die Seite neu laden.",
+    nothing: "Keine Änderungen zu speichern",
   } : {
     noAnswer: "The frame does not answer. Try again later.",
     lost: "Connection to the frame lost. Trying again.",
     failed: "That did not work. Try again.",
+    nothing: "No changes to save",
     unsaved: "Other sections have changes that are not saved. They are lost when the page loads again. Continue?",
     updated: "The update is complete. Load the page again.",
   };
@@ -99,20 +101,37 @@
     tick();
     progressTimer = setInterval(tick, 250);
   }
-  // a button that waits for the end of the screen's dead time counts down and comes back
+  // a button that waits for the end of the screen's dead time fills up from left to
+  // right (and counts down, if it has room for it), then comes back
   var waitTimer = null;
   function startWait() {
     clearInterval(waitTimer);
-    var button = live.querySelector("[data-wait]");
-    if (!button) return;
-    var count = button.querySelector("[data-count]");
-    var seconds = +button.getAttribute("data-wait") || 0;
-    busy(button, true);
-    if (seconds <= 0) return;  // the switch is pending: the server's event comes back
+    var buttons = Array.prototype.slice.call(live.querySelectorAll("[data-wait]"));
+    if (!buttons.length) return;
+    var seconds = Math.max.apply(null, buttons.map(function (b) { return +b.getAttribute("data-wait") || 0; }));
+    buttons.forEach(function (button) {
+      var of = +button.getAttribute("data-wait-of") || 0;
+      if (seconds <= 0 || !of || !button.animate) {
+        busy(button, true);  // the switch is pending: the server's event comes back
+        return;
+      }
+      var fill = document.createElement("span");
+      fill.className = "fill";
+      fill.setAttribute("aria-hidden", "true");
+      button.appendChild(fill);
+      button.classList.add("waiting");
+      fill.animate([{ transform: "scaleX(" + Math.max(0, 1 - seconds / of).toFixed(3) + ")" },
+                    { transform: "scaleX(1)" }],
+                   { duration: seconds * 1000, easing: "linear", fill: "forwards" });
+    });
+    if (seconds <= 0) return;
     var end = Date.now() + seconds * 1000;
     var tick = function () {
       var left = Math.ceil((end - Date.now()) / 1000);
-      if (count) count.textContent = left > 0 ? String(left) : "";
+      buttons.forEach(function (button) {
+        var count = button.querySelector("[data-count]");
+        if (count) count.textContent = left > 0 ? String(left) : "";
+      });
       if (left <= 0) { clearInterval(waitTimer); refresh(); }
     };
     tick();
@@ -248,6 +267,8 @@
   }
   // only buttons that a submit blocked; the server may disable others on purpose
   function unbusyAll() {
+    // back to this page: an update button counts down again before it sends
+    document.querySelectorAll("form[data-go]").forEach(function (f) { f.removeAttribute("data-go"); });
     document.querySelectorAll("[data-sent]").forEach(function (b) {
       busy(b, false);
       b.disabled = false;
@@ -271,6 +292,36 @@
       event.preventDefault();
       return;
     }
+    // a countdown instead of a question: the button fills up in 10 s and cancels until then
+    var countdown = form.getAttribute("data-countdown");
+    if (countdown && !form.hasAttribute("data-go")) {
+      event.preventDefault();
+      var info = document.getElementById(countdown);
+      var label = button && button.querySelector("span");
+      if (form.counting) {  // pressed again: cancel
+        clearTimeout(form.counting);
+        form.counting = null;
+        button.classList.remove("counting");
+        if (label) label.textContent = form.label;
+        if (info) info.hidden = true;
+        return;
+      }
+      if (!button) return;
+      form.label = label ? label.textContent : "";
+      if (label) label.textContent = button.getAttribute("data-cancel");
+      button.classList.add("counting");
+      if (info) info.hidden = false;
+      form.counting = setTimeout(function () {
+        form.counting = null;
+        button.classList.remove("counting");
+        if (info) info.hidden = true;
+        if (label) label.textContent = form.label;
+        form.setAttribute("data-go", "");
+        dirty = [];  // the question about unsaved changes came before the countdown
+        if (form.requestSubmit) form.requestSubmit(button); else form.submit();
+      }, 10000);
+      return;
+    }
     var question = form.getAttribute("data-confirm") ||
       (button && button.getAttribute("data-confirm-button"));
     if (question && !window.confirm(question)) {
@@ -279,6 +330,7 @@
     }
     if (reloads) {
       dirty = [];  // sent, or given up above
+      keepPlace();
       // block a second press of any of its buttons while the page loads again
       setTimeout(function () {
         busy(button, true);
@@ -307,7 +359,7 @@
         img.src = ahead.src;  // the frame shows this picture next: show it at once
         var side = live.querySelector(".now-side");
         if (side) side.classList.add("changing");
-      } else if (frame) {
+      } else if (frame && !frame.contains(button)) {  // a button in the frame spins itself
         frame.classList.add("changing");
       }
       settle();
@@ -789,6 +841,65 @@
     form.addEventListener("change", update);
     update();
   });
+
+  // Save buttons work only when the form has changes. A form that came back with errors
+  // holds values that are not saved yet, so its button stays on.
+  function snapshot(form) {
+    var parts = [];
+    new FormData(form).forEach(function (v, k) {
+      parts.push(k + "=" + (typeof v === "string" ? v : "file:" + v.name + ":" + v.size));
+    });
+    return parts.join("&");
+  }
+  document.querySelectorAll("button[data-save]").forEach(function (button) {
+    var form = button.form;
+    if (!form || form.querySelector(".has-error, .error")) return;
+    var initial = snapshot(form);
+    var check = function () {
+      var same = snapshot(form) === initial;
+      button.disabled = same;
+      if (same) button.title = T.nothing; else button.removeAttribute("title");
+    };
+    check();
+    form.addEventListener("input", check);
+    form.addEventListener("change", check);
+    form.addEventListener("reset", function () { setTimeout(check, 0); });
+  });
+
+  // After a save the page loads again at the same place; its message comes as a toast
+  // instead of a banner that would move the page.
+  function keepPlace() {
+    try {
+      sessionStorage.setItem("pishow-place", JSON.stringify(
+        { path: location.pathname, y: window.scrollY, at: Date.now() }));
+    } catch (e) { /* private mode: the page starts at the top */ }
+  }
+  var flashes = Array.prototype.slice.call(document.querySelectorAll("[data-flash]"));
+  if (flashes.length) {
+    toast(flashes.map(function (b) { return b.textContent.trim(); }).join(" "));
+    flashes.forEach(function (b) { b.remove(); });
+    // a reload must not show the message again
+    if (window.URLSearchParams && location.search) {
+      var params = new URLSearchParams(location.search);
+      ["msg", "at", "ssid", "deleted", "shown", "uploaded", "limit", "updated"].forEach(function (k) { params.delete(k); });
+      var rest = params.toString();
+      history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+    }
+  }
+  var place = null;
+  try {
+    place = JSON.parse(sessionStorage.getItem("pishow-place") || "null");
+    sessionStorage.removeItem("pishow-place");
+  } catch (e) { place = null; }
+  if (place && place.path === location.pathname && Date.now() - place.at < 60000) {
+    var problem = document.querySelector(".banner.err[role=alert]");
+    if (problem && !flashes.length) toast(problem.textContent.trim());
+    if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    var back = function () { window.scrollTo(0, place.y); };
+    back();
+    requestAnimationFrame(back);
+    window.addEventListener("load", back, { once: true });
+  }
 
   // Esc closes the topmost open details element
   document.addEventListener("keydown", function (event) {

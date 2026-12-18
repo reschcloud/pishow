@@ -31,7 +31,10 @@
 </header>
 <div class="toast" data-toast role="status" aria-live="polite"></div>
 <main id="main" tabindex="-1">
+{% set side_nav = is_admin and path.startswith('/settings/') %}
+{% if side_nav %}<div class="with-side">{% include '_settings_nav.html' %}<div class="side-main">{% endif %}
 {% block content %}{% endblock %}
+{% if side_nav %}</div></div>{% endif %}
 </main>
 <footer class="foot">
   <a class="version" href="{{ '/settings/system' if is_admin else '/' }}">pishow {{ version }}{% if update %}<span class="dot update-dot" data-update="{{ update.version }}"></span>{% endif %}</a>

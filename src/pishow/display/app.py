@@ -119,7 +119,7 @@ class DisplayApp:
     # ------------------------------------------------------------------ helpers
     @property
     def lang(self) -> str:
-        return self.cfg.display.language or i18n.system_language()
+        return self.cfg.system.language or i18n.system_language()
 
     def _sources(self) -> dict[str, int]:
         """Source id -> minimum rating, for the sources the slideshow shows."""
@@ -209,6 +209,7 @@ class DisplayApp:
             # the screen takes another on/off command after this many seconds
             "power_ready_in": max(0, round(self.power_switched + POWER_SETTLE_S
                                            - time.monotonic())),
+            "power_settle_s": POWER_SETTLE_S,  # the whole dead time, for the button
             "power_pending": self._power_target() != self.is_on,
             "offline_sources": sorted(self._offline_sources()),
             "can_go_back": self.playlist.cursor > 0,

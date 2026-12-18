@@ -4,7 +4,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
-{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}">{{ icon('alert' if failed else 'check') }} <span>{{ t('msg_' ~ message) }}</span></p>{% endif %}{% endmacro %}
+{% macro message_banner() %}{% if message %}{% set failed = message.endswith('_failed') %}<p class="banner {{ 'err' if failed else 'ok' }}" role="{{ 'alert' if failed else 'status' }}"{% if not failed %} data-flash{% endif %}>{{ icon('alert' if failed else 'check') }} <span>{{ t('msg_' ~ message) }}</span></p>{% endif %}{% endmacro %}
 {% if not message_at %}{{ message_banner() }}{% endif %}
 {{ m.error_summary(errors) }}
 <section class="card">
@@ -12,7 +12,8 @@
   <dl class="meta">
     <dt>{{ t('version') }}</dt><dd>pishow {{ version }}</dd>
     {% if info.model %}<dt>{{ t('model') }}</dt><dd>{{ info.model }}</dd>{% endif %}
-    <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code> · {% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>
+    <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code></dd>
+    {% if info.addresses %}<dt>IPv4</dt><dd>{% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     {% if info.addresses6 %}<dt>IPv6</dt><dd>{% for a in info.addresses6 %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
     {% if info.disk_written is not none and info.uptime_s %}<dt>{{ t('disk_written') }}</dt><dd>{{ t('disk_written_value', since=size(info.disk_written), day=size(info.disk_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
@@ -38,14 +39,38 @@
   <form {{ no_pm }} method="post" class="form sub">
     <input type="hidden" name="form" value="name">
     {% for f in name_fields %}{{ m.field(f, 'system', placeholder=info.hostname) }}{% endfor %}
-    <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+    <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   </form>
   <div class="sub">
     <h3>{{ t('power') }}</h3>
     <div class="actions">
-      <form {{ no_pm }} method="post" data-confirm="{{ t('reboot_confirm') }}"><input type="hidden" name="form" value="reboot"><button type="submit">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
-      <form {{ no_pm }} method="post" data-confirm="{{ t('poweroff_confirm') }}"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
+      <form {{ no_pm }} method="post" data-countdown="reboot-countdown"><input type="hidden" name="form" value="reboot"><button type="submit" data-cancel="{{ t('reboot_cancel') }}">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
+      <form {{ no_pm }} method="post" data-countdown="poweroff-countdown"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger" data-cancel="{{ t('poweroff_cancel') }}">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
     </div>
+    <p class="help" id="reboot-countdown" aria-live="polite" hidden>{{ t('reboot_countdown') }}</p>
+    <p class="help" id="poweroff-countdown" aria-live="polite" hidden>{{ t('poweroff_countdown') }}</p>
+  </div>
+</section>
+<section class="card" id="appearance">
+  <h2>{{ t('s_appearance') }}</h2>
+  {% if message_at == 'appearance' %}{{ message_banner() }}{% endif %}
+  <div class="appearance">
+    <form {{ no_pm }} method="post" action="#appearance">
+      <input type="hidden" name="form" value="language">
+      <fieldset class="segmented">
+        <legend>{{ t('language') }} {{ m.info(t('h_system_language'), 'display') }}</legend>
+        <div class="segmented-track">
+          {% for v, label in (('', t('o_language_')), ('de', 'Deutsch'), ('en', 'English')) %}<label><input type="radio" name="language" value="{{ v }}" {{ no_pm_input }} data-autosubmit {% if system_language == v %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+        </div>
+      </fieldset>
+      <div class="actions lang-save"><button type="submit">{{ t('save') }}</button></div>
+    </form>
+    <fieldset class="segmented" data-theme-select hidden>
+      <legend>{{ t('theme') }} {{ m.info(t('theme_help'), 'start') }}</legend>
+      <div class="segmented-track">
+        {% for v in ('auto', 'dark', 'light') %}<label><input type="radio" name="theme" value="{{ v }}" {{ no_pm_input }}><span>{{ t('theme_' ~ v) }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
   </div>
 </section>
 <section class="card" id="perf">
@@ -70,19 +95,19 @@
   <div class="actions">
     <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
     {% if update_available and self_update.available and not self_update.running %}
-    <form {{ no_pm }} method="post" action="#update" data-confirm="{{ t('self_update_confirm', version=update_available.version) }}"><input type="hidden" name="form" value="self_update"><button type="submit" class="primary">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
+    <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
     {% endif %}
   </div>
+  {% if update_available and self_update.available and not self_update.running %}<p class="help" id="update-countdown" aria-live="polite" hidden>{{ t('self_update_countdown', version=update_available.version) }}</p>{% endif %}
   {% if not self_update.available %}<p>{{ m.badge('warn', t('self_update_unavailable')) }}{% if update_available %} <code>{{ update_command }}</code>{% endif %}</p>{% endif %}
 <form {{ no_pm }} method="post" action="#update" class="form sub">
   <h3>{{ t('self_update_settings') }}</h3>
   <input type="hidden" name="form" value="updates">
   {% for f in update_fields %}{{ m.field(f, 'system') }}{% endfor %}
-  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 <div class="sub">
-  <h3>{{ t('auto_updates') }}</h3>
-  <p class="help">{{ t('auto_updates_help') }}</p>
+  <h3>{{ t('auto_updates') }} {{ m.info(t('auto_updates_help'), 'updates') }}</h3>
   {% if auto_updates.available %}
   <p>
     {% if auto_updates.enabled %}{{ m.badge('ok', t('auto_updates_state_on')) }}{% else %}{{ m.badge('idle', t('auto_updates_state_off')) }}{% endif %}
@@ -102,9 +127,8 @@
 </div>
 </section>
 <section class="card" id="cache">
-  <h2>{{ t('cache_title') }}</h2>
+  <h2>{{ t('cache_title') }} {{ m.info(t('cache_help'), 'sources') }}</h2>
   {% if message_at == 'cache' %}{{ message_banner() }}{% endif %}
-  <p class="help">{{ t('cache_help') }}</p>
 <form {{ no_pm }} method="post" action="#cache" class="form">
   <input type="hidden" name="form" value="cache">
   {{ m.field(cache_fields[0], 'system') }}
@@ -119,7 +143,7 @@
   {% endif %}
   {% endif %}
   <div class="field{% if errors.cache_dir %} has-error{% endif %}" data-show-when="cache=on">
-    <label for="f-cache_dir">{{ t('f_system_cache_dir') }}</label>
+    <div class="label-row"><label for="f-cache_dir">{{ t('f_system_cache_dir') }}</label>{% if cache_info.drives %}{{ m.info(t('h_system_cache_dir'), 'sources') }}{% endif %}</div>
     {% if cache_info.drives %}
     <select {{ no_pm_input }} id="f-cache_dir" name="cache_dir">
       <option value=""{% if not cache_info.dir %} selected{% endif %}>{{ t('cache_on_card') }}</option>
@@ -131,7 +155,7 @@
     {% endif %}
     {% if errors.cache_dir %}<p class="error">{{ t('err_' ~ errors.cache_dir) }}</p>{% endif %}
     {% if cache_info.problem %}<p>{{ m.badge('warn', t('cache_drive_' ~ cache_info.problem)) }}</p>{% endif %}
-    {% if cache_info.drives %}<p class="help">{{ t('h_system_cache_dir') }}</p>{% endif %}
+
   </div>
   {% set auto_size = not cache_fields[1].value %}
   <div class="field" data-show-when="cache=on">
@@ -142,13 +166,12 @@
     </select>
   </div>
   {{ m.field(cache_fields[1], 'system', show_when='cache=on&cache_size=custom') }}
-  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% if usb.available %}
 <div class="sub" id="usb">
-  <h3>{{ t('usb_title') }}</h3>
+  <h3>{{ t('usb_title') }} {{ m.info(t('usb_help'), 'sources') }}</h3>
   {% if message_at == 'usb' %}{{ message_banner() }}{% endif %}
-  <p class="help">{{ t('usb_help') }}</p>
   {% if usb_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('usb_err_' ~ usb_error) }}</span></p>{% endif %}
   {% for d in usb.drives %}
   <div class="usb-drive">
@@ -177,16 +200,14 @@
 {% endif %}
 </section>
 <form {{ no_pm }} method="post" action="#notify" class="card form" id="notify">
-  <h2>{{ t('notify_title') }}</h2>
+  <h2>{{ t('notify_title') }} {{ m.info(t('notify_help'), 'trouble') }}</h2>
   {% if message_at == 'notify' %}{{ message_banner() }}{% endif %}
-  <p class="help">{{ t('notify_help') }}</p>
   {% if notify_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('notify_test_failed') }}: {{ notify_error }}</span></p>{% endif %}
   <input type="hidden" name="form" value="notify">
   {{ m.field(notify_fields[0], 'notify') }}
   <div class="field{% if errors.telegram_token %} has-error{% endif %}" data-show-when="telegram=on">
-    <label for="f-telegram_token">{{ t('f_notify_token') }}</label>
-    <input id="f-telegram_token" name="telegram_token" type="text" class="secret" {{ secret_input }}{% if telegram_token_set %} placeholder="{{ t('password_keep') }}"{% endif %}>
-    <p class="help">{{ t('h_notify_token') }}</p>
+    <div class="label-row"><label for="f-telegram_token">{{ t('f_notify_token') }}</label>{{ m.info(t('h_notify_token'), 'trouble', 'h-telegram_token') }}</div>
+    <input id="f-telegram_token" name="telegram_token" type="text" class="secret" aria-describedby="h-telegram_token" {{ secret_input }}{% if telegram_token_set %} placeholder="{{ t('password_keep') }}"{% endif %}>
     {% if errors.telegram_token %}<p class="error">{{ t('err_' ~ errors.telegram_token) }}</p>{% endif %}
   </div>
   {{ m.field(notify_fields[1], 'notify', show_when='telegram=on') }}
@@ -195,7 +216,7 @@
     <ol>{% for step in t('notify_howto_steps') %}<li>{{ step }}</li>{% endfor %}</ol>
   </details>
   <div class="actions">
-    <button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button>
+    <button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button>
     <button type="submit" name="form" value="notify_test" formnovalidate>{{ icon('info') }}<span>{{ t('notify_test') }}</span></button>
   </div>
 </form>
@@ -205,7 +226,7 @@
   <h3>{{ t('s_access') }}</h3>
   <input type="hidden" name="form" value="access">
   {% for f in fields %}{{ m.field(f, 'system') }}{% endfor %}
-  <div class="actions"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 <form method="post" class="form sub">
   <h3>{{ t('change_password') }}</h3>
@@ -219,8 +240,7 @@
 <details class="card advanced"{% if errors.cert or message in ('cert_installed', 'cert_reset', 'token_renewed') %} open{% endif %}>
   <summary><h2>{{ t('advanced') }}</h2></summary>
 <section class="sub">
-  <h3>{{ t('api_token') }}</h3>
-  <p class="help">{{ t('api_token_help') }}</p>
+  <h3>{{ t('api_token') }} {{ m.info(t('api_token_help'), 'api') }}</h3>
   <p><code class="token" data-secret tabindex="0" title="{{ t('token_show') }}">{{ token }}</code></p>
   <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
   <p><a href="/settings/api">{{ icon('code') }} {{ t('api_link') }}</a></p>
@@ -233,13 +253,13 @@
     {% if tls_info.names %}<dt>{{ t('cert_names') }}</dt><dd>{% for n in tls_info.names %}<code>{{ n }}</code> {% endfor %}</dd>{% endif %}
     {% if tls_info.issuer %}<dt>{{ t('cert_issuer') }}</dt><dd>{{ tls_info.issuer }}</dd>{% endif %}
     {% if tls_info.ends %}<dt>{{ t('cert_ends') }}</dt><dd><time data-local="{{ tls_info.ends }}">{{ tls_info.ends }}</time></dd>{% endif %}
-    <dt>{{ t('tls_fingerprint') }}</dt><dd><code>{{ tls_info.fingerprint }}</code>{% if not tls_info.custom %}<p class="help">{{ t('tls_fingerprint_help') }}</p>{% endif %}</dd>
+    <dt>{{ t('tls_fingerprint') }}</dt><dd><code>{{ tls_info.fingerprint }}</code>{% if not tls_info.custom %} {{ m.info(t('tls_fingerprint_help'), 'security') }}{% endif %}</dd>
   </dl>
   <form {{ no_pm }} method="post" enctype="multipart/form-data" class="form">
     <input type="hidden" name="form" value="certificate">
-    <p class="help">{{ t('cert_upload_help') }}</p>
+    <p class="help">{{ t('cert_formats') }} {{ m.info(t('cert_upload_help'), 'security') }}</p>
     <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
-    <div class="field"><label for="key">{{ t('cert_key_file') }}</label><input id="key" name="key" type="file" accept=".pem,.key"><p class="help">{{ t('cert_key_help') }}</p></div>
+    <div class="field"><div class="label-row"><label for="key">{{ t('cert_key_file') }}</label>{{ m.info(t('cert_key_help'), 'security', 'h-key') }}</div><input id="key" name="key" type="file" accept=".pem,.key" aria-describedby="h-key"></div>
     <div class="actions">
       <button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('cert_upload') }}</span></button>
     </div>

@@ -159,7 +159,22 @@ input[type=file]::file-selector-button {
   background: var(--surface-2); color: var(--text); font: inherit; font-weight: var(--fw); cursor: pointer;
 }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; margin-bottom: 14px; }
-.field > label { font-weight: var(--fw); }
+.field > label, .label-row > label:not(.switch) { font-weight: var(--fw); }
+.label-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* "i" with its text on hover and focus; a click opens the help page */
+.info { position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin: -6px 0; border-radius: 50%; color: var(--muted); flex: none;
+  vertical-align: middle; font-weight: 400; }
+.info .tip {
+  position: absolute; left: -8px; bottom: calc(100% + 6px); z-index: 40;
+  width: max-content; max-width: min(340px, 80vw); padding: 8px 12px; border-radius: var(--radius-ctl);
+  background: var(--surface-3); color: var(--text); font-size: .93rem; line-height: 1.4;
+  text-align: left; white-space: normal; box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
+  /* hidden, but still the link's name for screen readers */
+  clip-path: inset(50%); opacity: 0; pointer-events: none;
+}
+.info:hover .tip, .info:focus-visible .tip { clip-path: none; opacity: 1; }
+@media (hover: hover) { .info:hover { color: var(--accent-text); } }
 .check { display: flex; align-items: center; gap: .5rem; min-height: var(--ctl-h); font-weight: 400; cursor: pointer; }
 .check input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
@@ -262,8 +277,12 @@ input[type=file]::file-selector-button {
   white-space: normal; text-align: left;
 }
 .chip code { background: none; padding: 0; color: var(--accent-text); }
-.unit-input { display: flex; align-items: center; gap: 8px; }
-.unit-input input { flex: 1; }
+/* the unit stands inside the field, so fields with and without a unit are equally wide */
+.unit-input { position: relative; display: block; }
+.unit-input input { width: 100%; padding-right: 4em; }
+.unit-input .unit { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .unit { color: var(--muted); min-width: 2.2em; }
 .edges { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
 .edges legend { font-weight: var(--fw); padding: 0; margin-bottom: 4px; }
@@ -281,8 +300,9 @@ input[type=file]::file-selector-button {
 .edges-visible { fill: none; stroke: var(--accent); stroke-width: 1; }
 .edges-screen .sky-1 { stop-color: var(--sky-1); } .edges-screen .sky-2 { stop-color: var(--sky-2); }
 .edges-screen .sun { fill: var(--sun); } .edges-screen .hills { fill: var(--land); }
-.edges .unit-input { gap: 4px; }
-.edges .unit-input input { min-width: 0; width: 100%; text-align: center; }
+.edges .unit-input { display: flex; align-items: center; gap: 4px; }
+.edges .unit-input input { min-width: 0; width: 100%; text-align: center; padding-right: 12px; }
+.edges .unit-input .unit { position: static; transform: none; }
 .edges .unit-input.stepped input, .edges .unit-input.stepped .unit { display: none; }
 .edges .unit-input output { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .edges-reset { margin-top: 12px; }
@@ -441,6 +461,21 @@ button.power { gap: .4rem; }
 button.power[data-on="true"] { color: var(--accent); }
 button.power .count:empty { display: none; }
 button.power.busy::after { display: none; }
+/* dead time: the waiting button fills from left to right (app.js animates .fill) */
+button.waiting { position: relative; overflow: hidden; isolation: isolate; }
+button.waiting:disabled { opacity: .7; }
+button .fill {
+  position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: .22;
+  transform: scaleX(0); transform-origin: left; pointer-events: none;
+}
+/* self-update, restart, shut down: the button fills from left to right in 10 s, a press
+   until then cancels */
+button.counting { position: relative; overflow: hidden; isolation: isolate; }
+button.counting::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: .24;
+  transform: scaleX(0); transform-origin: left; animation: countdown 10s linear forwards;
+}
+@keyframes countdown { to { transform: scaleX(1); } }
 button.power:disabled { opacity: .8; }
 .banner .actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -474,7 +509,7 @@ meter::-moz-meter-bar { border-radius: 4px; background: var(--accent); }
 .pick-grid span { font-size: .85em; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 details.more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
 /* picture info: the drawing beside the fields on wide screens and stays in view */
-@media (min-width: 900px) {
+@media (min-width: 1150px) {
   .form.with-preview { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 0 28px; align-items: start; }
   .form.with-preview .preview { grid-column: 2; grid-row: 1; position: sticky; top: 76px; }
   .form.with-preview .fields { grid-column: 1; grid-row: 1; }
@@ -528,3 +563,31 @@ dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-
   .meta { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
   .meta dd + dt { margin-top: .5rem; }
 }
+
+/* settings: the sections as a bar on the left on wide screens; pages keep a readable width */
+.side { display: none; }
+@media (min-width: 900px) {
+  .with-side { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
+  .side { display: block; position: sticky; top: 76px; }
+  .side ul { list-style: none; margin: 0; padding: 0; }
+  .side a { display: flex; align-items: center; gap: .7rem; min-height: 42px; padding: 0 .8rem;
+    border-radius: var(--radius-ctl); color: var(--muted); font-weight: 500; }
+  .side a[aria-current="page"] { background: var(--surface); color: var(--text); font-weight: var(--fw); }
+  .with-side .side-main > .back:first-child { display: none; }
+}
+.side-main { min-width: 0; max-width: 760px; }
+.side-main:has(.with-preview), .side-main:has(.pick-grid) { max-width: none; }
+.side-main .field { max-width: 560px; }
+.side-main .help, .side-main .banner span { max-width: 68ch; }
+@media (hover: hover) { .side a:hover:not([aria-current]) { color: var(--text); background: var(--surface); } }
+.note { display: flex; align-items: center; gap: 4px; margin: -6px 0 14px; color: var(--muted); }
+/* saved Wi-Fi networks: one pill per name, in the order the frame tries them */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px 0 14px;
+  border-radius: 999px; background: var(--surface-2); font-weight: 500; max-width: 100%; }
+.pill > span:not(.dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill.on { background: var(--accent-soft); }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.pill form { display: contents; }
+button.pill-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; background: transparent; color: var(--muted); }
+@media (hover: hover) { button.pill-btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); } }

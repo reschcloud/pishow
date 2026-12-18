@@ -1,4 +1,15 @@
-{% macro field(f, section, has_password=False, sources=[], variant='', show_when='', options=[], placeholder='') %}
+{# "i" beside a label or heading: the text shows on hover and focus, a click opens the topic
+   of the help page. The text is the link's name for screen readers. #}
+{% macro info(text, topic='start', id='') %}<a class="info" href="/help#{{ topic }}">{{ icon('info') }}<span class="tip"{% if id %} id="{{ id }}"{% endif %}>{{ text }}</span></a>{% endmacro %}
+
+{# help topic of a field: its section, for System the part of it #}
+{% set FIELD_TOPICS = {'name': 'start', 'language': 'display', 'public': 'companion', 'recent_count': 'companion',
+  'update_check': 'updates', 'auto_update': 'updates', 'update_from': 'updates', 'update_until': 'updates',
+  'cache': 'sources', 'cache_gb': 'sources', 'cache_dir': 'sources', 'max_file_mb': 'sources',
+  'telegram': 'trouble', 'chat_ids': 'trouble'} %}
+{% set SECTION_TOPICS = {'slideshow': 'slideshow', 'overlay': 'overlay', 'display': 'display', 'source': 'sources', 'notify': 'trouble'} %}
+
+{% macro field(f, section, has_password=False, sources=[], variant='', show_when='', options=[], placeholder='', topic='') %}
 {# show_when "name=value&name2=a|b": app.js hides the field unless the form has these values #}
 {# variant (e.g. a source type) may have its own label and help: f_<section>_<field>__<variant> #}
 {% set label_key = 'f_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
@@ -6,14 +17,16 @@
 {% set help_key = 'h_' ~ section ~ '_' ~ f.name ~ '__' ~ variant %}
 {% if not variant or t(help_key) == help_key %}{% set help_key = 'h_' ~ section ~ '_' ~ f.name %}{% endif %}
 {% set help = t(help_key) %}
+{% set topic = topic or FIELD_TOPICS.get(f.name) or SECTION_TOPICS.get(section, 'start') %}
+{% set tip %}{% if help != help_key %}{{ info(help, topic, 'h-' ~ f.name) }}{% endif %}{% endset %}
 {# help and error belong to the field for screen readers (aria-describedby) #}
 {% set described = (['h-' ~ f.name] if help != help_key else []) + (['e-' ~ f.name] if f.error else []) %}
 {% set aria %}{% if described %} aria-describedby="{{ described | join(' ') }}"{% endif %}{% if f.error %} aria-invalid="true"{% endif %}{% endset %}
 <div class="field{% if f.error %} has-error{% endif %}"{% if show_when %} data-show-when="{{ show_when }}"{% endif %}>
   {% if f.widget == 'checkbox' %}
-  <label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}{{ aria }}><span class="switch-track"></span><span>{{ label }}</span></label>
+  <div class="label-row"><label class="switch"><input type="checkbox" name="{{ f.name }}" {% if f.value %}checked{% endif %}{{ aria }}><span class="switch-track"></span><span>{{ label }}</span></label>{{ tip }}</div>
   {% else %}
-  <label for="f-{{ f.name }}">{{ label }}</label>
+  <div class="label-row"><label for="f-{{ f.name }}">{{ label }}</label>{{ tip }}</div>
   {% if f.widget == 'select' %}
   <select id="f-{{ f.name }}" name="{{ f.name }}" {{ no_pm_input }}{{ aria }}>
     {% for c in f.choices %}<option value="{{ c }}" {% if c == f.value %}selected{% endif %}>{{ t('o_' ~ f.name ~ '_' ~ c) }}</option>{% endfor %}
@@ -38,7 +51,6 @@
   {% if options %}<datalist id="l-{{ f.name }}">{% for o in options %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
   {% endif %}
-  {% if help != help_key %}<p class="help" id="h-{{ f.name }}">{{ help }}</p>{% endif %}
   {% if f.error %}<p class="error" id="e-{{ f.name }}">{{ t('err_' ~ f.error) }}</p>{% endif %}
 </div>
 {% endmacro %}

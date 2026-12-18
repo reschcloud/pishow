@@ -135,7 +135,6 @@
   "h_overlay_duration_s": "0: as long as the picture.",
   "f_display_rotation": "Rotation",
   "h_display_rotation": "For a screen in portrait orientation.",
-  "f_display_language": "Language on the screen",
   "f_display_cec": "Switch the TV on and off with the screen",
   "f_display_schedule_enabled": "Switch the screen on and off on a schedule",
   "f_display_on_time": "Switch on at",
@@ -277,7 +276,7 @@
   "delete_local_help": "The folder and its pictures stay as they are.",
   "version": "Version",
   "model": "Model",
-  "hostname": "Name and address",
+  "hostname": "Hostname",
   "screen": "Screen",
   "screen_closed": "off or not connected",
   "cpu_temp": "Processor temperature",
@@ -295,8 +294,10 @@
   "power": "Power",
   "reboot": "Restart",
   "poweroff": "Shut down",
-  "reboot_confirm": "Restart the frame now?",
-  "poweroff_confirm": "Shut down the frame now? To switch it on again, disconnect and connect the power supply.",
+  "reboot_cancel": "Cancel restart",
+  "reboot_countdown": "The frame restarts in 10 s. Select “Cancel restart” to stop it.",
+  "poweroff_cancel": "Cancel shutdown",
+  "poweroff_countdown": "The frame shuts down in 10 s. Select “Cancel shutdown” to stop it. To switch it on again, disconnect and connect the power supply.",
   "msg_saved": "Saved.",
   "msg_password_changed": "Password changed.",
   "msg_token_renewed": "New API token created.",
@@ -325,7 +326,8 @@
   "self_update": "Updates for the frame",
   "self_update_settings": "Update settings",
   "self_update_now": "Update to {version} now",
-  "self_update_confirm": "Install pishow {version} now? The screen is dark for about 1 minute. The page loads again when the update is complete.",
+  "self_update_countdown": "pishow {version} is installed in 10 s. Select “Cancel update” to stop it. The screen is dark for about 1 minute.",
+  "self_update_cancel": "Cancel update",
   "self_update_running": "Update running",
   "self_update_running_help": "The update takes 2 to 10 minutes, longer on a Pi Zero. For a short time, the web interface is not available. The page loads again when the update is complete.",
   "self_update_last": "Last update",
@@ -532,7 +534,7 @@
   "cert_names": "Valid for",
   "cert_issuer": "Issued by",
   "cert_ends": "Valid until",
-  "cert_upload_help": "With a certificate from a trusted certificate authority for the name of the frame, the browser does not warn. Select the certificate and the private key in PEM format.",
+  "cert_upload_help": "With a certificate from a trusted certificate authority for the name of the frame, the browser does not warn.",
   "cert_file": "Certificate (with intermediate certificates)",
   "cert_key_file": "Private key",
   "cert_key_help": "Leave empty if the key is in the certificate file. The key must not be encrypted.",
@@ -624,6 +626,7 @@
       "items": [
         "Which picture sources the frame shows: check them under Settings › Slideshow. A new picture source is checked automatically.",
         "“Random” shows each picture one time before a picture comes again. Other orders: newest or oldest first, by folder, “On this day”.",
+        "“Newest first”, “Oldest first” and “By folder” start at the first picture each time the frame starts. After the last picture they start again.",
         "Mix with random: “Every picture equally often” shows large picture sources more often. “By weight” gives each picture source its share: rarely, normal or often. Each step is 3 times as often.",
         "Newest picture every N pictures: the newest picture of a picture source comes regularly, for example a webcam after every 10 photos.",
         "The list shows the approximate share of each picture source on the right. It changes immediately while you set it.",
@@ -664,9 +667,10 @@
       "items": [
         "Schedule: the screen switches off and on at fixed times. The frame switches TVs with HDMI-CEC; monitors go into standby. A switch by hand stays until the next switching time.",
         "Rotation: for a screen in portrait orientation, select 90° or 270°.",
-        "Covered edges: if a frame or the TV covers the edge of the picture, enter a value for each side. While you type, the screen shows a test picture with the visible part.",
+        "Covered edges: if a frame or the TV covers the edge of the picture, set a value for each side with − and +. Meanwhile, the screen shows a test picture with the visible part.",
         "Raspberry Pi 5: the Pi can sleep while the schedule has the screen off. It wakes up at the switch-on time.",
-        "A screen that you connect later works without a restart."
+        "A screen that you connect later works without a restart.",
+        "Language: Settings › System › Appearance. It applies to the web interface and to the screen. Each browser keeps its own color scheme."
       ],
       "links": [
         [
@@ -907,7 +911,6 @@
   "perf_loads_failed": "{n} not loaded",
   "perf_average": "average {value}",
   "perf_highest": "highest {value}",
-  "h_display_language": "“Automatic”: the language of the system (LANG in /etc/pishow/pishow.env). The installer takes it from Raspberry Pi OS.",
   "self_update_due": "Installs automatically now",
   "msg_self_update_due": "The frame installs the update automatically now. The screen goes black for a short time.",
   "h_display_startup_info_s": "The screen shows the number of pictures and the web address of the frame for this time. 0: off.",
@@ -925,5 +928,12 @@
   "h_system_max_file_mb": "For all picture sources. The frame does not load larger files.",
   "sources_limits": "For all picture sources",
   "address_title": "Picture address",
-  "address_on_demand": "The frame loads the picture shortly before it shows it. If the address does not answer, the frame skips the picture."
+  "address_on_demand": "The frame loads the picture shortly before it shows it. If the address does not answer, the frame skips the picture.",
+  "h_system_language": "For the web interface and the screen. “Automatic”: the language of the browser, and on the screen the language of the system.",
+  "theme_help": "Only for this browser. “Automatic” follows the setting of the device.",
+  "order_start": "Where does the order start?",
+  "order_start_help": "At the first picture, each time the frame starts (switched on, restarted, updated). Then picture by picture. After the last picture it starts again.",
+  "order_start_help_on_this_day": "Each time the frame starts and in each new round, the pictures from this day in earlier years come first. The other pictures follow in random order.",
+  "mix_how": "How are the shares calculated?",
+  "cert_formats": "Format: PEM (.pem, .crt, .cer, key also .key). DER and PKCS#12 (.pfx, .p12) are not possible."
 }

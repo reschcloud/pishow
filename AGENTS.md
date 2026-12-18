@@ -198,6 +198,14 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `static/app.js`, which only enhances pages that also work without it.
 - Forms that change something and reload the page answer a successful POST with a redirect
   (303, the result as `?msg=…`), so that reloading the page does not repeat the action.
+- Settings pages stay short: the help of a field or card is an "i" (`m.info` in
+  `_macros.html`: tooltip, link to the topic of `/help`), not a paragraph. A save button
+  has `data-save` (app.js turns it on only with a change); a success message has
+  `data-flash` (app.js shows it as a toast and keeps the scroll position). Actions that
+  cannot be undone at once (restart, shut down, self-update) count down 10 s with a cancel
+  (`data-countdown`) instead of asking.
+- The language is one setting (`system.language`) for the web interface and the screen;
+  the color scheme stays in each browser (`localStorage`).
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links
   in the same order (checked by `tests/test_misc.py`). A new setting gets a line there.
 - Percent values are whole numbers (`*_pct` fields); the unit comes from the field

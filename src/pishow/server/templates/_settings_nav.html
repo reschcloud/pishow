@@ -1,0 +1,12 @@
+{# Settings pages on wide screens: the sections as a bar beside the page (app.css hides it
+   on phones, where the back link and /settings lead there). #}
+{% set here = 'sources' if path.startswith('/settings/sources') or path == '/settings/uploads'
+   else 'slideshow' if path == '/settings/hidden' else 'system' if path == '/settings/api'
+   else path.split('/')[2] %}
+<nav class="side" aria-label="{{ t('nav_settings') }}">
+  <ul>
+  {% for key, ic in (('slideshow', 'slideshow'), ('overlay', 'text'), ('display', 'display_on'), ('sources', 'folder'), ('wifi', 'wifi'), ('system', 'server')) %}
+    <li><a href="/settings/{{ key }}"{% if key == here %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ t('s_' ~ key) }}</span></a></li>
+  {% endfor %}
+  </ul>
+</nav>

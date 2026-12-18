@@ -12,8 +12,7 @@
 {% set W, H = 160, 90 %}
 {% set x0, y0 = W * e.left.value / 100, H * e.top.value / 100 %}
 <fieldset class="edges" data-edges="/control/edges">
-  <legend>{{ t('edges_title') }}</legend>
-  <p class="help">{{ t('edges_help') }}</p>
+  <legend>{{ t('edges_title') }} {{ m.info(t('edges_help'), 'display') }}</legend>
   <div class="edges-grid">
     {{ side('top') }}{{ side('left') }}
     <svg class="edges-screen" viewBox="-2 -2 164 94" role="img" aria-label="{{ t('edges_drawing') }}">

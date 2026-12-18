@@ -109,7 +109,6 @@ class Overlay:
 @dataclass
 class Display:
     rotation: int = field(default=0, metadata=_choice(*ROTATIONS))
-    language: str = field(default="", metadata=_choice(*LANGUAGES))
     cec: bool = True
     schedule_enabled: bool = False
     on_time: str = field(default="07:00", metadata={"pattern": _TIME})
@@ -138,6 +137,8 @@ class Companion:
 class System:
     # name of this frame in the title bar, the browser tab and messages; empty: host name
     name: str = field(default="", metadata={"pattern": _LABEL})
+    # web interface and screen; "": the browser's language (web), the system's (screen)
+    language: str = field(default="", metadata=_choice(*LANGUAGES))
     update_check: bool = True
     auto_update: bool = False  # install new pishow releases by itself (ADR 0010)
     update_from: str = field(default="03:00", metadata={"pattern": _TIME})
@@ -291,6 +292,11 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
         with contextlib.suppress(TypeError, ValueError):
             if float(show["interval_s"]) < MIN_INTERVAL_S:
                 data = {**data, "slideshow": {**show, "interval_s": MIN_INTERVAL_S}}
+    display = data.get("display")
+    if isinstance(display, dict) and display.get("language"):  # older: the screen only
+        system = data.get("system") if isinstance(data.get("system"), dict) else {}
+        if "language" not in system:
+            data = {**data, "system": {**system, "language": display["language"]}}
     system = data.get("system")
     if isinstance(system, dict) and "max_library_gb" in system and "cache_gb" not in system:
         data = {**data, "system": {**system, "cache_gb": system["max_library_gb"]}}

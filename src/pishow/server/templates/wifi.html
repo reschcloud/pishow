@@ -3,7 +3,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_wifi') }}</h1>
-{% if message %}<p class="banner {{ 'ok' if ok else 'err' }}">{{ icon('check' if ok else 'alert') }} <span>{{ message }}</span></p>{% endif %}
+{% if message %}<p class="banner {{ 'ok' if ok else 'err' }}"{% if ok %} role="status" data-flash{% else %} role="alert"{% endif %}>{{ icon('check' if ok else 'alert') }} <span>{{ message }}</span></p>{% endif %}
 {% if not st.available %}
 <p class="banner info">{{ icon('info') }} <span>{{ t('wifi_unavailable') }}</span></p>
 {% elif not st.device %}
@@ -19,23 +19,20 @@
   <form {{ no_pm }} method="post" class="form sub">
     <h3>{{ t('wifi_setup_network') }}</h3>
     <input type="hidden" name="form" value="fallback">
-    <label class="switch"><input type="checkbox" name="fallback" {% if st.fallback %}checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>
-    <p class="help">{{ t('wifi_fallback_help') }}</p>
-    <div class="actions"><button type="submit">{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+    <div class="label-row"><label class="switch"><input type="checkbox" name="fallback" {% if st.fallback %}checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>{{ m.info(t('wifi_fallback_help'), 'wifi') }}</div>
+    <div class="actions"><button type="submit" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   </form>
 </section>
 <section class="card">
-  <h2>{{ t('wifi_saved') }}</h2>
-  <p class="help">{{ t('wifi_saved_help', n=max_networks) }}</p>
+  <h2>{{ t('wifi_saved') }} {{ m.info(t('wifi_saved_help', n=max_networks), 'wifi') }}</h2>
   {% if st.saved %}
-  <ol class="saved">
-    {% set seen = {} %}{% for n in st.networks %}{% set _ = seen.update({n.ssid: n.signal}) %}{% endfor %}
-    {% for name in st.saved %}
-    <li><span><span class="muted">{{ loop.index }}.</span> {{ name }}{% if name == st.connected_ssid %} {{ m.badge('ok', t('wifi_badge_connected')) }}{% elif name in seen %} <span class="muted">· {{ seen[name] }} %</span>{% elif st.networks %} <span class="muted">· {{ t('wifi_out_of_range') }}</span>{% endif %}</span>
-      <span class="actions">
-        {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost icon-only" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}: {{ name }}">{{ icon('up') }}</button></form>{% endif %}
-        <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="ghost" aria-label="{{ t('wifi_forget') }}: {{ name }}">{{ icon('delete') }}<span>{{ t('wifi_forget') }}</span></button></form>
-      </span></li>
+  {# in the order the frame tries them; the connected one is marked #}
+  <ol class="pills">
+    {% for name in st.saved %}{% set on = name == st.connected_ssid %}
+    <li class="pill{% if on %} on{% endif %}">{% if on %}<span class="dot" title="{{ t('wifi_badge_connected') }}"></span>{% endif %}<span>{{ name }}</span>{% if on %}<span class="visually-hidden">({{ t('wifi_badge_connected') }})</span>{% endif %}
+      {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}: {{ name }}">{{ icon('up') }}</button></form>{% endif %}
+      <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_forget') }}" aria-label="{{ t('wifi_forget') }}: {{ name }}">{{ icon('close') }}</button></form>
+    </li>
     {% endfor %}
   </ol>
   {% else %}<p class="muted">{{ t('wifi_none_saved') }}</p>{% endif %}
@@ -58,14 +55,12 @@
     {% if st.ap.active %}<p class="help">{{ t('wifi_scan_ap_help') }}</p>{% endif %}
   </div>
   <div class="field" data-show-when="ssid=">
-    <label for="ssid_other">{{ t('wifi_other_name') }}</label>
+    <div class="label-row"><label for="ssid_other">{{ t('wifi_other_name') }}</label>{{ m.info(t('wifi_other_help'), 'wifi') }}</div>
     <input id="ssid_other" name="ssid_other" type="text" maxlength="32" value="{{ entered.ssid_other }}" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-protonpass-ignore="true">
-    <p class="help">{{ t('wifi_other_help') }}</p>
   </div>
   <div class="field">
-    <label for="wifi_password">{{ t('wifi_password') }}</label>
+    <div class="label-row"><label for="wifi_password">{{ t('wifi_password') }}</label>{{ m.info(t('wifi_password_help'), 'wifi') }}</div>
     <input id="wifi_password" name="password" type="text" class="secret" maxlength="64" {{ secret_input }}>
-    <p class="help">{{ t('wifi_password_help') }}</p>
   </div>
   <div class="field" data-show-when="ssid="><label class="switch"><input type="checkbox" name="hidden"><span class="switch-track"></span><span>{{ t('wifi_hidden') }}</span></label></div>
   <div class="actions">

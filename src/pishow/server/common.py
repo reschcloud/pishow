@@ -22,7 +22,6 @@ from pishow.server.icons import icon
 from pishow.version import VERSION
 
 LEVELS = {"none": 0, "off": 0, "view": 1, "control": 2, "admin": 3}
-LANG_COOKIE = "pishow_lang"
 
 templates = Jinja2Templates(
     directory=str(PACKAGE_DIR / "server" / "templates")
@@ -109,7 +108,8 @@ def same_origin(request: Request) -> bool:
 
 
 def language(request: Request) -> str:
-    chosen = request.cookies.get(LANG_COOKIE, "")
+    """The language of the settings (System), else the browser's."""
+    chosen = core(request).config().system.language
     if chosen in i18n.LANGS:
         return chosen
     return i18n.pick_language(request.headers.get("accept-language"))
