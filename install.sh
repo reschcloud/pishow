@@ -496,7 +496,7 @@ fi
 # desktop, and its default renderer loads libGL.so.1 (without it the screen stays black);
 # with --no-install-recommends, Raspberry Pi OS Lite lacks them ("EGL not initialized").
 # wait instead of failing while unattended-upgrades holds the dpkg lock
-apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 \
+apt-get install -y -q --no-upgrade --no-install-recommends -o DPkg::Lock::Timeout=600 \
   python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2 \
   fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades openssl iw \
   e2fsprogs fdisk \
