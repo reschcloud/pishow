@@ -42,7 +42,7 @@
     {% if not current and d.ok and d.image_count == 0 and is_admin %}
     <p><a href="/settings/sources">{{ t('add_source_hint') }}</a></p>
     {% endif %}
-    {% if can_control and d.ok %}
+    {% if can_control and d.ok and d.display_on %}
     {% set power_wait = d.power_ready_in or 0 %}
     <div class="controls">
       <form {{ no_pm }} method="post" action="/control/previous" data-fetch data-expect="image"><button type="submit" title="{{ t('previous') }}" aria-label="{{ t('previous') }}" {% if not d.can_go_back or not d.display_on %}disabled{% endif %}>{{ icon('previous') }}</button></form>
@@ -74,12 +74,12 @@
         {% if can_control %}
         <form {{ no_pm }} method="post" action="/control/show" data-fetch data-expect="image"><input type="hidden" name="id" value="{{ img.id }}"><button type="submit" class="icon-only" title="{{ t('show_now') if not img.not_shown else t('not_shown_short') }}" aria-label="{{ t('show_now') }}: {{ img.name }}"{% if img.not_shown %} disabled{% endif %}>{{ icon('slideshow') }}</button></form>
         <form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
-          {% if img.favorite %}<button type="submit" name="mark" value="unfavorite" class="icon-only favorite" aria-pressed="true" title="{{ t('favorite_remove') }}" aria-label="{{ t('favorite') }}: {{ img.name }}">{{ icon('favorite') }}</button>
-          {% else %}<button type="submit" name="mark" value="favorite" class="icon-only" aria-pressed="false" title="{{ t('favorite_add') }}" aria-label="{{ t('favorite') }}: {{ img.name }}">{{ icon('favorite_off') }}</button>{% endif %}
+          {% if img.favorite %}<button type="submit" name="mark" value="unfavorite" class="icon-only favorite" aria-pressed="true" title="{{ t('favorite_remove') }}" aria-label="{{ t('favorite') }}: {{ img.name }}" data-toast="{{ t('msg_favorite_removed') }}">{{ icon('favorite') }}</button>
+          {% else %}<button type="submit" name="mark" value="favorite" class="icon-only" aria-pressed="false" title="{{ t('favorite_add') }}" aria-label="{{ t('favorite') }}: {{ img.name }}" data-toast="{{ t('msg_favorite_added') }}">{{ icon('favorite_off') }}</button>{% endif %}
         </form>
         {% if img.hideable %}<form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
-          {% if img.hidden %}<button type="submit" name="mark" value="unhide" class="icon-only" title="{{ t('hidden_show_one') }}" aria-label="{{ t('hidden_show_one') }}: {{ img.name }}">{{ icon('unhide') }}</button>
-          {% else %}<button type="submit" name="mark" value="hide" class="icon-only" title="{{ t('hide') }}: {{ t('hide_help') }}" aria-label="{{ t('hide') }}: {{ img.name }}">{{ icon('hide') }}</button>{% endif %}
+          {% if img.hidden %}<button type="submit" name="mark" value="unhide" class="icon-only" title="{{ t('hidden_show_one') }}" aria-label="{{ t('hidden_show_one') }}: {{ img.name }}" data-toast="{{ t('msg_shown_again') }}">{{ icon('unhide') }}</button>
+          {% else %}<button type="submit" name="mark" value="hide" class="icon-only" title="{{ t('hide') }}: {{ t('hide_help') }}" aria-label="{{ t('hide') }}: {{ img.name }}" data-toast="{{ t('msg_picture_hidden') }}">{{ icon('hide') }}</button>{% endif %}
         </form>{% endif %}
         {% endif %}
         <a class="button icon-only" href="/image/{{ img.id }}" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.name }}">{{ icon('open') }}</a>

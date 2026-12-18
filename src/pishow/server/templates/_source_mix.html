@@ -27,7 +27,7 @@
     {% endfor %}
   </ul>
   <p class="note">{{ m.info(t('mix_help'), 'slideshow') }} <span>{{ t('mix_how') }}</span></p>
-  <div class="actions"><button type="button" data-mix-reset='{{ mix_defaults | tojson }}' hidden>{{ icon('back') }}<span>{{ t('mix_reset') }}</span></button></div>
+  <div class="actions"><button type="button" data-mix-reset='{{ mix_defaults | tojson }}' hidden>{{ icon('reset') }}<span>{{ t('mix_reset') }}</span></button></div>
   {% else %}
   <span class="muted">{{ t('no_sources') }}</span>
   {% endif %}

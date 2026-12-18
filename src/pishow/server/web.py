@@ -120,7 +120,8 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     people = " · ".join(v for v in (row.get("artist") or "", vals["camera"]) if v)
     facts = [vals["place"], vals["date"], people, vals["source"]]
     recent_facts = [vals["date"], vals["place"], vals["source"]]
-    return {"id": row["id"], "title": vals["title"], "name": vals["title"],
+    name = vals["title"] or Path(str(row.get("relpath") or "")).name or str(row["id"])
+    return {"id": row["id"], "title": vals["title"], "name": name,
             "favorite": bool(row.get("favorite")),
             "hidden": _is_hidden(cfg, row), "hideable": not cfg.is_address(row["source_id"]),
             "facts": [value for value in facts if value],
@@ -160,7 +161,16 @@ async def image_page(request: Request) -> Response:
         osm = (f"https://www.openstreetmap.org/?mlat={row['gps_lat']}&mlon={row['gps_lon']}"
                f"#map=15/{row['gps_lat']}/{row['gps_lon']}")
     cfg = core(request).config()
-    return render(request, "image.html", image=row, meta=_meta_rows(request, row), osm=osm,
+    vals_row = dict(row)
+    if isinstance(vals_row.get("keywords"), list):
+        vals_row["keywords"] = ", ".join(vals_row["keywords"])
+    src = cfg.source(vals_row.get("source_id", ""))
+    source_name = src.name if src else vals_row.get("source_id", "")
+    vals = overlay.values(vals_row, language(request), source_name,
+                          gps_place=cfg.overlay.gps_place)
+    heading = vals["title"] or Path(str(row["relpath"])).name
+    return render(request, "image.html", image=row, heading=heading,
+                  meta=_meta_rows(request, row), osm=osm,
                   uploaded=row["source_id"] == uploads.SOURCE_ID,
                   hideable=not cfg.is_address(row["source_id"]),
                   not_shown=_not_shown(cfg, row))
@@ -606,10 +616,16 @@ async def source_edit(request: Request) -> Response:
         f.error = errors.get(f.name, "")
     has_password = src.id in c.credentials.load().source_passwords if src.id else False
     runs = c.sync.runs(src.id) if source_id else []
+    test = None
+    if request.query_params.get("tested") == "1":
+        stored = request.session.pop("source_test", None)
+        if isinstance(stored, dict) and stored.get("id") == source_id \
+                and isinstance(stored.get("result"), list) and len(stored["result"]) == 2:
+            test = (bool(stored["result"][0]), str(stored["result"][1]))
     return render(request, "source.html", src=src, fields=fields_, is_new=not source_id,
                   drives=cache.drives(),
                   saved=request.query_params.get("saved") == "1", has_password=has_password,
-                  cleared=request.query_params.get("cleared") == "1",
+                  cleared=request.query_params.get("cleared") == "1", test=test,
                   cached=_source_cache(c, src) if source_id else None, runs=runs,
                   message=message, log=c.sync.log_text(src.id) if source_id else "",
                   syncing=c.sync.current == src.id, status_code=422 if errors else 200)
@@ -651,13 +667,9 @@ async def source_action(request: Request) -> Response:
         else:
             await run_in_threadpool(c.sync.write_rclone_config)
             result = await run_in_threadpool(rclone.run_test, src, c.paths.rclone_config)
-        names = forms.SOURCE_FIELDS[src.type]
-        return render(request, "source.html", src=src, fields=forms.section_fields(src, names),
-                      drives=cache.drives(),
-                      is_new=False, saved=False, test=result, runs=c.sync.runs(src.id),
-                      has_password=src.id in c.credentials.load().source_passwords,
-                      log=c.sync.log_text(src.id), syncing=c.sync.current == src.id,
-                      cached=_source_cache(c, src), message="")
+        request.session["source_test"] = {"id": src.id,
+                                          "result": [bool(result[0]), str(result[1])]}
+        return _redirect(f"/settings/sources/{src.id}?tested=1")
     if action == "delete":
         if c.sync.current == src.id:
             c.sync.cancel()
@@ -1101,7 +1113,9 @@ async def wifi_page(request: Request) -> Response:
         done = ""
         if kind == "scan":
             ok, message = await run_in_threadpool(wifi.scan)
-            message = "" if ok else message
+            if ok:
+                done = "wifi_scanned"
+                entered = {"ssid": "", "ssid_other": ""}
         elif kind in ("connect", "add"):
             ssid = str(form.get("ssid_other", "")).strip() or str(form.get("ssid", ""))
             how = wifi.connect if kind == "connect" else wifi.add
@@ -1131,7 +1145,8 @@ async def wifi_page(request: Request) -> Response:
                   status_code=200 if ok else 422)
 
 
-WIFI_MESSAGES = {"wifi_connecting", "wifi_added", "wifi_order_saved", "wifi_forgotten", "saved"}
+WIFI_MESSAGES = {"wifi_connecting", "wifi_added", "wifi_order_saved", "wifi_forgotten",
+                 "wifi_scanned", "saved"}
 
 
 # the commands shown in Settings › API: (label key, method, path, needs the token)

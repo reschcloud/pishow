@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
+{% block title %}{{ t('s_sources') }} · pishow{% endblock %}
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_sources') }}</h1>

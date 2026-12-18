@@ -17,7 +17,7 @@
 <header class="top">
   <a class="brand" href="/">{{ icon('slideshow') }} <span>pishow</span><span class="frame-name">{{ frame_name }}</span></a>
   <nav aria-label="{{ t('main_navigation') }}">
-    <a href="/" {% if path == '/' or path.startswith('/image') %}aria-current="page"{% endif %}><span class="live-dot" data-live-dot hidden></span>{{ t('nav_live') }}</a>
+    <a href="/" {% if path == '/' %}aria-current="page"{% endif %}><span class="live-dot" data-live-dot hidden></span>{{ t('nav_live') }}</a>
     {% if is_admin %}<a href="/settings" {% if path.startswith('/settings') %}aria-current="page"{% endif %}>{{ t('nav_settings') }}</a>{% endif %}
     <a href="/help" {% if path == '/help' %}aria-current="page"{% endif %}>{{ t('nav_help') }}</a>
   </nav>

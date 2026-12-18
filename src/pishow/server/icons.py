@@ -39,6 +39,7 @@ ICONS = {
     "open": "open-in-new",
     "download": "download",
     "back": "arrow-left",
+    "reset": "restore",
     "close": "close",
     "slideshow": "play-box-outline",
     "text": "text-box-outline",

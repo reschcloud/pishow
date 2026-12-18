@@ -69,12 +69,12 @@
 {% set cls = 'icon-only' if icon_only else '' %}
 {% set fcls = 'icon-only favorite' if icon_only else 'favorite' %}
 {# favorite and hide buttons of a picture (ADR 0027); picture addresses are not hideable (ADR 0038) #}
-<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-  {% if image.favorite %}<button type="submit" name="mark" value="unfavorite" class="{{ fcls }}" aria-pressed="true" title="{{ t('favorite_remove') }}"{% if icon_only %} aria-label="{{ t('favorite') }}: {{ name }}"{% endif %}>{{ icon('favorite') }}{% if not icon_only %}<span>{{ t('favorite') }}</span>{% endif %}</button>
-  {% else %}<button type="submit" name="mark" value="favorite" class="{{ cls }}" aria-pressed="false" title="{{ t('favorite_add') }}"{% if icon_only %} aria-label="{{ t('favorite') }}: {{ name }}"{% endif %}>{{ icon('favorite_off') }}{% if not icon_only %}<span>{{ t('favorite') }}</span>{% endif %}</button>{% endif %}
+<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark"{% if icon_only %} data-fetch{% endif %}>{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  {% if image.favorite %}<button type="submit" name="mark" value="unfavorite" class="{{ fcls }}" aria-pressed="true" title="{{ t('favorite_remove') }}"{% if icon_only %} aria-label="{{ t('favorite') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_favorite_removed') }}">{{ icon('favorite') }}{% if not icon_only %}<span>{{ t('favorite_remove') if image.favorite else t('favorite') }}</span>{% endif %}</button>
+  {% else %}<button type="submit" name="mark" value="favorite" class="{{ cls }}" aria-pressed="false" title="{{ t('favorite_add') }}"{% if icon_only %} aria-label="{{ t('favorite') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_favorite_added') }}">{{ icon('favorite_off') }}{% if not icon_only %}<span>{{ t('favorite_remove') if image.favorite else t('favorite') }}</span>{% endif %}</button>{% endif %}
 </form>
-{% if hideable %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-  {% if hidden %}<button type="submit" name="mark" value="unhide" class="{{ cls }}" title="{{ t('hidden_show_one') }}"{% if icon_only %} aria-label="{{ t('hidden_show_one') }}: {{ name }}"{% endif %}>{{ icon('unhide') }}{% if not icon_only %}<span>{{ t('hidden_show_one') }}</span>{% endif %}</button>
-  {% else %}<button type="submit" name="mark" value="hide" class="{{ cls }}" title="{{ t('hide_help') }}"{% if icon_only %} aria-label="{{ t('hide') }}: {{ name }}"{% endif %}>{{ icon('hide') }}{% if not icon_only %}<span>{{ t('hide') }}</span>{% endif %}</button>{% endif %}
+{% if hideable %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark"{% if icon_only %} data-fetch{% endif %}>{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+  {% if hidden %}<button type="submit" name="mark" value="unhide" class="{{ cls }}" title="{{ t('hidden_show_one') }}"{% if icon_only %} aria-label="{{ t('hidden_show_one') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_shown_again') }}">{{ icon('unhide') }}{% if not icon_only %}<span>{{ t('hidden_show_one') }}</span>{% endif %}</button>
+  {% else %}<button type="submit" name="mark" value="hide" class="{{ cls }}" title="{{ t('hide_help') }}"{% if icon_only %} aria-label="{{ t('hide') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_picture_hidden') }}">{{ icon('hide') }}{% if not icon_only %}<span>{{ t('hide') }}</span>{% endif %}</button>{% endif %}
 </form>{% endif %}
 {% endmacro %}

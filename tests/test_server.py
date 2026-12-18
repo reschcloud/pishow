@@ -197,7 +197,9 @@ def test_images(client, paths):
     assert client.get(f"/api/v1/images/{image_id}/huge").status_code == 404
     css = client.get("/static/app.css")
     assert css.headers["cache-control"] == "public, max-age=604800"
-    assert client.get(f"/image/{image_id}").status_code == 200
+    detail = client.get(f"/image/{image_id}")
+    assert detail.status_code == 200 and "<h1>a.jpg</h1>" in detail.text
+    assert 'class="back" href="/"' in detail.text
     assert client.get("/api/v1/images/999").status_code == 404
     page = client.get("/").text
     assert f"/api/v1/images/{image_id}/small" in page
@@ -220,9 +222,9 @@ def test_live_view_shows_only_available_facts(client, paths, monkeypatch):
     status = {"ok": True, "image_id": image_id, "paused": False, "display_on": True,
               "image_count": 1, "can_go_back": False, "interval_s": 30, "seconds_left": None}
     monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
-    # no title: the file name is not shown as a fallback
+    # no title: the file name is not shown in the text, but names the buttons for screen readers
     page = client.get("/", headers={"accept-language": "de"}).text
-    assert "a.jpg" not in page
+    assert ">a.jpg<" not in page and 'aria-label="Favorit: a.jpg"' in page
     c.conn.execute(
         "UPDATE images SET title = 'Sommer', artist = 'Ada', camera = 'Pixel 7', "
         "place = 'Tromsø' WHERE id = ?", (image_id,))
@@ -535,6 +537,56 @@ def test_help_page(client):
     assert "Help" in r.text
 
 
+def test_source_test_redirects_to_a_clean_page(client, paths):
+    login(client)
+    r = client.post("/settings/sources/local/test", headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/sources/local?tested=1"
+    r = client.get("/settings/sources/local?tested=1")
+    assert 'data-flash' in r.text and "Connection works" in r.text
+    r = client.get("/settings/sources/local?tested=1")
+    assert "Connection works" not in r.text  # the result is shown once
+
+
+def test_sync_error_words_are_translated(client, paths):
+    cfg = config.load(paths.config_file)
+    cfg.sources.append(config.Source(id="nc", name="Cloud", type="nextcloud_share",
+                                     url="https://cloud.example/s/abc"))
+    config.save(cfg, paths.config_file)
+    conn = client.app.state.core.conn
+    conn.execute("INSERT INTO sync_runs (source_id, started_at, status, message, finished_at) "
+                 "VALUES ('nc', '2026-01-01T00:00:00+00:00', 'error', 'timeout', "
+                 "'2026-01-01T00:01:00+00:00')")
+    conn.execute("INSERT INTO sync_runs (source_id, started_at, status, message, finished_at) "
+                 "VALUES ('nc', '2026-01-01T01:00:00+00:00', 'error', 'interrupted', "
+                 "'2026-01-01T01:01:00+00:00')")
+    conn.commit()
+    login(client)
+    page = client.get("/settings/sources/nc").text
+    assert ">Timeout</span>" in page and ">Interrupted</span>" in page
+
+
+def test_wifi_scan_redirects_and_keeps_the_neutral_choice(client, monkeypatch):
+    from pishow import wifi
+
+    st = wifi.State(available=True, device=True, connected_ssid="Heim",
+                    networks=[wifi.Network("Cafe", 30, False)], saved=["Heim"])
+    monkeypatch.setattr(wifi, "state", lambda: st)
+    monkeypatch.setattr(wifi, "scan", lambda: (True, ""))
+    login(client)
+    r = client.post("/settings/wifi", headers=ORIGIN, data={"form": "scan"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/wifi?msg=wifi_scanned&ssid="
+    r = client.get("/settings/wifi?msg=wifi_scanned&ssid=")
+    assert "Searched for networks." in r.text
+    assert '<option value="" selected>' in r.text  # no foreign network preselected
+
+
+def test_transition_duration_only_with_fade(client):
+    login(client)
+    page = client.get("/settings/slideshow").text
+    assert 'data-show-when="transition=fade"' in page
+
+
 def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     from pishow import wifi
 
@@ -550,7 +602,8 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     assert r.text.index("Heim") < r.text.index("Büro") < r.text.index("Oma")
     assert '<li class="pill on"><span class="dot"' in r.text  # names only, connected marked
     assert "netplan-wlan0-Heim</span>" not in r.text and 'value="netplan-wlan0-Heim"' in r.text
-    assert 'value="add" class="primary" disabled' in r.text  # three saved: no room
+    assert 'value="add" disabled' in r.text  # three saved: no room
+    assert 'value="connect" class="primary"' in r.text
     client.post("/settings/wifi", headers=ORIGIN, data={"form": "up", "name": "Oma"})
     assert calls == [["netplan-wlan0-Heim", "Oma", "Büro"]]
     r = client.post("/settings/wifi", headers=ORIGIN,
@@ -570,10 +623,11 @@ def test_live_view_shows_progress_and_locks_the_screen_button(client, monkeypatc
     assert 'data-progress data-left="12" data-total="30"' in r.text
     assert 'disabled data-wait="5" data-wait-of="8"' in r.text  # the screen is still switching
     assert "data-expect" in r.text and "data-optimistic" in r.text
-    # screen off: the big button in the empty frame fills up during the dead time as well
+    # screen off: only the big button in the empty frame is left during the dead time
     status.update(display_on=False, power_settle_s=8)
     r = client.get("/?part=live")
-    assert r.text.count('disabled data-wait="5" data-wait-of="8"') == 2
+    assert r.text.count('disabled data-wait="5" data-wait-of="8"') == 1
+    assert r.text.count('action="/control/on"') == 1
     page = client.get("/").text
     assert ">Live</a>" in page.replace('<span class="live-dot" data-live-dot hidden></span>', "")
 
@@ -1206,7 +1260,7 @@ def test_live_view_with_the_screen_off(client, monkeypatch):
     monkeypatch.setattr(core, "display", lambda cmd, **kw: status if cmd == "status" else None)
     page = client.get("/").text
     assert f"/api/v1/images/{image_id}/medium" not in page  # no picture while it is off
-    assert page.count('action="/control/on"') == 2  # in the frame and in the controls
+    assert page.count('action="/control/on"') == 1  # only the big button in the frame
     assert "<span>Switch the screen on</span>" in page
     status["display_on"] = True
     page = client.get("/").text

@@ -5,7 +5,7 @@
 {% macro side(name) %}{% set f = e[name] %}
 <div class="field edge-{{ name }}{% if f.error %} has-error{% endif %}">
   <label for="f-{{ f.name }}">{{ t('f_display_' ~ f.name) }}</label>
-  <span class="unit-input"><button type="button" class="icon-only" data-step="-1" hidden aria-label="{{ t('less') }}">{{ icon('minus') }}</button><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="numeric" value="{{ f.value }}" step="1" min="{{ f.minimum }}" max="{{ f.maximum }}" autocomplete="off"><span class="unit">%</span><button type="button" class="icon-only" data-step="1" hidden aria-label="{{ t('more') }}">{{ icon('add') }}</button></span>
+  <span class="unit-input"><button type="button" class="icon-only" data-step="-1" hidden aria-label="{{ t('f_display_edge_' ~ name ~ '_pct') }}: {{ t('less') }}">{{ icon('minus') }}</button><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="numeric" value="{{ f.value }}" step="1" min="{{ f.minimum }}" max="{{ f.maximum }}" autocomplete="off"><span class="unit">%</span><button type="button" class="icon-only" data-step="1" hidden aria-label="{{ t('f_display_edge_' ~ name ~ '_pct') }}: {{ t('more') }}">{{ icon('add') }}</button></span>
   {% if f.error %}<p class="error">{{ t('err_' ~ f.error) }}</p>{% endif %}
 </div>
 {% endmacro %}
@@ -31,6 +31,6 @@
     </svg>
     {{ side('right') }}{{ side('bottom') }}
   </div>
-  <button type="button" class="edges-reset" data-edges-reset hidden>{{ icon('back') }} {{ t('edges_reset') }}</button>
+  <button type="button" class="edges-reset" data-edges-reset hidden>{{ icon('reset') }} {{ t('edges_reset') }}</button>
   <p class="help" data-edges-live hidden>{{ icon('display_on') }} {{ t('edges_live') }}</p>
 </fieldset>

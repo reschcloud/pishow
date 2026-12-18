@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
-{% block title %}{{ image.title or image.relpath }} – pishow{% endblock %}
+{% block title %}{{ heading }} – pishow{% endblock %}
 {% block content %}
+{{ m.back('/', t('nav_live')) }}
 <section class="card detail">
-  <h1>{{ image.title or image.relpath }}</h1>
-  <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener" aria-label="{{ t('original_open') }}"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ image.title or image.relpath }}"></a>
+  <h1>{{ heading }}</h1>
+  <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener" aria-label="{{ t('original_open') }}"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ heading }}"></a>
   <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
   <div class="actions">
     {% if can_control %}

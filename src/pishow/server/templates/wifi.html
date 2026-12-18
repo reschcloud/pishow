@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
+{% block title %}{{ t('s_wifi') }} · pishow{% endblock %}
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_wifi') }}</h1>
@@ -48,8 +49,8 @@
     <span class="with-button">
     <select {{ no_pm_input }} id="ssid" name="ssid">
       {% for n in st.networks if n.ssid not in saved_ssids and n.ssid not in st.saved %}<option value="{{ n.ssid }}"{% if n.ssid == entered.ssid %} selected{% endif %}>{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
-      <option value="">{{ t('wifi_other') }}</option>
-      {% for n in st.networks if n.ssid in saved_ssids or n.ssid in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} % · {{ t('wifi_is_saved') }}</option>{% endfor %}
+      <option value=""{% if not entered.ssid %} selected{% endif %}>{{ t('wifi_other') }}</option>
+      {% for n in st.networks if n.ssid in saved_ssids or n.ssid in st.saved %}<option value="{{ n.ssid }}"{% if n.ssid == entered.ssid %} selected{% endif %}>{{ n.ssid }} · {{ n.signal }} % · {{ t('wifi_is_saved') }}</option>{% endfor %}
     </select>
     <button type="submit" form="wifi-scan" class="icon-only" title="{{ t('wifi_scan') }}" aria-label="{{ t('wifi_scan') }}">{{ icon('sync') }}</button>
     </span>
@@ -65,8 +66,8 @@
   </div>
   <div class="field" data-show-when="ssid="><label class="switch"><input type="checkbox" name="hidden"><span class="switch-track"></span><span>{{ t('wifi_hidden') }}</span></label></div>
   <div class="actions">
-    <button type="submit" name="form" value="add" class="primary"{% if full %} disabled{% endif %}>{{ icon('add') }}<span>{{ t('wifi_add_button') }}</span></button>
-    <button type="submit" name="form" value="connect" data-confirm-button="{{ t('wifi_connect_confirm') }}">{{ icon('wifi') }}<span>{{ t('wifi_connect_button') }}</span></button>
+    <button type="submit" name="form" value="add"{% if full %} disabled{% endif %}>{{ icon('add') }}<span>{{ t('wifi_add_button') }}</span></button>
+    <button type="submit" name="form" value="connect" class="primary" data-confirm-button="{{ t('wifi_connect_confirm') }}">{{ icon('wifi') }}<span>{{ t('wifi_connect_button') }}</span></button>
   </div>
 </form>
 {% endif %}

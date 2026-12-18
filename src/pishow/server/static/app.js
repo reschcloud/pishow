@@ -22,6 +22,10 @@
     unsaved: "Andere Abschnitte haben ungespeicherte Änderungen. Sie gehen verloren, wenn die Seite neu lädt. Fortfahren?",
     updated: "Das Update ist fertig. Die Seite neu laden.",
     nothing: "Keine Änderungen zu speichern",
+    chooseFile: "Datei auswählen",
+    chooseFiles: "Dateien auswählen",
+    noFile: "Keine Datei ausgewählt",
+    noFiles: "Keine Dateien ausgewählt",
   } : {
     noAnswer: "The frame does not answer. Try again later.",
     lost: "Connection to the frame lost. Trying again.",
@@ -29,6 +33,10 @@
     nothing: "No changes to save",
     unsaved: "Other sections have changes that are not saved. They are lost when the page loads again. Continue?",
     updated: "The update is complete. Load the page again.",
+    chooseFile: "Choose file",
+    chooseFiles: "Choose files",
+    noFile: "No file selected",
+    noFiles: "No files selected",
   };
 
   // leaving a page with changes that are not saved: the browser asks first. Picking
@@ -382,10 +390,12 @@
     var body = new FormData(form);
     // the pressed submit button is not part of FormData(form): its name/value is the mark
     if (button && button.name) body.append(button.name, button.value);
+    var done = button && button.getAttribute("data-toast");
     fetch(form.action, {
       method: "POST", body: body, headers: { "X-Requested-With": "fetch" },
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
+      if (done) toast(done);
       if (live) refresh();
     }).catch(function () {
       settle();
@@ -589,6 +599,7 @@
       Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
     };
     var box = diagram.querySelector("[data-box]");
+    var editMode = "text";
     var lines = Array.prototype.map.call(box.querySelectorAll("text"), function (t) { return t.textContent; });
     var fontOf = function () {  // the font and weight of the settings, for the text
       var name = (field("font") || {}).value || "";
@@ -663,10 +674,22 @@
       set(qrLabel, { x: (Q / 2).toFixed(1), y: (LH * 0.8).toFixed(2), "font-size": (Q * 0.13).toFixed(2) });
       set(qr.querySelector("[data-qr-ink]"), {
         transform: "translate(0 " + LH.toFixed(2) + ") scale(" + (Q / 12.6).toFixed(3) + ")" });
-      set(diagram.querySelector("[data-dim-x]"), {
-        x1: right ? W : 0, x2: nearX, y1: by + BH / 2, y2: by + BH / 2 });
-      set(diagram.querySelector("[data-dim-y]"), {
-        x1: bx + BW / 2, x2: bx + BW / 2, y1: top ? 0 : H, y2: top ? by : by + BH });
+      var dimX = diagram.querySelector("[data-dim-x]");
+      var dimY = diagram.querySelector("[data-dim-y]");
+      if (editMode === "qr") {
+        // the lines follow the QR code, not the text, while its fields are edited
+        var qf = (field("qr_position") || {}).value || "bottom-right";
+        var qRight = /right$/.test(qf), qTop = /^top/.test(qf);
+        var gx = qRight ? W - qmx - Q : qmx;
+        var gy = qTop ? qmy : H - qmy - Q - LH;
+        set(dimX, { x1: qRight ? W : 0, x2: qRight ? gx + Q : gx,
+                    y1: gy + (Q + LH) / 2, y2: gy + (Q + LH) / 2 });
+        set(dimY, { x1: gx + Q / 2, x2: gx + Q / 2,
+                    y1: qTop ? 0 : H, y2: qTop ? gy : gy + Q + LH });
+      } else {
+        set(dimX, { x1: right ? W : 0, x2: nearX, y1: by + BH / 2, y2: by + BH / 2 });
+        set(dimY, { x1: bx + BW / 2, x2: bx + BW / 2, y1: top ? 0 : H, y2: top ? by : by + BH });
+      }
     };
     var timer = null, asked = 0;
     var resample = function () {
@@ -681,9 +704,22 @@
       }, 250);
     };
     var form = diagram.closest("form");
-    form.addEventListener("input", function (e) { if (e.target.name === "template") resample(); else draw(); });
-    form.addEventListener("change", draw);
+    var reset = form.querySelector("[data-overlay-reset]");
+    var resetValues = reset ? JSON.parse(reset.getAttribute("data-overlay-reset")) : null;
+    var syncReset = function () {
+      if (!reset || !resetValues) return;
+      reset.hidden = Object.keys(resetValues).every(function (k) {
+        var el = field(k);
+        return !el || el.value === String(resetValues[k]);
+      });
+    };
+    form.addEventListener("input", function (e) {
+      if (e.target.name === "template") resample(); else draw();
+      syncReset();
+    });
+    form.addEventListener("change", function () { draw(); syncReset(); });
     draw();
+    syncReset();
 
     // drag the text box or the QR code: the corner nearest to it becomes its position, its
     // distance from the edges the margins (shared by both, as on the frame)
@@ -749,9 +785,12 @@
     var groups = form.querySelectorAll("[data-group]");
     var toggle = form.querySelector("[data-edit-toggle]");
     function editing(which) {
-      if (!toggle) return;
-      groups.forEach(function (g) { g.hidden = g.getAttribute("data-group") !== which; });
-      toggle.querySelectorAll("input").forEach(function (i) { i.checked = i.value === which; });
+      editMode = which;
+      if (toggle) {
+        groups.forEach(function (g) { g.hidden = g.getAttribute("data-group") !== which; });
+        toggle.querySelectorAll("input").forEach(function (i) { i.checked = i.value === which; });
+      }
+      draw();
     }
     if (toggle) {
       toggle.hidden = false;
@@ -763,12 +802,9 @@
       editing(wrong ? wrong.closest("[data-group]").getAttribute("data-group") : "text");
     }
     // distances back to the defaults, no box behind the text
-    var reset = form.querySelector("[data-overlay-reset]");
     if (reset) {
-      reset.hidden = false;
       reset.addEventListener("click", function () {
-        var values = JSON.parse(reset.getAttribute("data-overlay-reset"));
-        Object.keys(values).forEach(function (k) { put(k, values[k]); });
+        Object.keys(resetValues).forEach(function (k) { put(k, resetValues[k]); });
       });
     }
   }
@@ -798,6 +834,10 @@
       return isNaN(n) ? 0 : Math.min(20, Math.max(0, n));
     };
     var pending = null;
+    var reset = edges.querySelector("[data-edges-reset]");
+    var syncReset = function () {
+      if (reset) reset.hidden = !sides.some(function (s) { return value(s) > 0; });
+    };
     var update = function () {
       var v = {};
       sides.forEach(function (s) { v[s] = value(s); });
@@ -807,6 +847,7 @@
         rect.setAttribute("width", (160 * (100 - v.left - v.right) / 100).toFixed(1));
         rect.setAttribute("height", (90 * (100 - v.top - v.bottom) / 100).toFixed(1));
       });
+      syncReset();
       clearTimeout(pending);
       pending = setTimeout(function () {
         var body = new FormData();
@@ -846,9 +887,8 @@
       input.insertAdjacentElement("afterend", shown);
       wrap.classList.add("stepped");
     });
-    var reset = edges.querySelector("[data-edges-reset]");
+    syncReset();
     if (reset) {
-      reset.hidden = false;
       reset.addEventListener("click", function () {
         sides.forEach(function (s) {
           var input = document.getElementById("f-edge_" + s + "_pct");
@@ -866,6 +906,23 @@
   document.querySelectorAll("[data-mix]").forEach(function (list) {
     var form = list.closest("form");
     var rows = Array.prototype.slice.call(list.querySelectorAll("li"));
+    var reset = form.querySelector("[data-mix-reset]");
+    var defaults = reset ? JSON.parse(reset.getAttribute("data-mix-reset")) : null;
+    var syncReset = function () {
+      if (!reset || !defaults) return;
+      var same = ["mix", "favorites", "new_pictures"].every(function (name) {
+        var el = form.querySelector("[name='" + name + "']");
+        return !el || el.value === String(defaults[name]);
+      });
+      if (same) {
+        same = rows.every(function (r) {
+          var slider = r.querySelector("[data-weight]"), every = r.querySelector("[data-every]");
+          return (!slider || slider.value === String(defaults.weight_step)) &&
+            (!every || every.value === String(defaults.every_n));
+        });
+      }
+      reset.hidden = same;
+    };
     var update = function () {
       var order = form.querySelector("[name=order]"), mix = form.querySelector("[name=mix]");
       var weighted = order && mix && order.value === "shuffle" && mix.value === "weights";
@@ -902,15 +959,13 @@
           x += (share || 0) * 100;
         }
       });
+      syncReset();
     };
     form.addEventListener("input", update);
     form.addEventListener("change", update);
     update();
-    var reset = form.querySelector("[data-mix-reset]");
     if (reset) {
-      reset.hidden = false;
       reset.addEventListener("click", function () {
-        var defaults = JSON.parse(reset.getAttribute("data-mix-reset"));
         var setValue = function (name, value) {
           var el = form.querySelector("[name='" + name + "']");
           if (!el || el.value === String(value)) return;
@@ -979,7 +1034,7 @@
     // a reload must not show the message again
     if (window.URLSearchParams && location.search) {
       var params = new URLSearchParams(location.search);
-      ["msg", "at", "ssid", "deleted", "shown", "uploaded", "limit", "updated"].forEach(function (k) { params.delete(k); });
+      ["msg", "at", "ssid", "deleted", "shown", "uploaded", "limit", "updated", "tested"].forEach(function (k) { params.delete(k); });
       var rest = params.toString();
       history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
     }
@@ -1012,5 +1067,29 @@
     if (event.key !== "Escape" || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
     var open = document.querySelectorAll("details[open]");
     if (open.length) open[open.length - 1].open = false;
+  });
+
+  // file fields: the browser's own control as a button in the language of the page
+  document.querySelectorAll("input[type=file]").forEach(function (input) {
+    var wrap = document.createElement("span");
+    wrap.className = "file-input";
+    var button = document.createElement("span");
+    button.className = "button file-button";
+    button.setAttribute("aria-hidden", "true");
+    button.textContent = input.multiple ? T.chooseFiles : T.chooseFile;
+    var name = document.createElement("span");
+    name.className = "file-name";
+    var show = function () {
+      var names = Array.prototype.map.call(input.files || [], function (f) { return f.name; });
+      name.textContent = names.length ? names.join(", ") : (input.multiple ? T.noFiles : T.noFile);
+      name.title = names.join(", ");
+    };
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    wrap.appendChild(button);
+    wrap.appendChild(name);
+    input.classList.add("file-native");
+    input.addEventListener("change", show);
+    show();
   });
 })();

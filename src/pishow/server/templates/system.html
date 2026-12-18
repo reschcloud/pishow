@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
 {% import "_charts.html" as ch with context %}
+{% block title %}{{ t('s_system') }} · pishow{% endblock %}
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_system') }}</h1>
@@ -66,7 +67,7 @@
       <div class="actions lang-save"><button type="submit">{{ t('save') }}</button></div>
     </form>
     <fieldset class="segmented" data-theme-select hidden>
-      <legend>{{ t('theme') }} {{ m.info(t('theme_help'), 'start') }}</legend>
+      <legend>{{ t('theme') }} {{ m.info(t('theme_help'), 'display') }}</legend>
       <div class="segmented-track">
         {% for v in ('auto', 'dark', 'light') %}<label><input type="radio" name="theme" value="{{ v }}" {{ no_pm_input }}><span>{{ t('theme_' ~ v) }}</span></label>{% endfor %}
       </div>
@@ -283,7 +284,7 @@
   </dl>
   <form {{ no_pm }} method="post" enctype="multipart/form-data" class="form">
     <input type="hidden" name="form" value="certificate">
-    <p class="help">{{ t('cert_formats') }} {{ m.info(t('cert_upload_help'), 'security') }}</p>
+    <p class="help">{{ m.info(t('cert_upload_help'), 'security') }} {{ t('cert_formats') }}</p>
     <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
     <div class="field"><div class="label-row"><label for="key">{{ t('cert_key_file') }}</label>{{ m.info(t('cert_key_help'), 'security', 'h-key') }}</div><input id="key" name="key" type="file" accept=".pem,.key" aria-describedby="h-key"></div>
     <div class="actions">

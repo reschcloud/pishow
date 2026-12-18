@@ -402,7 +402,7 @@
   "wifi_connect": "Mit einem WLAN verbinden",
   "wifi_network": "Netz",
   "wifi_open": "ohne Passwort",
-  "wifi_other": "Anderes Netz (Name unten eingeben)",
+  "wifi_other": "Anderes Netz",
   "wifi_other_name": "Anderes Netz",
   "wifi_other_help": "Nur für Netze, die nicht in der Liste stehen, z. B. verborgene Netze.",
   "wifi_password": "Passwort",
@@ -430,7 +430,7 @@
     "Die Adresse eines Bildes eintragen, z. B. das Standbild einer Webcam. Sie endet oft auf .jpg.",
     "Der Bilderrahmen lädt das Bild kurz bevor er es zeigt. Diese Bildquelle wird nicht abgeglichen.",
     "Für weitere Webcams je Adresse eine eigene Bildquelle hinzufügen.",
-    "Damit eine Webcam regelmäßig zwischen den Fotos erscheint: Unter Einstellungen › Diashow bei dieser Bildquelle „Neuestes Bild alle N Bilder“ einstellen."
+    "Damit eine Webcam regelmäßig zwischen den Bildern erscheint: Unter Einstellungen › Diashow bei dieser Bildquelle „Neuestes Bild alle N Bilder“ einstellen."
   ],
   "image_url_note": "Kameras im eigenen Netz gehen auch (z. B. http://192.168.1.20/snapshot.jpg), bei Bedarf mit Benutzer und Passwort.",
   "f_source_url__image_url": "Bild-Adresse",
@@ -441,7 +441,7 @@
   "err_interval_too_short": "Mindestens 5 Minuten.",
   "err_invalid_number": "Ganze Zahl von 0 bis 1000 eingeben.",
   "f_slideshow_mix": "Mischung bei zufälliger Reihenfolge",
-  "h_slideshow_mix": "„Jedes Bild gleich oft“: Große Bildquellen kommen öfter. „Nach Gewicht“: Jede Bildquelle erhält ihren Anteil, egal wie viele Bilder sie hat.",
+  "h_slideshow_mix": "„Jedes Bild gleich oft“: Große Bildquellen kommen öfter. „Nach Gewicht der Quellen“: Jede Bildquelle erhält ihren Anteil, egal wie viele Bilder sie hat.",
   "o_mix_pictures": "Jedes Bild gleich oft",
   "o_mix_weights": "Nach Gewicht der Quellen",
   "o_weight_rare": "selten",
@@ -605,7 +605,7 @@
         "Dropbox-Link: den Ordner mit „Jeder mit dem Link“ teilen und den Link einfügen. Der Bilderrahmen lädt den ganzen Ordner bei jedem Abgleich.",
         "Bild-Adresse: die Adresse eines einzelnen Bildes, z. B. einer Webcam. Der Bilderrahmen lädt es kurz bevor er es zeigt.",
         "Mindestbewertung: pro Bildquelle nur Bilder mit mindestens so vielen Sternen zeigen.",
-        "Bildadresse (Webcam): Der Bildschirm zeigt den Namen der Bildquelle und wie lange der Abruf her ist, nicht die Bildinfo. Das lässt sich auf der Seite der Bildquelle ausschalten."
+        "Bild-Adresse (Webcam): Der Bildschirm zeigt den Namen der Bildquelle und wie lange der Abruf her ist, nicht die Bildinfo. Das lässt sich auf der Seite der Bildquelle ausschalten."
       ],
       "after": [
         "Google Fotos, Google Drive, iCloud, OneDrive und Amazon Photos sind nicht eingebaut. Ihre Links funktionieren nur mit Konto oder API-Schlüssel. Andere Möglichkeit: Mit der App des Dienstes einen Ordner auf einen Computer oder ein NAS abgleichen. Diesen Ordner als Bildquelle „Netzwerkfestplatte (NAS) oder Windows-PC“ hinzufügen."
@@ -628,8 +628,8 @@
         "Welche Bildquellen der Bilderrahmen zeigt: Unter Einstellungen › Diashow anhaken. Eine neue Bildquelle ist automatisch angehakt.",
         "„Zufällig“ zeigt jedes Bild einmal, bevor ein Bild wiederkommt. Andere Reihenfolgen: neueste oder älteste zuerst, nach Ordner, „Heute vor X Jahren“.",
         "„Neueste zuerst“, „Älteste zuerst“ und „Nach Ordner“ beginnen bei jedem Start des Bilderrahmens mit dem ersten Bild. Nach dem letzten Bild beginnen sie von vorn.",
-        "Mischung bei Zufall: „Jedes Bild gleich oft“ zeigt große Bildquellen öfter. „Nach Gewicht“ gibt jeder Bildquelle ihren Anteil: selten, normal oder oft. Jede Stufe ist 3-mal so oft.",
-        "Neuestes Bild alle N Bilder: Das neueste Bild einer Bildquelle kommt regelmäßig, z. B. eine Webcam nach je 10 Fotos.",
+        "Mischung bei Zufall: „Jedes Bild gleich oft“ zeigt große Bildquellen öfter. „Nach Gewicht der Quellen“ gibt jeder Bildquelle ihren Anteil: selten, weniger, normal, mehr oder oft. Die Gewichte sind 1, 2, 3, 5 und 9.",
+        "Neuestes Bild alle N Bilder: Das neueste Bild einer Bildquelle kommt regelmäßig, z. B. eine Webcam nach je 10 Bildern.",
         "Die Liste zeigt rechts den ungefähren Anteil jeder Bildquelle. Er ändert sich beim Einstellen sofort.",
         "Ausblenden: Bilder, deren Dateiname, Ordner oder Bildinfo einen der Ausdrücke enthält, zeigt der Bilderrahmen nicht. Groß- und Kleinschreibung zählt nicht. Bild-Adressen (Webcams) bleiben sichtbar.",
         "Favoriten: Das Herz in der Live-Ansicht oder auf der Bildseite antippen. Einstellungen › Diashow legt fest, wie oft sie kommen.",
@@ -943,7 +943,7 @@
   "f_overlay_qr_margin_y_pct": "Abstand zum oberen oder unteren Rand",
   "f_overlay_qr_size_pct": "Größe",
   "h_overlay_qr_size_pct": "Seite des QR-Codes in % der kürzeren Seite des Bildschirms.",
-  "show_now": "Jetzt zeigen",
+  "show_now": "Auf dem Bilderrahmen zeigen",
   "not_shown_short": "Der Bilderrahmen kann dieses Bild nicht zeigen. „Mehr“ sagt, warum.",
   "f_overlay_qr": "QR-Code zeigen",
   "h_overlay_qr": "Mit dem Handy den QR-Code scannen, um die Live-Ansicht zu öffnen.",
@@ -971,5 +971,16 @@
   "backup_err_password_required": "Das Passwort der Sicherung eingeben, um die Datei zu öffnen.",
   "backup_err_wrong_password": "Falsches Passwort der Sicherung oder beschädigte Datei.",
   "backup_err_password_short": "Mindestens 8 Zeichen für das Passwort der Sicherung eingeben.",
-  "backup_err_password_mismatch": "Die Passwörter der Sicherung sind nicht gleich."
+  "backup_err_password_mismatch": "Die Passwörter der Sicherung sind nicht gleich.",
+  "wifi_scanned": "Netze gesucht.",
+  "test_uploads": "Bilder prüfen",
+  "uploads_scan_now": "Jetzt neu lesen",
+  "delete_uploads_help": "Die hochgeladenen Bilder bleiben gespeichert.",
+  "err_interrupted": "Unterbrochen",
+  "err_timeout": "Zeitüberschreitung",
+  "err_cancelled": "Abgebrochen",
+  "msg_favorite_added": "Bild als Favorit markiert.",
+  "msg_favorite_removed": "Favorit entfernt.",
+  "msg_picture_hidden": "Bild ausgeblendet.",
+  "msg_shown_again": "Bild wieder sichtbar."
 }

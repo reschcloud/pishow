@@ -159,6 +159,12 @@ input[type=file]::file-selector-button {
   min-height: 36px; margin-right: 10px; padding: 0 14px; border: 0; border-radius: var(--radius-ctl);
   background: var(--surface-2); color: var(--text); font: inherit; font-weight: var(--fw); cursor: pointer;
 }
+/* with JavaScript: a button and the file names, in the language of the page */
+.file-input { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; }
+.file-input .file-native { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; max-width: none; padding: 0; opacity: 0; cursor: pointer; }
+.file-input .file-button { pointer-events: none; }
+.file-input .file-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.file-input:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-ctl); }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; margin-bottom: 14px; }
 .field > label, .label-row > label:not(.switch) { font-weight: var(--fw); }
 .label-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -268,9 +274,11 @@ input[type=file]::file-selector-button {
 .history-actions .button, .history-actions button { background: transparent; color: var(--muted); }
 .history-actions button.favorite { color: var(--accent-text); }
 @media (max-width: 560px) {
-  .history li { flex-wrap: wrap; }
-  .history-text { flex-basis: calc(100% - 72px - .9rem); }
-  .history-actions { width: 100%; justify-content: flex-end; margin-top: -4px; }
+  .history li { display: grid; grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-areas: "img text" "img actions"; gap: 2px 10px; padding: .4rem .5rem; align-items: center; }
+  .history img { grid-area: img; width: 60px; height: 60px; }
+  .history-text { grid-area: text; align-self: end; }
+  .history-actions { grid-area: actions; width: auto; justify-content: flex-end; justify-self: end; margin: 0; align-self: start; }
 }
 .history strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .detail h1 { overflow-wrap: anywhere; }
@@ -285,10 +293,10 @@ input[type=file]::file-selector-button {
 /* forms: the card has the width of the other cards on the page, its fields stay readable */
 .form > :not(.preview):not(.fields):not(.pick-grid), .form .fields > * { max-width: 720px; }
 .placeholders { margin: -6px 0 16px; }
-.placeholders ul { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 6px 0 0; }
+.placeholders ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 0; margin: 6px 0 0; }
 .chip {
-  min-height: 44px; padding: 2px 12px; gap: 8px; font-weight: 400; border-radius: 999px;
-  white-space: normal; text-align: left;
+  min-height: 44px; width: 100%; justify-content: flex-start; padding: 4px 12px; gap: 6px; font-weight: 400;
+  border-radius: var(--radius-ctl); white-space: normal; text-align: left;
 }
 .chip code { background: none; padding: 0; color: var(--accent-text); }
 /* the unit stands inside the field, so fields with and without a unit are equally wide */
@@ -422,11 +430,6 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
   .menu li a { flex-wrap: wrap; }
   .menu li a > span:not(.end) { flex: 1 1 0; }
   .menu .end { margin-left: calc(var(--fs) * 1.2 + .8rem); flex-basis: 100%; }
-  /* usage: name and value in one row, the bar below over the full width */
-  .usage li { grid-template-columns: minmax(0, 1fr) auto; }
-  .usage-label { grid-column: 1; }
-  .usage-value { grid-column: 2; text-align: right; }
-  .usage-bar { grid-column: 1 / -1; grid-row: 2; }
   .toast { bottom: 5.5rem; }  /* above the sticky live-view buttons */
   .controls { justify-content: center; position: sticky; bottom: .5rem; }
   .marks { justify-content: center; }
@@ -435,6 +438,7 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
   .appearance { grid-template-columns: 1fr; }
   input, select, textarea { font-size: 16px; }
   button, .button { min-height: 44px; }
+  .api code { white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
@@ -527,7 +531,9 @@ meter::-moz-meter-bar { border-radius: 4px; background: var(--accent); }
 .pick-grid img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-ctl); background: var(--surface-2); }
 .pick-grid input:checked ~ img { outline: 3px solid var(--err); outline-offset: -3px; }
 .pick-grid span { font-size: .85em; color: var(--muted); overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-details.more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--accent); }
+details.more > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--accent); }
+details.more > summary::after { content: "+"; color: var(--muted); font-size: 1.1rem; }
+details.more[open] > summary::after { content: "–"; }
 /* picture info: the drawing beside the fields on wide screens and stays in view */
 @media (min-width: 1150px) {
   .form.with-preview { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 0 28px; align-items: start; }
@@ -548,6 +554,16 @@ details.more > summary { cursor: pointer; min-height: 44px; display: flex; align
 .usage-bar .track { fill: var(--surface-3); }
 .usage-bar .fill { fill: var(--accent); }
 .usage-bar.high .fill { fill: var(--warn); }
+@media (min-width: 761px) {
+  .usage { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  .usage li { grid-template-columns: minmax(4.5rem, 7rem) minmax(3rem, 1fr) minmax(0, auto); }
+}
+@media (max-width: 760px) {
+  .usage li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .usage-label { grid-column: 1; }
+  .usage-value { grid-column: 2; text-align: right; white-space: nowrap; }
+  .usage-bar { grid-column: 1 / -1; grid-row: 2; }
+}
 .segmented-links { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: var(--radius-ctl); background: var(--surface-2); }
 .segmented-links a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: calc(var(--radius-ctl) - 3px); color: var(--muted); font-weight: 500; }
 .segmented-links a[aria-current] { background: var(--surface); color: var(--text); font-weight: var(--fw); box-shadow: inset 0 0 0 1px var(--line); }
@@ -558,6 +574,7 @@ details.more > summary { cursor: pointer; min-height: 44px; display: flex; align
 .chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart-svg .grid { stroke: var(--line); stroke-width: 1; }
 .chart-svg .axis { fill: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { .chart-svg .axis { font-size: 26px; } }
 .chart-svg .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart-svg .area { fill: var(--accent-soft); stroke: none; }
 .chart-svg .bar { fill: var(--accent); }

@@ -1,10 +1,11 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
+{% block title %}{{ t('s_' ~ section) }} · pishow{% endblock %}
 {% macro one(f) %}
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
   {% if f.name == 'exclude' and section == 'slideshow' %}</div>{% include '_source_mix.html' %}<div class="card">{% endif %}
   {% if f.name.startswith('edge_') or (section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures')) %}
-  {% else %}{{ m.field(f, section, sources=sources, show_when='order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('on_time', 'off_time', 'sleep') else ('qr=on' if section == 'overlay' and f.name.startswith('qr_') else ''))) }}{% endif %}
+  {% else %}{{ m.field(f, section, sources=sources, show_when=('transition=fade' if section == 'slideshow' and f.name == 'transition_s' else ('order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('on_time', 'off_time', 'sleep') else ('qr=on' if section == 'overlay' and f.name.startswith('qr_') else ''))))) }}{% endif %}
   {% if f.name == 'order' and section == 'slideshow' %}
   <p class="note" data-show-when="order=newest|oldest|folder">{{ m.info(t('order_start_help'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
   <p class="note" data-show-when="order=on_this_day">{{ m.info(t('order_start_help_on_this_day'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
@@ -28,7 +29,7 @@
   {% if split %}<div class="card">{% endif %}
   {% if section == 'overlay' %}
   <div class="preview">{% include '_overlay_diagram.html' %}
-    <button type="button" data-overlay-reset='{"margin_x_pct": {{ margin_defaults[0] }}, "margin_y_pct": {{ margin_defaults[1] }}, "background_pct": 0, "qr_margin_x_pct": {{ margin_defaults[0] }}, "qr_margin_y_pct": {{ margin_defaults[1] }}}' hidden>{{ icon('back') }}<span>{{ t('overlay_reset') }}</span></button>
+    <button type="button" data-overlay-reset='{"margin_x_pct": {{ margin_defaults[0] }}, "margin_y_pct": {{ margin_defaults[1] }}, "background_pct": 0, "qr_margin_x_pct": {{ margin_defaults[0] }}, "qr_margin_y_pct": {{ margin_defaults[1] }}}' hidden>{{ icon('reset') }}<span>{{ t('overlay_reset') }}</span></button>
   </div>
   <div class="fields">
     {# with JavaScript one group at a time; the radios belong to no form and are not sent #}
