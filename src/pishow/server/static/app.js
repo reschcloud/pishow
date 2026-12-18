@@ -22,8 +22,8 @@
     unsaved: "Andere Abschnitte haben ungespeicherte Änderungen. Sie gehen verloren, wenn die Seite neu lädt. Fortfahren?",
     updated: "Das Update ist fertig. Die Seite neu laden.",
     nothing: "Keine Änderungen zu speichern",
-    chooseFile: "Datei auswählen",
-    chooseFiles: "Dateien auswählen",
+    chooseFile: "Datei wählen",
+    chooseFiles: "Dateien wählen",
     noFile: "Keine Datei ausgewählt",
     noFiles: "Keine Dateien ausgewählt",
   } : {

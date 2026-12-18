@@ -128,8 +128,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
   addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038).
-- **Install** (`install.sh`): apt packages (missing ones only, `--no-upgrade`: an update
-  never waits for OS package upgrades), venv with `--system-site-packages` in
+- **Install** (`install.sh`): apt packages (checked with `dpkg-query`; apt runs only for
+  missing ones, `--no-upgrade`, so an update never waits for OS package upgrades), venv
+  with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
   rule for poweroff/reboot, for `/usr/local/sbin/pishow-auto-updates on|off`
   (unattended-upgrades, ADR 0009) and for starting `pishow-update.service` (self-update:
