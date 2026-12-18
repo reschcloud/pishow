@@ -66,7 +66,7 @@
 {% set terms = [] %}{% for line in (f.value or '').splitlines() %}{% if line.strip() %}{% set _ = terms.append(line.strip()) %}{% endif %}{% endfor %}
 <div class="field exclude-field{% if f.error %} has-error{% endif %}">
   <div class="label-row"><label for="f-exclude" data-exclude-label>{{ t('f_slideshow_exclude') }}</label>{{ info(t('h_slideshow_exclude'), 'slideshow', 'h-exclude') }}</div>
-  <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}">
+  <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}" data-edit-label="{{ t('exclude_edit') }}">
     <div data-exclude-ui hidden>
       <div class="exclude-add">
         <input id="f-exclude-add" type="text" autocomplete="off" spellcheck="false" placeholder="{{ t('exclude_placeholder') }}" {{ no_pm_input }}>
@@ -78,8 +78,9 @@
       </div>
       <p class="help exclude-duplicate" data-exclude-hint role="status" hidden></p>
       <ul class="pills exclude-pills" data-exclude-list>
-        {% for term in terms %}<li class="pill exclude-pill"><span title="{{ term }}">{{ term }}</span><button type="button" class="pill-btn" title="{{ t('delete') }}" aria-label="{{ t('delete') }}: {{ term }}" data-exclude-remove="{{ term }}">&times;</button></li>{% endfor %}
+        {% for term in terms %}<li class="pill exclude-pill"><button type="button" class="exclude-pill-text" title="{{ t('exclude_edit') }}" aria-label="{{ t('exclude_edit') }}: {{ term }}">{{ term }}</button><button type="button" class="pill-btn" title="{{ t('delete') }}" aria-label="{{ t('delete') }}: {{ term }}" data-exclude-remove="{{ term }}">&times;</button></li>{% endfor %}
       </ul>
+      <p class="help exclude-duplicate" data-exclude-edit-hint role="status" hidden></p>
       <p class="muted" data-exclude-empty{% if terms %} hidden{% endif %}>{{ t('exclude_empty') }}</p>
     </div>
     <textarea id="f-exclude" name="exclude" rows="4" spellcheck="false" aria-label="{{ t('f_slideshow_exclude') }}" {{ no_pm_input }} aria-describedby="h-exclude">{{ f.value }}</textarea>

@@ -556,7 +556,21 @@ details.more[open] > summary::after { content: "–"; }
 .exclude-duplicate { margin: 0; color: var(--err-text); }
 .exclude-pills { margin: 2px 0 0; }
 .exclude-pill { padding: 4px 4px 4px 12px; border-radius: 18px; }
-.exclude-pill > span:not(.dot) { white-space: normal; overflow-wrap: anywhere; }
+.exclude-pill-text {
+  min-height: 0; min-width: 0; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: inherit; font: inherit; font-weight: inherit;
+  white-space: normal; overflow-wrap: anywhere; text-align: left; cursor: pointer;
+}
+@media (hover: hover) {
+  button.exclude-pill-text:hover:not(:disabled) { background: transparent; color: var(--accent-text); }
+}
+.exclude-pill.editing { padding: 2px 4px 2px 6px; }
+.exclude-edit {
+  width: min(18rem, 70vw); max-width: 100%; min-height: 36px; padding: 4px 8px;
+  border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
+}
+.exclude-edit:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.exclude-edit.invalid { outline: 2px solid var(--err); outline-offset: 0; }
 .exclude-suggestion {
   min-height: 32px; padding: 2px 12px; border: 0; border-radius: 999px; cursor: pointer;
   background: var(--accent-soft); color: var(--accent-text); font-size: .93em; font-weight: 500;

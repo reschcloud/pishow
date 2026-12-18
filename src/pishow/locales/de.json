@@ -989,5 +989,6 @@
   "exclude_add": "Hinzufügen",
   "exclude_matches": "Schon in der Liste:",
   "exclude_exists": "„{term}“ ist schon in der Liste.",
-  "exclude_empty": "Noch keine Wörter ausgeblendet."
+  "exclude_empty": "Noch keine Wörter ausgeblendet.",
+  "exclude_edit": "Bearbeiten"
 }

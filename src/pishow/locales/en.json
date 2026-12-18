@@ -989,5 +989,6 @@
   "exclude_add": "Add",
   "exclude_matches": "Already in the list:",
   "exclude_exists": "“{term}” is already in the list.",
-  "exclude_empty": "No words hidden yet."
+  "exclude_empty": "No words hidden yet.",
+  "exclude_edit": "Edit"
 }

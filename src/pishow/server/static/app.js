@@ -821,7 +821,7 @@
     }
   }
 
-  // word filter of the slideshow: pills, an add field and matches while typing
+  // word filter of the slideshow: editable pills, an add field and matches while typing
   document.querySelectorAll("[data-exclude]").forEach(function (root) {
     var ui = root.querySelector("[data-exclude-ui]");
     var source = root.querySelector("textarea[name=exclude]");
@@ -833,11 +833,16 @@
     var suggestions = root.querySelector("[data-exclude-suggestions]");
     var suggestionList = root.querySelector("[data-exclude-suggestions-list]");
     var hint = root.querySelector("[data-exclude-hint]");
+    var editHint = root.querySelector("[data-exclude-edit-hint]");
     var existsText = root.getAttribute("data-exists-text") || "{term}";
-    var removeLabel = root.getAttribute("data-remove-label") || "×";
+    var removeLabel = root.getAttribute("data-remove-label") || "Remove";
+    var editLabel = root.getAttribute("data-edit-label") || "Edit";
     var terms = source.value.split(/\r?\n/).map(function (line) {
       return line.trim();
     }).filter(function (line) { return line.length > 0; });
+    var editing = -1;
+    var draft = "";
+    var editInput = null;
 
     function sync() {
       source.value = terms.join("\n");
@@ -851,34 +856,83 @@
       }
       return -1;
     }
+    function clashIndex(index, term) {
+      if (!term) return -1;
+      var key = term.toLowerCase();
+      for (var i = 0; i < terms.length; i++) {
+        if (i !== index && terms[i].toLowerCase() === key) return i;
+      }
+      return -1;
+    }
+    function showEditDuplicate(term) {
+      if (!editHint) return;
+      editHint.hidden = !term;
+      if (term) editHint.textContent = existsText.replace("{term}", term);
+    }
     function renderList() {
       list.textContent = "";
+      editInput = null;
       terms.forEach(function (term, index) {
         var li = document.createElement("li");
         li.className = "pill exclude-pill";
-        var text = document.createElement("span");
-        text.textContent = term;
-        text.title = term;
-        var remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "pill-btn";
-        remove.title = removeLabel;
-        remove.setAttribute("aria-label", removeLabel + ": " + term);
-        remove.textContent = "×";
-        remove.addEventListener("click", function () {
-          terms.splice(index, 1);
-          sync();
-          render();
-          input.focus();
-        });
-        li.appendChild(text);
-        li.appendChild(remove);
+        if (index === editing) {
+          li.classList.add("editing");
+          var edit = document.createElement("input");
+          edit.type = "text";
+          edit.className = "exclude-edit";
+          edit.value = draft;
+          edit.autocomplete = "off";
+          edit.spellcheck = false;
+          edit.setAttribute("aria-label", editLabel + ": " + term);
+          edit.addEventListener("input", function () {
+            draft = edit.value;
+            var value = draft.trim();
+            var clash = clashIndex(editing, value);
+            edit.classList.toggle("invalid", !value || clash >= 0);
+            showEditDuplicate(clash >= 0 ? terms[clash] : "");
+          });
+          edit.addEventListener("keydown", function (event) {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commitEdit(true);
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              cancelEdit();
+            }
+          });
+          edit.addEventListener("blur", function () { commitEdit(false); });
+          li.appendChild(edit);
+          editInput = edit;
+        } else {
+          var text = document.createElement("button");
+          text.type = "button";
+          text.className = "exclude-pill-text";
+          text.textContent = term;
+          text.title = editLabel + ": " + term;
+          text.setAttribute("aria-label", editLabel + ": " + term);
+          text.addEventListener("click", function () { startEdit(index); });
+          var remove = document.createElement("button");
+          remove.type = "button";
+          remove.className = "pill-btn";
+          remove.title = removeLabel;
+          remove.setAttribute("aria-label", removeLabel + ": " + term);
+          remove.textContent = "×";
+          remove.addEventListener("click", function () {
+            terms.splice(index, 1);
+            sync();
+            render();
+            input.focus();
+          });
+          li.appendChild(text);
+          li.appendChild(remove);
+        }
         list.appendChild(li);
       });
       empty.hidden = terms.length > 0;
     }
     function render() {
       renderList();
+      if (editing < 0) showEditDuplicate("");
       var query = input.value.trim();
       var lower = query.toLowerCase();
       var duplicate = query ? duplicateIndex(query) : -1;
@@ -914,6 +968,54 @@
       if (duplicate >= 0) {
         hint.textContent = existsText.replace("{term}", terms[duplicate]);
       }
+    }
+    function startEdit(index) {
+      editing = index;
+      draft = terms[index];
+      input.value = "";
+      showEditDuplicate("");
+      render();
+      if (editInput) {
+        editInput.focus();
+        editInput.select();
+      }
+    }
+    function cancelEdit() {
+      if (editing < 0) return;
+      editing = -1;
+      draft = "";
+      showEditDuplicate("");
+      render();
+    }
+    function commitEdit(keepOnError) {
+      if (editing < 0) return;
+      var index = editing;
+      var value = draft.trim();
+      var clash = clashIndex(index, value);
+      if (!value) {
+        if (keepOnError) {
+          if (editInput) { editInput.classList.add("invalid"); editInput.focus(); }
+          return;
+        }
+        cancelEdit();
+        return;
+      }
+      if (clash >= 0) {
+        if (keepOnError) {
+          if (editInput) { editInput.classList.add("invalid"); editInput.focus(); }
+          showEditDuplicate(terms[clash]);
+          return;
+        }
+        cancelEdit();
+        return;
+      }
+      editing = -1;
+      var changed = value !== terms[index];
+      terms[index] = value;
+      draft = "";
+      showEditDuplicate("");
+      if (changed) sync();
+      render();
     }
     function addTerm() {
       var term = input.value.trim();
