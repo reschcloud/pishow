@@ -53,6 +53,21 @@ def test_helpers():
     assert format_exposure((1, 60)) == "1/60"
 
 
+def test_artist_from_exif_and_xmp(tmp_path):
+    path = make_jpeg(tmp_path / "artist.jpg", exif={0x013B: "Ada Lovelace"})
+    with Image.open(path) as img:
+        assert read_metadata(img).artist == "Ada Lovelace"
+    xmp = (b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+           b'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           b'<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           b'<dc:creator><rdf:Seq><rdf:li>Grace Hopper</rdf:li></rdf:Seq></dc:creator>'
+           b'</rdf:Description></rdf:RDF></x:xmpmeta>')
+    path = tmp_path / "creator.jpg"
+    Image.new("RGB", (10, 10)).save(path, "JPEG", xmp=xmp)
+    with Image.open(path) as img:
+        assert read_metadata(img).artist == "Grace Hopper"
+
+
 def test_place_from_xmp(tmp_path):
     xmp = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
            'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'

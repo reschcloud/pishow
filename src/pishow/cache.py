@@ -255,7 +255,8 @@ def read_fields(src: Source, full: Path, st: os.stat_result | None = None
         return "broken", {}
     fields: dict[str, Any] = {
         "taken_at": md.taken_at, "width": md.width, "height": md.height,
-        "camera": md.camera, "lens": md.lens, "exposure_time": md.exposure_time,
+        "camera": md.camera, "artist": md.artist, "lens": md.lens,
+        "exposure_time": md.exposure_time,
         "f_number": md.f_number, "iso": md.iso, "focal_length": md.focal_length,
         "gps_lat": md.gps_lat, "gps_lon": md.gps_lon, "title": md.title,
         "description": md.description, "keywords": ", ".join(md.keywords) or None,

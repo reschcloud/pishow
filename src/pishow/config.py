@@ -208,6 +208,11 @@ class Notify:
         return [c.strip() for c in self.chat_ids.split(",") if c.strip()]
 
 
+def sorted_sources(sources: Any) -> list[Source]:
+    """Picture sources in alphabetical order of their names."""
+    return sorted(sources, key=lambda s: s.name.casefold())
+
+
 @dataclass
 class Config:
     slideshow: Slideshow = field(default_factory=Slideshow)

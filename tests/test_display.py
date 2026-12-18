@@ -250,14 +250,18 @@ def test_status_waits_for_a_change_of_the_live_state(app):
     assert answers[0]["image_id"] == app.current.image_id
 
 
-def test_picture_address_caption_says_when_it_was_fetched(app):
+def test_picture_address_caption_says_how_long_ago_it_was_fetched(app):
     import time as time_mod
 
     run(app)
     image_id = app.current.image_id
     assert app._fetched_text(image_id) == ""  # never fetched
+    app.cfg.system.language = "de"
     app.conn.execute("UPDATE images SET cached_at = ? WHERE id = ?", (time_mod.time(), image_id))
-    assert app._fetched_text(image_id).startswith("Fetched at ")
+    assert app._fetched_text(image_id) == "gerade eben"
+    app.conn.execute("UPDATE images SET cached_at = ? WHERE id = ?",
+                     (time_mod.time() - 5 * 60 - 30, image_id))
+    assert app._fetched_text(image_id) == "vor 5 Min."
     app.conn.execute("UPDATE images SET cached_at = ? WHERE id = ?",
                      (time_mod.time() - 3 * 86400, image_id))
-    assert app._fetched_text(image_id).startswith("Fetched on ")
+    assert app._fetched_text(image_id) == "vor 3 Tagen"

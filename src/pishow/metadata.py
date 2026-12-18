@@ -17,6 +17,7 @@ log = logging.getLogger(__name__)
 
 # EXIF tag numbers (Pillow 9.4 has no ExifTags.Base enum for all of them)
 _MAKE, _MODEL, _DATETIME, _DESCRIPTION, _ORIENTATION = 0x010F, 0x0110, 0x0132, 0x010E, 0x0112
+_ARTIST = 0x013B
 _EXIF_IFD, _GPS_IFD = 0x8769, 0x8825
 _DATETIME_ORIGINAL, _EXPOSURE, _FNUMBER, _ISO = 0x9003, 0x829A, 0x829D, 0x8827
 _FOCAL, _LENS_MODEL = 0x920A, 0xA434
@@ -39,6 +40,7 @@ class Metadata:
     height: int | None = None
     taken_at: str | None = None  # ISO 8601 local time as recorded by the camera
     camera: str | None = None
+    artist: str | None = None  # photographer / creator
     lens: str | None = None
     exposure_time: str | None = None  # "1/250"
     f_number: float | None = None
@@ -150,6 +152,7 @@ def _from_exif(img: Image.Image, md: Metadata) -> None:
         md.camera = f"{make} {model}"
     else:
         md.camera = model or make
+    md.artist = _text(exif.get(_ARTIST))
     md.lens = _text(sub.get(_LENS_MODEL))
     md.taken_at = parse_exif_datetime(sub.get(_DATETIME_ORIGINAL)) or parse_exif_datetime(
         exif.get(_DATETIME)
@@ -217,10 +220,12 @@ def _from_xmp(img: Image.Image, md: Metadata) -> None:
         return
     title = _xmp_values(root, "dc:title")
     description = _xmp_values(root, "dc:description")
+    creator = _xmp_values(root, "dc:creator")
     keywords = _xmp_values(root, "dc:subject")
     rating = _xmp_values(root, "xmp:Rating")
     md.title = title[0] if title else md.title
     md.description = description[0] if description else md.description
+    md.artist = creator[0] if creator else md.artist
     if keywords:
         md.keywords = keywords
     if rating:
@@ -257,6 +262,7 @@ def _from_iptc(img: Image.Image, md: Metadata) -> None:
 
     md.title = md.title or next(iter(get((2, 5))), None)
     md.description = md.description or next(iter(get((2, 120))), None)
+    md.artist = md.artist or next(iter(get((2, 80))), None)
     if not md.keywords:
         md.keywords = get((2, 25))
     md.place = md.place or _place(

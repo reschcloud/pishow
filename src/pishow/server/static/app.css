@@ -252,6 +252,8 @@ input[type=file]::file-selector-button {
 .controls { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
 .controls form { margin: 0; }
 .controls button { width: 3.2rem; height: 3.2rem; padding: 0; }
+.now-facts { display: grid; gap: .1rem; margin: .5rem 0; color: var(--muted); }
+.now-facts span { overflow-wrap: anywhere; }
 .meta { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .5rem 0; align-items: baseline; }
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; overflow-wrap: anywhere; }

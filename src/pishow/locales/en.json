@@ -63,7 +63,6 @@
   "meta_filename": "File name",
   "meta_source": "Picture source",
   "meta_place": "Place",
-  "meta_date_taken": "Date taken",
   "meta_size": "Picture size",
   "admin_password": "Admin password",
   "login_help": "Password forgotten: put the SD card into a computer. On the drive “bootfs”, save the file pishow-password.txt with the new password. Put the card back and restart the frame.",
@@ -606,7 +605,7 @@
         "Dropbox link: share the folder with “Anyone with the link” and paste the link. The frame downloads the whole folder at each sync.",
         "Picture address: the address of one picture, for example a webcam. The frame loads it shortly before it shows it.",
         "Minimum rating: for each picture source, show only pictures with this number of stars or more.",
-        "Picture address (webcam): the screen shows the name of the picture source and when the frame fetched the picture, not the picture info. Switch this off on the page of the picture source."
+        "Picture address (webcam): the screen shows the name of the picture source and how long ago it fetched the picture, not the picture info. Switch this off on the page of the picture source."
       ],
       "after": [
         "Google Photos, Google Drive, iCloud, OneDrive and Amazon Photos are not built in. Their links work only with an account or an API key. Another possibility: let the app of the service sync a folder to a computer or a NAS. Add this folder as picture source “Network drive (NAS) or Windows PC”."
@@ -934,10 +933,8 @@
   "order_start_help_on_this_day": "Each time the frame starts and in each new round, the pictures from this day in earlier years come first. The other pictures follow in random order.",
   "mix_how": "How are the shares calculated?",
   "cert_formats": "Format: PEM (.pem, .crt, .cer, key also .key). DER and PKCS#12 (.pfx, .p12) are not possible.",
-  "caption_fetched_today": "Fetched at {time}",
-  "caption_fetched": "Fetched on {date}, {time}",
-  "f_source_caption": "Show name and time of fetching",
-  "h_source_caption": "On the screen, instead of the picture info: the name of this picture source and when the frame fetched the picture. Position, size and font come from Settings › Picture info.",
+  "f_source_caption": "Show name and age",
+  "h_source_caption": "On the screen, instead of the picture info: the name of this picture source and how long ago the frame fetched the picture. Position, size and font come from Settings › Picture info.",
   "overlay_edit": "Edit",
   "overlay_edit_text": "Picture info",
   "overlay_edit_qr": "QR code",

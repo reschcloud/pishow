@@ -20,7 +20,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from PIL import Image
@@ -353,17 +353,12 @@ class DisplayApp:
         return Prepared(image_id, framed(picture, full, offset), box)
 
     def _fetched_text(self, image_id: int) -> str:
-        """When a picture address was asked last, for its caption."""
+        """How long ago a picture address was asked last, for its caption."""
         found = self.conn.execute("SELECT cached_at FROM images WHERE id = ?",
                                   (image_id,)).fetchone()
         if not found or not found[0]:
             return ""
-        when = datetime.fromtimestamp(found[0])
-        time_text = i18n.format_time(self.lang, when)
-        if when.date() == date.today():
-            return i18n.t(self.lang, "caption_fetched_today", time=time_text)
-        return i18n.t(self.lang, "caption_fetched", time=time_text,
-                      date=i18n.format_date(self.lang, when.date()))
+        return i18n.age(self.lang, datetime.fromtimestamp(found[0]), datetime.now())
 
     def _on_demand(self, row: Any) -> bool:
         src = self.cfg.source(row["source_id"])

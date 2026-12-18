@@ -379,8 +379,11 @@
         refresh();
       }, image ? 8000 : 20000) };
     }
+    var body = new FormData(form);
+    // the pressed submit button is not part of FormData(form): its name/value is the mark
+    if (button && button.name) body.append(button.name, button.value);
     fetch(form.action, {
-      method: "POST", body: new FormData(form), headers: { "X-Requested-With": "fetch" },
+      method: "POST", body: body, headers: { "X-Requested-With": "fetch" },
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (live) refresh();

@@ -108,7 +108,7 @@ async def home(request: Request) -> Response:
 
 
 def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
-    """Title and the same four facts for every picture, so that the layout keeps still."""
+    """Title and the facts of the live view, without labels and only when present."""
     lang = language(request)
     cfg = core(request).config()
     row = dict(image)
@@ -117,13 +117,14 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     src = cfg.source(row.get("source_id", ""))
     vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""),
                           gps_place=cfg.overlay.gps_place)
-    taken = " ".join(v for v in (vals["date"], vals["time"]) if v)
-    facts = [("meta_date_taken", taken), ("meta_place", vals["place"]),
-             ("meta_camera", vals["camera"]), ("meta_source", vals["source"])]
-    return {"id": row["id"], "title": vals["title"] or vals["filename"],
+    people = " · ".join(v for v in (row.get("artist") or "", vals["camera"]) if v)
+    facts = [vals["place"], vals["date"], people, vals["source"]]
+    recent_facts = [vals["date"], vals["place"], vals["source"]]
+    return {"id": row["id"], "title": vals["title"], "name": vals["title"],
             "favorite": bool(row.get("favorite")),
             "hidden": _is_hidden(cfg, row), "hideable": not cfg.is_address(row["source_id"]),
-            "facts": [(i18n.t(lang, key), value) for key, value in facts]}
+            "facts": [value for value in facts if value],
+            "recent_facts": [value for value in recent_facts if value]}
 
 
 def _meta_rows(request: Request, image: dict[str, Any] | Any) -> list[tuple[str, str]]:
@@ -484,7 +485,7 @@ def _mix_rows(c: Any, cfg: Any, show: Any,
 
     rows = [{"src": s, "count": counts.get(s.id, 0), "chosen": s.enabled,
              "share": pct(share.get(s.id)), "step": config_mod.WEIGHTS.index(s.weight),
-             "color": i % 6} for i, s in enumerate(sources)]
+             "color": i % 6} for i, s in enumerate(config_mod.sorted_sources(sources))]
     x = 0.0
     for r in rows:  # the segments of the share bar, in percent of its width
         width = round(share.get(r["src"].id, 0.0) * 100, 2)
@@ -529,7 +530,7 @@ async def sources(request: Request) -> Response:
     limit_field.error = limit_errors.get("max_file_mb", "")
     counts = c.counts()
     rows = []
-    for src in c.config().sources:
+    for src in config_mod.sorted_sources(c.config().sources):
         rows.append({"src": src, "images": counts.get(src.id, 0),
                      "broken": counts.get(f"{src.id}:broken", 0),
                      "last": c.sync.last_run(src.id), "syncing": c.sync.current == src.id})
@@ -687,7 +688,8 @@ def _cache_info(c: Any) -> dict[str, Any]:
     auto = replace(cfg, system=replace(cfg.system, cache=True, cache_gb=0))
     by_source = cache.usage_by_source(c.conn)
     return {"count": count, "used": used,
-            "sources": [(s.name, *by_source[s.id]) for s in cfg.sources if s.id in by_source],
+            "sources": [(s.name, *by_source[s.id])
+                        for s in config_mod.sorted_sources(cfg.sources) if s.id in by_source],
             "limit": cache.limit_bytes(cfg, c.paths, c.conn),
             "auto_limit": cache.limit_bytes(auto, c.paths, c.conn),
             "remote": any(cache.is_cached_source(s) for s in cfg.sources),

@@ -212,6 +212,39 @@ def test_images(client, paths):
     assert 'class="history card"' in page and "1 August 2022" in page and "Fotos" in page
 
 
+def test_live_view_shows_only_available_facts(client, paths, monkeypatch):
+    from pishow.server.core import Core
+
+    c = client.app.state.core
+    image_id = c.conn.execute("SELECT id FROM images").fetchone()[0]
+    status = {"ok": True, "image_id": image_id, "paused": False, "display_on": True,
+              "image_count": 1, "can_go_back": False, "interval_s": 30, "seconds_left": None}
+    monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
+    # no title: the file name is not shown as a fallback
+    page = client.get("/", headers={"accept-language": "de"}).text
+    assert "a.jpg" not in page
+    c.conn.execute(
+        "UPDATE images SET title = 'Sommer', artist = 'Ada', camera = 'Pixel 7', "
+        "place = 'Tromsø' WHERE id = ?", (image_id,))
+    c.conn.execute("INSERT INTO history (image_id, shown_at) VALUES (?, "
+                   "'2026-01-01T00:00:00')", (image_id,))
+    c.conn.commit()
+    page = client.get("/", headers={"accept-language": "de"}).text
+    now = page[page.index('<section class="now card"'):page.index('<section class="recent">')]
+    assert "Aufnahmedatum" not in now and "<dt>" not in now and "–" not in now
+    assert "<h2 class=\"now-title\">Sommer</h2>" in now
+    assert "Tromsø" in now and "1. August 2022" in now and "12:00" not in now
+    assert "Ada · Pixel 7" in now and "Fotos" in now
+    # favorite and hide are icon buttons without text
+    assert 'value="favorite" class="icon-only"' in now
+    assert 'value="hide" class="icon-only"' in now
+    assert "<span>Favorit</span>" not in now and "<span>Ausblenden</span>" not in now
+    # the recent list shows only date, place and source
+    recent = page[page.index('<ul class="history card">'):]
+    assert "1. August 2022" in recent and "Tromsø" in recent and "Fotos" in recent
+    assert "Ada" not in recent and "Pixel 7" not in recent and "12:00" not in recent
+
+
 def test_security_headers(client):
     r = client.get("/")
     assert "default-src 'self'" in r.headers["content-security-policy"]
@@ -219,7 +252,8 @@ def test_security_headers(client):
     # toasts sit at the bottom right on wide screens (centered on phones)
     css = client.get("/static/app.css").text
     assert "@media (min-width: 761px)" in css and "left: auto; right: 20px; transform: none;" in css
-    assert 'data-download' in client.get("/static/app.js").text
+    js = client.get("/static/app.js").text
+    assert 'data-download' in js and "body.append(button.name, button.value)" in js
 
 
 def test_language(client, paths):
@@ -1055,6 +1089,25 @@ def test_pictures_hidden_before_go_into_the_word_filter(client, paths):
     c2 = Core(paths)
     assert relpath in c2.config().slideshow.exclude.splitlines()
     assert c2.conn.execute("SELECT COUNT(*) FROM images WHERE hidden = 1").fetchone()[0] == 0
+
+
+def test_sources_are_sorted_by_name(client, paths):
+    c = client.app.state.core
+    cfg = c.config()
+    cfg.sources.append(config.Source(id="zeta", name="Zeta", type="image_url",
+                                     url="https://cam.example/z.jpg"))
+    cfg.sources.append(config.Source(id="alpha", name="alpha", type="image_url",
+                                     url="https://cam.example/a.jpg"))
+    c.save_config(cfg)
+    login(client)
+    page = client.get("/settings/sources").text
+    assert page.index(">alpha<") < page.index(">Fotos<") < page.index(">Zeta<")
+    page = client.get("/settings/slideshow").text
+    assert (page.index('data-source="alpha"') < page.index('data-source="local"')
+            < page.index('data-source="zeta"'))
+    names = [s["name"] for s in client.get(
+        "/api/v1/sources", headers={"Authorization": f"Bearer {token(paths)}"}).json()["sources"]]
+    assert names == ["alpha", "Fotos", "Zeta"]
 
 
 def test_slideshow_weight_slider(client, paths):

@@ -114,6 +114,10 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX loads_ts ON loads(ts)
     """,
+    # 8: creator / photographer from EXIF Artist, XMP dc:creator or IPTC by-line
+    """
+    ALTER TABLE images ADD COLUMN artist TEXT
+    """,
 ]
 
 

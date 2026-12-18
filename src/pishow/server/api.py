@@ -30,7 +30,7 @@ from pishow.version import VERSION
 log = logging.getLogger(__name__)
 
 IMAGE_FIELDS = (
-    "id", "source_id", "relpath", "taken_at", "width", "height", "camera", "lens",
+    "id", "source_id", "relpath", "taken_at", "width", "height", "camera", "artist", "lens",
     "exposure_time", "f_number", "iso", "focal_length", "gps_lat", "gps_lon", "title",
     "description", "keywords", "rating", "place",
 )
@@ -372,7 +372,7 @@ async def sources(request: Request) -> Response:
     c = core(request)
     counts = c.counts()
     out = []
-    for src in c.config().sources:
+    for src in config_mod.sorted_sources(c.config().sources):
         last = c.sync.last_run(src.id)
         out.append({
             "id": src.id, "name": src.name, "type": src.type, "enabled": src.enabled,

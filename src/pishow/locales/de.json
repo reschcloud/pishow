@@ -63,7 +63,6 @@
   "meta_filename": "Dateiname",
   "meta_source": "Bildquelle",
   "meta_place": "Ort",
-  "meta_date_taken": "Aufnahmedatum",
   "meta_size": "Bildgröße",
   "admin_password": "Admin-Passwort",
   "login_help": "Passwort vergessen: Die SD-Karte in einen Computer stecken. Auf dem Laufwerk „bootfs“ die Datei pishow-password.txt mit dem neuen Passwort speichern. Die Karte zurückstecken und den Bilderrahmen neu starten.",
@@ -606,7 +605,7 @@
         "Dropbox-Link: den Ordner mit „Jeder mit dem Link“ teilen und den Link einfügen. Der Bilderrahmen lädt den ganzen Ordner bei jedem Abgleich.",
         "Bild-Adresse: die Adresse eines einzelnen Bildes, z. B. einer Webcam. Der Bilderrahmen lädt es kurz bevor er es zeigt.",
         "Mindestbewertung: pro Bildquelle nur Bilder mit mindestens so vielen Sternen zeigen.",
-        "Bildadresse (Webcam): Der Bildschirm zeigt den Namen der Bildquelle und wann der Bilderrahmen das Bild abgerufen hat, nicht die Bildinfo. Das lässt sich auf der Seite der Bildquelle ausschalten."
+        "Bildadresse (Webcam): Der Bildschirm zeigt den Namen der Bildquelle und wie lange der Abruf her ist, nicht die Bildinfo. Das lässt sich auf der Seite der Bildquelle ausschalten."
       ],
       "after": [
         "Google Fotos, Google Drive, iCloud, OneDrive und Amazon Photos sind nicht eingebaut. Ihre Links funktionieren nur mit Konto oder API-Schlüssel. Andere Möglichkeit: Mit der App des Dienstes einen Ordner auf einen Computer oder ein NAS abgleichen. Diesen Ordner als Bildquelle „Netzwerkfestplatte (NAS) oder Windows-PC“ hinzufügen."
@@ -934,10 +933,8 @@
   "order_start_help_on_this_day": "Bei jedem Start des Bilderrahmens und in jeder neuen Runde kommen zuerst die Bilder von diesem Tag in früheren Jahren. Die anderen Bilder folgen zufällig.",
   "mix_how": "Wie werden die Anteile berechnet?",
   "cert_formats": "Format: PEM (.pem, .crt, .cer, Schlüssel auch .key). DER und PKCS#12 (.pfx, .p12) sind nicht möglich.",
-  "caption_fetched_today": "Abgerufen um {time}",
-  "caption_fetched": "Abgerufen am {date}, {time}",
-  "f_source_caption": "Name und Abrufzeit zeigen",
-  "h_source_caption": "Auf dem Bildschirm statt der Bildinfo: der Name dieser Bildquelle und wann der Bilderrahmen das Bild abgerufen hat. Position, Größe und Schrift kommen aus Einstellungen › Bildinfo.",
+  "f_source_caption": "Name und Alter zeigen",
+  "h_source_caption": "Auf dem Bildschirm statt der Bildinfo: der Name dieser Bildquelle und wie lange der Abruf her ist. Position, Größe und Schrift kommen aus Einstellungen › Bildinfo.",
   "overlay_edit": "Bearbeiten",
   "overlay_edit_text": "Bildinfo",
   "overlay_edit_qr": "QR-Code",
