@@ -24,8 +24,8 @@
     nothing: "Keine Änderungen zu speichern",
     chooseFile: "Datei wählen",
     chooseFiles: "Dateien wählen",
-    noFile: "Keine Datei ausgewählt",
-    noFiles: "Keine Dateien ausgewählt",
+    noFile: "Keine Datei",
+    noFiles: "Keine Dateien",
   } : {
     noAnswer: "The frame does not answer. Try again later.",
     lost: "Connection to the frame lost. Trying again.",
@@ -35,8 +35,8 @@
     updated: "The update is complete. Load the page again.",
     chooseFile: "Choose file",
     chooseFiles: "Choose files",
-    noFile: "No file selected",
-    noFiles: "No files selected",
+    noFile: "No file",
+    noFiles: "No files",
   };
 
   // leaving a page with changes that are not saved: the browser asks first. Picking
