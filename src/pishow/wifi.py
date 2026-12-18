@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -42,6 +43,8 @@ class State:
     fallback: bool = True
     networks: list[Network] = field(default_factory=list)
     saved: list[str] = field(default_factory=list)  # the one tried first first
+    # connection name -> network name (SSID); netplan names them "netplan-wlan0-<SSID>"
+    ssids: dict[str, str] = field(default_factory=dict)
     result: tuple[str, str, str] | None = None  # ok|failed, time (UTC), ssid
 
 
@@ -107,6 +110,11 @@ def ap_state() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def ssid_of(name: str) -> str:
+    """The network name in a connection name, when nmcli does not tell it."""
+    return re.sub(r"^netplan-[^-]+-", "", name) or name
+
+
 def state() -> State:
     st = State(available=shutil.which("nmcli") is not None and Path(HELPER).exists())
     if not st.available:
@@ -133,6 +141,9 @@ def state() -> State:
                 priority = 0
             saved.append((-priority, len(saved), parts[0]))
     st.saved = [name for _p, _i, name in sorted(saved)]
+    for name in st.saved:
+        ssid = _nmcli("-g", "802-11-wireless.ssid", "connection", "show", name).strip()
+        st.ssids[name] = ssid or ssid_of(name)
     lines = _read("result").splitlines()
     if len(lines) >= 3 and lines[0] in ("ok", "failed"):
         st.result = (lines[0], lines[1], lines[2])

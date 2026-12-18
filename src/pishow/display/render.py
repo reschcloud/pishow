@@ -207,6 +207,24 @@ def qr_image(text: str, side: int) -> Image.Image | None:
     return img.resize((modules * scale, modules * scale), Image.Resampling.NEAREST).convert("RGB")
 
 
+QR_LABEL = "Live-Info"  # above the QR code of the web interface; the same in both languages
+
+
+def qr_tile(qr: Image.Image, label: str = "") -> Image.Image:
+    """The QR code on a white tile, with ``label`` above it in the same tile."""
+    if not label:
+        return qr
+    px = max(10, round(qr.width * 0.13))
+    f = font(px)
+    top = round(px * 0.35)
+    height = top + _line_height(f)
+    tile = Image.new("RGB", (qr.width, qr.height + height), (255, 255, 255))
+    draw = ImageDraw.Draw(tile)
+    draw.text(((qr.width - _width(f, label)) // 2, top), label, font=f, fill=(17, 17, 17))
+    tile.paste(qr, (0, height))
+    return tile
+
+
 def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
                 background_pct: int, margin_pct: tuple[float, float] = (2.0, 3.0),
                 reserve_x: int = 0, font_name: str = "", bold: bool = False

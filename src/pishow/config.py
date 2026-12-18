@@ -44,6 +44,8 @@ BOOST_VALUES = {"normal": 1.0, "more": 2.0, "often": 4.0}
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5
 QR_POSITIONS = ("off", *POSITIONS)
+# distances of the picture info and the QR code from the edges ("Reset" in the settings)
+MARGIN_X_PCT, MARGIN_Y_PCT = 6, 8
 # fonts of the picture info: "" the system font, or one shipped in server/static/fonts
 FONTS = ("", "atkinson", "cabin", "crimson", "arvo", "comic")
 SYNC_MODES = ("mirror", "copy")
@@ -92,14 +94,18 @@ class Overlay:
     enabled: bool = True
     template: str = "{title}\n{date}"
     position: str = field(default="bottom-left", metadata=_choice(*POSITIONS))
-    margin_x_pct: int = field(default=2, metadata=_range(0, 25))  # of the screen width
-    margin_y_pct: int = field(default=3, metadata=_range(0, 25))  # of the screen height
+    margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))  # of the width
+    margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))  # of the height
     size_pct: float = field(default=3.0, metadata=_range(1, 10))
     font: str = field(default="", metadata=_choice(*FONTS))
     bold: bool = False
-    background_pct: int = field(default=45, metadata=_range(0, 100))  # opacity of the box
+    background_pct: int = field(default=0, metadata=_range(0, 100))  # opacity of the box
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
+    # the QR code has a place of its own (corner, distances, size)
     qr_position: str = field(default="off", metadata=_choice(*QR_POSITIONS))  # web address
+    qr_margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
+    qr_margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
+    qr_size_pct: int = field(default=14, metadata=_range(8, 30))  # of the shorter side
     qr_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
     qr_text: str = ""  # what the QR code holds; empty: the address of the web interface
     # {place} from the GPS position when the picture names no place (geo.py, ADR 0025)
@@ -174,6 +180,8 @@ class Source:
     min_rating: int = field(default=0, metadata=_range(0, 5))  # stars; 0: every picture
     weight: str = field(default="normal", metadata=_choice(*WEIGHTS))  # slideshow mix
     every_n: int = field(default=0, metadata=_range(0, 1000))  # newest picture every N; 0: off
+    # picture address: its name and when it was fetched instead of the picture info
+    caption: bool = True
 
     @property
     def remote(self) -> bool:
@@ -292,6 +300,11 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
         with contextlib.suppress(TypeError, ValueError):
             if float(show["interval_s"]) < MIN_INTERVAL_S:
                 data = {**data, "slideshow": {**show, "interval_s": MIN_INTERVAL_S}}
+    overlay = data.get("overlay")
+    if isinstance(overlay, dict) and "qr_margin_x_pct" not in overlay:  # older: shared
+        data = {**data, "overlay": {**overlay,
+                                    "qr_margin_x_pct": overlay.get("margin_x_pct", 2),
+                                    "qr_margin_y_pct": overlay.get("margin_y_pct", 3)}}
     display = data.get("display")
     if isinstance(display, dict) and display.get("language"):  # older: the screen only
         system = data.get("system") if isinstance(data.get("system"), dict) else {}

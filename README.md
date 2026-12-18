@@ -191,8 +191,9 @@ bar shows the share of each source while you move it.
 **Favorites and hidden pictures:** the heart in the live view or on the picture page marks
 a favorite; in shuffle, favorites come 2 times as often (Settings › Slideshow › Favorites:
 also 4 times or as often as the others). "New pictures" does the same for the 30 days
-after a picture came to the frame. "Hide" takes a picture out of the slideshow; Settings ›
-Slideshow › Hidden pictures shows it again.
+after a picture came to the frame. "Hide" takes a picture out of the slideshow: its path goes
+into "Hide pictures with these words" (Settings › Slideshow); delete the line or select
+"Show again" on the picture page to bring it back.
 
 **Google Photos/Drive, iCloud, OneDrive, Amazon Photos:** not built in. Their shared links
 can only be read with an account, an API key or undocumented web pages that change

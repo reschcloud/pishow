@@ -124,10 +124,13 @@ def test_overlay_settings_draw_the_distances(client, paths):
     r = client.post("/settings/overlay", headers=ORIGIN, data={
         "enabled": "on", "template": "{title}", "position": "top-right", "margin_x_pct": "10",
         "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "qr_position": "top-right", "qr_opacity_pct": "50"})
+        "qr_position": "top-right", "qr_opacity_pct": "50", "qr_margin_x_pct": "10",
+        "qr_margin_y_pct": "0", "qr_size_pct": "14"})
     assert config.load(paths.config_file).overlay.qr_opacity_pct == 50
     assert 'data-qr="" transform="translate(131.4 0.0)" opacity="0.5">' in r.text
     assert 'x2="144.0"' in r.text  # the distance still runs to the QR code
+    assert ">Live-Info</text>" in r.text  # above the code of the web interface
+    assert 'data-group="qr"' in r.text and "data-overlay-reset=" in r.text
     lines = client.get("/settings/overlay/sample", params={"template": "{year} · {nothing}"})
     assert lines.json() == {"lines": ["2017"]}
 
@@ -890,16 +893,29 @@ def test_favorite_and_hide(client, paths):
     assert r.headers["location"] == f"/image/{image_id}"
     assert client.post(f"/image/{image_id}/mark", headers=ORIGIN,
                        data={"mark": "x"}).status_code == 400
+    # hidden: its path is a line of the word filter (ADR 0035), only once
     row = client.app.state.core.image(image_id)
-    assert row["hidden"] == 1 and row["favorite"] == 1
-    assert client.get("/settings/hidden", follow_redirects=False).status_code == 303  # admin
-    login(client)
-    assert "Hidden pictures (1)" in client.get("/settings/slideshow").text
-    page = client.get("/settings/hidden").text
-    assert f'value="{image_id}"' in page
-    r = client.post("/settings/hidden", headers=ORIGIN, data={"id": str(image_id)})
-    assert r.status_code == 200 and "1 picture is shown again." in r.text
-    assert client.app.state.core.image(image_id)["hidden"] == 0
+    assert row["favorite"] == 1
+    cfg = config.load(paths.config_file)
+    assert cfg.slideshow.exclude.splitlines().count(row["relpath"]) == 1
+    page = client.get(f"/image/{image_id}").text
+    assert 'value="unhide"' in page and "its path is in" in page
+    assert client.get(f"/api/v1/images/{image_id}").json()["hidden"] is True
+    client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": "unhide"})
+    assert row["relpath"] not in config.load(paths.config_file).slideshow.exclude
+    assert client.get("/settings/hidden", follow_redirects=False).status_code == 303
+
+
+def test_pictures_hidden_before_go_into_the_word_filter(client, paths):
+    from pishow.server.core import Core
+
+    c = client.app.state.core
+    relpath = c.conn.execute("SELECT relpath FROM images").fetchone()[0]
+    c.conn.execute("UPDATE images SET hidden = 1")
+    c.conn.commit()
+    c2 = Core(paths)
+    assert relpath in c2.config().slideshow.exclude.splitlines()
+    assert c2.conn.execute("SELECT COUNT(*) FROM images WHERE hidden = 1").fetchone()[0] == 0
 
 
 def test_slideshow_weight_slider(client, paths):
@@ -925,7 +941,7 @@ def test_system_page_shows_usage_and_performance(client):
     login(client)
     page = client.get("/settings/system").text
     assert 'class="usage-bar' in page and 'id="perf"' in page
-    assert page.count('<figure class="chart">') == 5 and "<title>" in page
+    assert page.count('<figure class="chart">') == 4 and "<title>" in page
     assert "1 picture, 2.0 s" in page
     page = client.get("/settings/system?range=30d").text
     assert 'href="?range=30d#perf" aria-current="page"' in page
@@ -1024,7 +1040,7 @@ def test_live_view_names_its_state_like_the_event_stream(client):
 
 def test_bulk_actions_ask_for_a_selection(client):
     login(client)
-    r = client.post("/settings/hidden", data={}, headers=ORIGIN)
+    r = client.post("/settings/uploads", data={}, headers=ORIGIN)
     assert r.status_code == 200 and "Select at least 1 picture first." in r.text
 
 

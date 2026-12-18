@@ -181,8 +181,34 @@ def time_synchronized() -> bool:
     return not Path("/run/systemd/timesync").exists()
 
 
+# tunnels and virtual networks: their address is no way to the frame from the home network
+VIRTUAL_IFACES = ("lo", "wg", "tun", "tap", "tailscale", "zt", "docker", "veth", "br-",
+                  "virbr", "ppp", "nebula")
+
+
+def parse_ip4(text: str) -> list[str]:
+    """IPv4 addresses from ``ip -4 -o addr show scope global``, those of the home network
+    first: Ethernet and Wi-Fi before tunnels (WireGuard, Tailscale) and bridges."""
+    lan: list[str] = []
+    other: list[str] = []
+    for line in text.splitlines():
+        parts = line.split()
+        if "inet" not in parts or len(parts) < 2:
+            continue
+        iface = parts[1].rstrip(":").split("@")[0]
+        addr = parts[parts.index("inet") + 1].split("/")[0]
+        target = other if iface.startswith(VIRTUAL_IFACES) else lan
+        if addr not in lan + other:
+            target.append(addr)
+    return lan + other
+
+
 def ip_addresses() -> list[str]:
-    addresses: list[str] = []
+    """IPv4 addresses of the frame; the first one is the one for the QR code."""
+    result = _run(["ip", "-4", "-o", "addr", "show", "scope", "global"], timeout=3)
+    if result and result.returncode == 0 and (found := parse_ip4(result.stdout)):
+        return found
+    addresses: list[str] = []  # without iproute2: the address of the default route
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.connect(("192.0.2.1", 9))  # TEST-NET; nothing is sent

@@ -1,18 +1,10 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m with context %}
-{% block content %}
-{{ m.back('/settings', t('nav_settings')) }}
-<h1>{{ t('s_' ~ section) }}</h1>
-{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
-{{ m.error_summary(errors) }}
-<form {{ no_pm }} method="post" class="card form{% if section == 'overlay' %} with-preview{% endif %}">
-  {% if section == 'overlay' %}<div class="preview">{% include '_overlay_diagram.html' %}</div>
-  <div class="fields">{% endif %}
-  {% for f in fields %}
+{% macro one(f) %}
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
-  {% if f.name == 'exclude' and section == 'slideshow' %}{% include '_source_mix.html' %}{% endif %}
+  {% if f.name == 'exclude' and section == 'slideshow' %}</div>{% include '_source_mix.html' %}<div class="card">{% endif %}
   {% if f.name.startswith('edge_') %}
-  {% else %}{{ m.field(f, section, sources=sources, show_when='order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('on_time', 'off_time', 'sleep') else '')) }}{% endif %}
+  {% else %}{{ m.field(f, section, sources=sources, show_when='order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('on_time', 'off_time', 'sleep') else ('qr_position=bottom-left|bottom-right|top-left|top-right' if section == 'overlay' and f.name.startswith('qr_') and f.name != 'qr_position' else ''))) }}{% endif %}
   {% if f.name == 'order' and section == 'slideshow' %}
   <p class="note" data-show-when="order=newest|oldest|folder">{{ m.info(t('order_start_help'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
   <p class="note" data-show-when="order=on_this_day">{{ m.info(t('order_start_help_on_this_day'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
@@ -24,8 +16,38 @@
     <ul>{% for p, example in placeholders %}<li><button type="button" class="chip" data-insert="{{ '{' ~ p ~ '}' }}" title="{{ '{' ~ p ~ '}' }}{% if example %} · {{ example }}{% endif %}">{{ icon('add') }}<span>{{ t('p_' ~ p) }}</span></button></li>{% endfor %}</ul>
   </details>
   {% endif %}
-  {% if f.name == 'exclude' and section == 'slideshow' %}<p class="help"><a href="/settings/hidden">{{ icon('hide') }} {{ t('hidden_link', n=hidden_count) }}</a></p>{% endif %}
-  {% endfor %}
+{% endmacro %}
+{% block content %}
+{{ m.back('/settings', t('nav_settings')) }}
+<h1>{{ t('s_' ~ section) }}</h1>
+{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{{ m.error_summary(errors) }}
+{# the slideshow settings are three cards in one form: general, picture sources, filter #}
+{% set split = section == 'slideshow' %}
+<form {{ no_pm }} method="post" class="form{% if not split %} card{% endif %}{% if section == 'overlay' %} with-preview{% endif %}">
+  {% if split %}<div class="card">{% endif %}
+  {% if section == 'overlay' %}
+  <div class="preview">{% include '_overlay_diagram.html' %}
+    <button type="button" data-overlay-reset='{"margin_x_pct": {{ margin_defaults[0] }}, "margin_y_pct": {{ margin_defaults[1] }}, "background_pct": 0, "qr_margin_x_pct": {{ margin_defaults[0] }}, "qr_margin_y_pct": {{ margin_defaults[1] }}}' hidden>{{ icon('back') }}<span>{{ t('overlay_reset') }}</span></button>
+  </div>
+  <div class="fields">
+    {# with JavaScript one group at a time; the radios belong to no form and are not sent #}
+    <fieldset class="segmented" data-edit-toggle hidden>
+      <legend>{{ t('overlay_edit') }}</legend>
+      <div class="segmented-track">
+        {% for v in ('text', 'qr') %}<label><input type="radio" name="overlay-edit" value="{{ v }}" form="overlay-edit-none" {{ no_pm_input }}{% if loop.first %} checked{% endif %}><span>{{ t('overlay_edit_' ~ v) }}</span></label>{% endfor %}
+      </div>
+    </fieldset>
+    <fieldset class="group" data-group="text"><legend>{{ t('overlay_edit_text') }}</legend>
+    {% for f in fields if not f.name.startswith('qr_') %}{{ one(f) }}{% endfor %}
+    </fieldset>
+    <fieldset class="group" data-group="qr"><legend>{{ t('overlay_edit_qr') }}</legend>
+    {% for f in fields if f.name.startswith('qr_') %}{{ one(f) }}{% endfor %}
+    </fieldset>
+  {% else %}
+  {% for f in fields %}{{ one(f) }}{% endfor %}
+  {% endif %}
+  {% if split %}</div>{% endif %}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   {% if section == 'overlay' %}</div>{% endif %}
 </form>

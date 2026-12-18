@@ -182,7 +182,7 @@
   "err_invalid_share_link": "Enter a Nextcloud share link, for example https://cloud.example.org/s/AbCdEf12345.",
   "f_source_min_rating": "Minimum rating",
   "h_source_min_rating": "0: all pictures. 1 to 5: only pictures with this number of stars or more (from the picture data, for example from Lightroom or digiKam).",
-  "f_overlay_qr_position": "QR code",
+  "f_overlay_qr_position": "Position",
   "h_overlay_qr_position": "Scan the QR code with a phone to open the live view.",
   "o_qr_position_off": "Off",
   "o_qr_position_bottom-left": "Bottom left",
@@ -250,7 +250,7 @@
   "to_slideshow_settings": "Go to the slideshow settings",
   "not_shown_source": "The frame cannot show this picture: its picture source is not in the slideshow.",
   "not_shown_broken": "The frame cannot show this picture: it cannot read the file.",
-  "not_shown_hidden": "The frame cannot show this picture: it is hidden. “{button}” brings it back.",
+  "not_shown_hidden": "The frame cannot show this picture: it is hidden, its path is in “Hide pictures with these words”. “{button}” brings it back.",
   "not_shown_rating": "The frame cannot show this picture: it has fewer stars than its picture source needs.",
   "not_shown_excluded": "The frame cannot show this picture: it contains a word from “Hide pictures with these words” (Settings › Slideshow).",
   "to_source_settings": "Go to the picture source",
@@ -479,7 +479,7 @@
   "err_cert_expired": "The certificate has expired.",
   "placeholders_help": "Click a placeholder to insert it at the cursor. If a picture has no value for it, the frame leaves it out.",
   "f_slideshow_exclude": "Hide pictures with these words",
-  "h_slideshow_exclude": "One word or expression per line. Capital and small letters are the same. The frame does not load or show a picture whose file name, folder or picture info contains it. For picture sources in the network, the frame knows the picture info only after it loaded the picture once.",
+  "h_slideshow_exclude": "One expression per line; capital and small letters are the same. A picture is hidden when its file name, folder or picture info contains the whole line. Example: “Holiday Norway” hides “Holiday Norway 2019”, but not “Holiday” alone and not “Holiday in Norway”. A line can also be part of a word: “bike” also hides “motorbike”. “Hide” in the live view adds the path of a picture. For picture sources in the network, the frame knows the picture info only after it loaded the picture once.",
   "h_overlay_margin_x_pct": "Percent of the screen width.",
   "overlay_diagram_sample": "text with sample data",
   "overlay_diagram_drag": "Drag the picture info or the QR code to move it.",
@@ -517,7 +517,7 @@
   "cache_on_card": "SD card",
   "cache_on_drive": "USB drive {path}",
   "cache_drive_missing": "Drive not found. The frame uses the SD card.",
-  "cache_drive_not_mounted": "Cache drive not in use. The frame uses the SD card.",
+  "cache_drive_not_mounted": "Cache drive not in use. The frame uses the SD card meanwhile and tries to use the drive again by itself.",
   "cache_drive_not_writable": "The user pishow does not have permission to write on the drive. The frame uses the SD card.",
   "cache_title": "Cache",
   "cache_help": "Pictures from the network stay stored and appear also without internet. The frame stores them only as large as the screen. So about 10 times more pictures fit. It loads the next pictures while it shows the current picture.",
@@ -604,7 +604,8 @@
         "The picture source decides: a picture that is deleted there is also deleted on the frame at the next sync. A Dropbox link can keep such pictures on the frame (setting of the picture source). When you delete a picture source, the frame also deletes its pictures.",
         "Dropbox link: share the folder with “Anyone with the link” and paste the link. The frame downloads the whole folder at each sync.",
         "Picture address: the address of one picture, for example a webcam. The frame loads it shortly before it shows it.",
-        "Minimum rating: for each picture source, show only pictures with this number of stars or more."
+        "Minimum rating: for each picture source, show only pictures with this number of stars or more.",
+        "Picture address (webcam): the screen shows the name of the picture source and when the frame fetched the picture, not the picture info. Switch this off on the page of the picture source."
       ],
       "after": [
         "Google Photos, Google Drive, iCloud, OneDrive and Amazon Photos are not built in. Their links work only with an account or an API key. Another possibility: let the app of the service sync a folder to a computer or a NAS. Add this folder as picture source “Network drive (NAS) or Windows PC”."
@@ -632,7 +633,7 @@
         "The list shows the approximate share of each picture source on the right. It changes immediately while you set it.",
         "Hide: the frame does not show pictures whose file name, folder or picture info contains one of the words. Capital letters do not matter.",
         "Favorites: tap the heart in the live view or on the picture page. Settings › Slideshow sets how often they come.",
-        "Hide a picture: “Hide” in the live view or on the picture page. Settings › Slideshow › Hidden pictures shows them again.",
+        "Hide a picture: “Hide” in the live view or on the picture page. Its path goes into “Hide pictures with these words”. Delete the line there, or select “Show again” on the picture page.",
         "New pictures more often: Settings › Slideshow › New pictures."
       ],
       "links": [
@@ -658,7 +659,8 @@
       ],
       "items": [
         "Place: from the picture info (XMP/IPTC) or, without it, the nearest town to the GPS position. The frame looks it up itself, without the internet (data: GeoNames, CC BY 4.0).",
-        "Font and bold text of the picture info: Settings › Picture info › Font. The drawing shows the font."
+        "Font and bold text of the picture info: Settings › Picture info › Font. The drawing shows the font.",
+        "Picture info and QR code each have their own corner, distances and size. Switch between them with “Edit”, or drag them in the drawing. “Reset distances and background” sets 6 % and 8 % and no box. “Live-Info” above the QR code says that it opens the live view."
       ]
     },
     {
@@ -826,7 +828,7 @@
   "notify_missing": "Enter the bot token first. Then send the bot a message in Telegram.",
   "msg_notify_test_sent": "Test message sent. Look in Telegram.",
   "usb_title": "USB drive for the cache",
-  "usb_help": "A USB stick or a USB disk keeps the cache away from the SD card. The frame erases the drive and uses it only for the cache. When the drive is plugged in, the frame uses it at once; without it, the frame uses the SD card.",
+  "usb_help": "A USB stick or a USB disk keeps the cache away from the SD card. The frame erases the drive and uses it only for the cache. The frame always uses the drive when it is plugged in; only without it, the frame uses the SD card. After the drive comes back, the frame uses it again by itself.",
   "usb_drive": "USB drive",
   "usb_state_cache": "Cache drive, in use",
   "usb_state_cache_off": "Cache drive, not in use",
@@ -851,9 +853,9 @@
   "usb_err_other_cache": "Another cache drive is connected. Plug it out first.",
   "usb_err_too_small": "The drive is too small (less than 1 GB).",
   "usb_err_failed": "Erasing failed. Plug the drive out and in again and try again.",
-  "usb_err_mount_failed": "The drive could not be used. Unplug it and plug it in again.",
+  "usb_err_mount_failed": "The drive could not be used. The frame checked and repaired its file system. Unplug it and plug it in again, or format it again.",
   "usb_err_unavailable": "Not possible here: the installation is not complete.",
-  "usb_replug_help": "If that does not work: unplug the drive and plug it in again.",
+  "usb_replug_help": "“Use again” checks and repairs the drive. The frame also tries this by itself every 10 minutes. Only if that does not work: unplug the drive and plug it in again.",
   "uploads_title": "Uploaded pictures",
   "uploads_help": "Select the pictures to delete. Pictures in other picture sources do not change here.",
   "uploads_delete": "Delete selected pictures",
@@ -884,14 +886,8 @@
   "favorite_add": "Show this picture more often",
   "favorite_remove": "Remove from favorites",
   "hide": "Hide",
-  "hide_help": "The frame does not show this picture again.",
+  "hide_help": "The frame no longer shows this picture. Its path goes into “Hide pictures with these words” (Settings › Slideshow).",
   "hidden_show_one": "Show again",
-  "hidden_title": "Hidden pictures",
-  "hidden_help": "The frame does not show these pictures. Select pictures to show them again.",
-  "hidden_show": "Show again",
-  "hidden_none": "No hidden pictures.",
-  "hidden_link": "Hidden pictures ({n})",
-  "msg_hidden_shown": "{n} pictures are shown again.",
   "msg_hidden_shown_1": "1 picture is shown again.",
   "cpu_use": "CPU",
   "cpu_hot": "hot",
@@ -935,5 +931,17 @@
   "order_start_help": "At the first picture, each time the frame starts (switched on, restarted, updated). Then picture by picture. After the last picture it starts again.",
   "order_start_help_on_this_day": "Each time the frame starts and in each new round, the pictures from this day in earlier years come first. The other pictures follow in random order.",
   "mix_how": "How are the shares calculated?",
-  "cert_formats": "Format: PEM (.pem, .crt, .cer, key also .key). DER and PKCS#12 (.pfx, .p12) are not possible."
+  "cert_formats": "Format: PEM (.pem, .crt, .cer, key also .key). DER and PKCS#12 (.pfx, .p12) are not possible.",
+  "caption_fetched_today": "Fetched at {time}",
+  "caption_fetched": "Fetched on {date}, {time}",
+  "f_source_caption": "Show name and time of fetching",
+  "h_source_caption": "On the screen, instead of the picture info: the name of this picture source and when the frame fetched the picture. Position, size and font come from Settings › Picture info.",
+  "overlay_edit": "Edit",
+  "overlay_edit_text": "Picture info",
+  "overlay_edit_qr": "QR code",
+  "overlay_reset": "Reset distances and background",
+  "f_overlay_qr_margin_x_pct": "Distance from the side edge",
+  "f_overlay_qr_margin_y_pct": "Distance from the top or bottom edge",
+  "f_overlay_qr_size_pct": "Size",
+  "h_overlay_qr_size_pct": "Side of the QR code in % of the shorter side of the screen."
 }

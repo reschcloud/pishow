@@ -1,10 +1,10 @@
 {# Settings › Slideshow: which sources, their weight and the share of the pictures
    (ADR 0017, 0027): a slider per source and a bar with the shares #}
-<div class="field" role="group" aria-labelledby="mix-label">
-  <div class="label-row"><span class="label" id="mix-label">{{ t('f_slideshow_sources') }}</span>{{ m.info(t('h_slideshow_sources'), 'slideshow') }}</div>
+<section class="card" role="group" aria-labelledby="mix-label">
+  <h2 id="mix-label">{{ t('f_slideshow_sources') }} {{ m.info(t('h_slideshow_sources'), 'slideshow') }}</h2>
   {% if errors and errors.sources %}<p class="error" role="alert">{{ t('err_' ~ errors.sources) }}</p>{% endif %}
   {% if mix_rows %}
-  <svg class="mix-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ t('mix_bar') }}" data-mix-bar>
+  <svg class="mix-bar" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{{ t('mix_bar') }}" data-mix-bar{% if not mix_rows | selectattr('chosen') | list %} hidden{% endif %}>
     {% for r in mix_rows %}<rect class="c{{ r.color }}" x="{{ r.bar[0] }}" y="0" width="{{ r.bar[1] }}" height="10" data-bar="{{ r.src.id }}"><title>{{ r.src.name }}</title></rect>{% endfor %}
   </svg>
   <ul class="mix" data-mix>
@@ -29,4 +29,4 @@
   {% else %}
   <span class="muted">{{ t('no_sources') }}</span>
   {% endif %}
-</div>
+</section>

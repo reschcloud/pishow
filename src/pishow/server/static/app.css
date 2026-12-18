@@ -352,6 +352,7 @@ details summary { cursor: pointer; color: var(--muted); margin: .25rem 0; min-he
 .diagram .dragging { cursor: grabbing; }
 .diagram figcaption { color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; margin-top: .35rem; }
 .diagram figcaption > span { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.diagram figcaption > [data-drag-hint] { white-space: normal; flex: 1 1 100%; }
 .diagram .key { display: inline-block; width: 1rem; height: 3px; border-radius: 2px; }
 .saved { list-style: none; padding: 0; margin: 0; }
 .saved li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .25rem 0; border-bottom: 1px solid var(--line); }
@@ -531,7 +532,8 @@ details.more > summary { cursor: pointer; min-height: 44px; display: flex; align
 .segmented-links { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: var(--radius-ctl); background: var(--surface-2); }
 .segmented-links a { display: flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: calc(var(--radius-ctl) - 3px); color: var(--muted); font-weight: 500; }
 .segmented-links a[aria-current] { background: var(--surface); color: var(--text); font-weight: var(--fw); box-shadow: inset 0 0 0 1px var(--line); }
-.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+@media (max-width: 760px) { .charts { grid-template-columns: minmax(0, 1fr); } }
 .chart { margin: 0; min-width: 0; }
 .chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 6px; }
 .chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -569,7 +571,7 @@ dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-
 @media (min-width: 900px) {
   .with-side { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; align-items: start; }
   .side { display: block; position: sticky; top: 76px; }
-  .side ul { list-style: none; margin: 0; padding: 0; }
+  .side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   .side a { display: flex; align-items: center; gap: .7rem; min-height: 42px; padding: 0 .8rem;
     border-radius: var(--radius-ctl); color: var(--muted); font-weight: 500; }
   .side a[aria-current="page"] { background: var(--surface); color: var(--text); font-weight: var(--fw); }
@@ -591,3 +593,10 @@ dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-
 .pill form { display: contents; }
 button.pill-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 @media (hover: hover) { button.pill-btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); } }
+/* picture info settings: the fields of the text or of the QR code */
+fieldset.group { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.group > legend { font-weight: var(--fw); color: var(--muted); margin-bottom: 8px; padding: 0; }
+[data-edit-toggle] { margin-bottom: 16px; }
+[data-edit-toggle]:not([hidden]) ~ fieldset.group > legend { display: none; }
+.preview [data-overlay-reset] { margin-top: 4px; }
+.diagram .qr-label { font-family: "DejaVu Sans", var(--font) !important; font-weight: 400 !important; fill: #111; }

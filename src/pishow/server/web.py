@@ -118,7 +118,8 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     facts = [("meta_date_taken", taken), ("meta_place", vals["place"]),
              ("meta_camera", vals["camera"]), ("meta_source", vals["source"])]
     return {"id": row["id"], "title": vals["title"] or vals["filename"],
-            "favorite": bool(row.get("favorite")), "hidden": bool(row.get("hidden")),
+            "favorite": bool(row.get("favorite")),
+            "hidden": _is_hidden(core(request).config(), row),
             "facts": [(i18n.t(lang, key), value) for key, value in facts]}
 
 
@@ -159,6 +160,11 @@ async def image_page(request: Request) -> Response:
                   not_shown=_not_shown(core(request).config(), row))
 
 
+def _is_hidden(cfg: Any, row: Any) -> bool:
+    """Hidden with "Hide": its path is a line of the word filter (ADR 0035)."""
+    return str(row["relpath"]).casefold() in cfg.slideshow.exclude_terms()
+
+
 def _not_shown(cfg: Any, row: Any) -> str:
     """Why the slideshow does not show this picture ("" if it does): then the frame
     cannot show it on request either."""
@@ -169,7 +175,7 @@ def _not_shown(cfg: Any, row: Any) -> str:
         return "source"
     if row["status"] != "ok":
         return "broken"
-    if row["hidden"]:
+    if _is_hidden(cfg, row):
         return "hidden"
     if src.min_rating and (row["rating"] or 0) < src.min_rating and not (
             row["remote"] and row["meta_rev"] == 0):
@@ -231,29 +237,12 @@ async def image_mark(request: Request) -> Response:
     if not await run_in_threadpool(core(request).mark, image_id, **marks):
         raise HTTPException(404)
     back = str(form.get("back", ""))
-    return _redirect(back if back in ("/", "/settings/hidden") else f"/image/{image_id}")
+    return _redirect(back if back == "/" else f"/image/{image_id}")
 
 
 async def hidden_page(request: Request) -> Response:
-    """The hidden pictures, to show them again."""
-    if (r := _need(request, "admin")) is not None:
-        return r
-    c = core(request)
-    shown = 0
-    none_selected = False
-    if request.method == "POST":
-        form = await request.form()
-        none_selected = not form.getlist("id")
-        for value in form.getlist("id"):
-            if str(value).isdigit() and await run_in_threadpool(c.mark, int(value),
-                                                                  hidden=False):
-                shown += 1
-        if shown:
-            return _redirect(f"/settings/hidden?shown={shown}")
-    elif request.query_params.get("shown", "").isdigit():
-        shown = int(request.query_params["shown"])
-    return render(request, "hidden.html", shown=shown, none_selected=none_selected,
-                  pictures=await run_in_threadpool(c.hidden))
+    """Older address: hidden pictures are now lines of the word filter (ADR 0035)."""
+    return _redirect("/settings/slideshow#f-exclude")
 
 
 async def control(request: Request) -> Response:
@@ -413,12 +402,11 @@ async def section(request: Request) -> Response:
     if name == "overlay":
         sample = overlay.sample_values(language(request))
         extra.update(placeholders=[(p, sample[p]) for p in overlay.PLACEHOLDERS],
+                     margin_defaults=(config_mod.MARGIN_X_PCT, config_mod.MARGIN_Y_PCT),
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
         extra.update(mix_rows=_mix_rows(c, cfg, current, new_sources if errors else None),
                      weights=config_mod.WEIGHTS,
-                     hidden_count=c.conn.execute(
-                         "SELECT COUNT(*) FROM images WHERE hidden = 1").fetchone()[0],
                      weight_values=config_mod.WEIGHT_VALUES)
     return render(request, "section.html", section=name, fields=fields_, saved=saved,
                   errors=errors, sources=cfg.sources, status_code=422 if errors else 200,
@@ -800,15 +788,18 @@ async def system_page(request: Request) -> Response:
             else:
                 usb_error = await run_in_threadpool(usb.format_drive, name) or ""
             if not usb_error:  # from now on the cache lives there
+                usb.ejected_flag(c.paths.data_dir).unlink(missing_ok=True)
                 cfg = replace(cfg, system=replace(cfg.system, cache=True,
                                                   cache_dir=str(usb.MOUNT_POINT)))
                 c.save_config(cfg)
                 message = "usb_formatted"
         elif what == "usb_eject":
             usb_error = await run_in_threadpool(usb.eject) or ""
-            if not usb_error:
+            if not usb_error:  # the frame leaves it alone until it is pulled out
+                usb.ejected_flag(c.paths.data_dir).touch()
                 message = "usb_ejected"
         elif what == "usb_mount":
+            usb.ejected_flag(c.paths.data_dir).unlink(missing_ok=True)
             usb_error = await run_in_threadpool(usb.mount) or ""
             if not usb_error:
                 message = "usb_mounted"
@@ -969,9 +960,6 @@ def _perf(c: Any, span: str, lang: str) -> dict[str, Any]:
                            top=100),
         "mem": charts.line(t("memory"), "%", data["mem"], start, end, step, span, pct, when,
                            top=100),
-        "temp": charts.line(t("cpu_temp"), "°C", data["temp"], start, end, step, span,
-                            lambda v: f"{i18n.number(lang, v, 0)} °C", when,
-                            top=100.0),
     }
     out["loads"].summary = (t("perf_loads_summary", n=total["loads"],
                               avg=secs(total["load_avg"]), max=secs(total["load_max"]))
@@ -982,10 +970,7 @@ def _perf(c: Any, span: str, lang: str) -> dict[str, Any]:
                               if total["written"] is not None else "")
     if total["cpu_avg"] is not None:
         out["cpu"].summary = t("perf_average", value=pct(total["cpu_avg"]))
-    if total["temp_max"] is not None:
-        hot = i18n.number(lang, total["temp_max"], 0)
-        out["temp"].summary = t("perf_highest", value=f"{hot} °C")
-    return {"charts": [out[k] for k in ("loads", "written", "cpu", "mem", "temp")],
+    return {"charts": [out[k] for k in ("loads", "written", "cpu", "mem")],
             "empty": not total["samples"] and not total["loads"],
             "cpu_now": last[0] if last else None}
 
@@ -1094,7 +1079,7 @@ routes = [
     Route("/image/{image_id}", image_page),
     Route("/image/{image_id}/delete", image_delete, methods=["POST"]),
     Route("/image/{image_id}/mark", image_mark, methods=["POST"]),
-    Route("/settings/hidden", hidden_page, methods=["GET", "POST"]),
+    Route("/settings/hidden", hidden_page),
     Route("/settings/uploads", uploads_page, methods=["GET", "POST"]),
     Route("/control/{action}", control, methods=["POST"]),
     Route("/login", login, methods=["GET", "POST"]),

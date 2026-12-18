@@ -106,7 +106,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   ahead), reads its metadata from the original and keeps only a copy scaled to the
   screen (ADR 0021) in a cache with a size limit, oldest loaded first out, on the card or
   a USB drive (`system.cache_dir`, ADR 0018; `usb.py` and the root helper `pishow-usb` set
-  up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024). The source is the truth: every listing is
+  up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024;
+  `usb.Keeper` mounts it again when it is plugged in but not mounted, ADR 0036). The source is the truth: every listing is
   applied fully, a picture the source no longer has leaves the frame (ADR 0022). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
   as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links) are fetched by
@@ -122,8 +123,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   shows every image once per round. `mix = "weights"` picks the source by weight first,
   `every_n` brings a source's newest picture after N others; `peek_next` reserves the
   pick that `next` returns (ADR 0017). Favorites and new pictures (`added_at` within 30 days) come
-  2 or 4 times as often in shuffle from a bag of their own; hidden pictures are no
-  candidates (ADR 0027).
+  2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
+  path of a picture into the word filter `slideshow.exclude` (ADR 0035).
 - **Install** (`install.sh`): apt packages, venv with `--system-site-packages` in
   `/opt/pishow/releases/<version>-<stamp>`, symlink `/opt/pishow/current`, units, sudoers
   rule for poweroff/reboot, for `/usr/local/sbin/pishow-auto-updates on|off`

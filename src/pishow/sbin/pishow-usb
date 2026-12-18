@@ -8,7 +8,9 @@
 #                 one ext4 partition with the label pishow-cache, mounted by
 #                 media-pishow\x2dcache.mount below /media/pishow-cache
 #   eject         unmount the cache drive so that it can be pulled out
-#   mount         mount the connected cache drive again (after eject)
+#   mount         mount the connected cache drive again (after eject, or when the server
+#                 finds it plugged in but not mounted): checks and repairs its file system
+#                 first, and gives its top folder back to pishow
 #
 # install.sh copies this file to /usr/local/sbin; the sudoers rule allows only
 # "format *", "eject" and "mount". DISK is checked here: a whole disk on the USB bus, not the disk
@@ -88,7 +90,16 @@ eject() {
 
 mount() {
   [ -e /dev/disk/by-label/pishow-cache ] || die "no cache drive connected" 2
+  part=$(readlink -f /dev/disk/by-label/pishow-cache)
+  if ! findmnt -rno TARGET "$part" >/dev/null 2>&1; then
+    # a drive pulled out while in use: repair what fsck repairs without questions
+    # (exit 1 and 2: repaired); the cache only holds copies, so nothing is lost
+    fsck.ext4 -p "$part" >/dev/null 2>&1
+    [ $? -lt 4 ] || fsck.ext4 -y "$part" >/dev/null 2>&1 || true
+  fi
+  systemctl reset-failed "$UNIT" 2>/dev/null || true
   systemctl start "$UNIT" || die "mount failed" 8
+  chown "$OWNER:$OWNER" /media/pishow-cache && chmod 0750 /media/pishow-cache
   echo "ok"
 }
 

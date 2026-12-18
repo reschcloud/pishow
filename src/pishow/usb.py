@@ -15,6 +15,9 @@ import logging
 import os
 import re
 import subprocess
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -150,3 +153,59 @@ def mount() -> str | None:
     """Use the connected cache drive again after it was ejected."""
     error = _helper("mount", timeout=60)
     return "mount_failed" if error == "failed" else error
+
+
+# ---------------------------------------------------------------------------- keeper
+KEEP_S = 60  # how often the server looks whether the cache drive needs mounting again
+RETRY_S = 600  # after a failed try
+LABEL_DEVICE = Path("/dev/disk/by-label") / LABEL
+
+
+def ejected_flag(data_dir: Path) -> Path:
+    """Exists after "Eject" until the drive is pulled out: then the frame leaves it alone."""
+    return data_dir / "usb-ejected"
+
+
+class Keeper:
+    """The cache prefers the USB drive (ADR 0024): when the drive is plugged in but not
+    mounted (a failed mount at boot, a short power loss of the port), the server mounts it
+    again with the helper. The card holds the cache only meanwhile."""
+
+    def __init__(self, data_dir: Path, cache_dir: Callable[[], str]) -> None:
+        self.data_dir = data_dir
+        self.cache_dir = cache_dir
+        self._stop = threading.Event()
+        self._next_try = 0.0
+
+    def check(self, now: float | None = None) -> str | None:
+        """One look; the result of a mount when it tried one."""
+        now = time.monotonic() if now is None else now
+        flag = ejected_flag(self.data_dir)
+        if not LABEL_DEVICE.exists():
+            flag.unlink(missing_ok=True)  # pulled out: the next drive counts again
+            return None
+        if (self.cache_dir() != str(MOUNT_POINT) or flag.exists() or mounted()
+                or not available() or now < self._next_try):
+            return None
+        error = mount()
+        if error:
+            self._next_try = now + RETRY_S
+            log.warning("USB cache drive: mount failed (%s); next try in %d s", error, RETRY_S)
+        else:
+            log.info("USB cache drive mounted again")
+        return error or "ok"
+
+    def start(self) -> threading.Thread:
+        def loop() -> None:
+            while not self._stop.wait(KEEP_S):
+                try:
+                    self.check()
+                except Exception:  # never let the keeper die
+                    log.exception("usb keeper")
+
+        thread = threading.Thread(target=loop, name="usb-keeper", daemon=True)
+        thread.start()
+        return thread
+
+    def stop(self) -> None:
+        self._stop.set()

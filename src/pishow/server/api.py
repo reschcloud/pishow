@@ -10,7 +10,7 @@ import json
 import logging
 import mimetypes
 import sqlite3
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -39,12 +39,14 @@ MARKS = ("favorite", "hidden")  # set with PATCH (ADR 0027)
 PREVIEW_KINDS = {"thumb": "t", "preview": "l", "small": "s", "medium": "m"}
 
 
-def image_json(row: sqlite3.Row) -> dict[str, Any]:
+def image_json(row: sqlite3.Row, exclude: Sequence[str] = ()) -> dict[str, Any]:
+    """``exclude``: the word filter in lower case; a picture is hidden when its path is a
+    line of it (ADR 0035)."""
     data = {k: row[k] for k in IMAGE_FIELDS}
     if not data["place"] and row["geo_place"]:  # from the GPS position (ADR 0025)
         data["place"] = geo.label("en", row["geo_place"], row["geo_country"])
-    for key in MARKS:
-        data[key] = bool(row[key])
+    data["favorite"] = bool(row["favorite"])
+    data["hidden"] = row["relpath"].casefold() in exclude
     data["keywords"] = [k.strip() for k in (row["keywords"] or "").split(",") if k.strip()]
     if "shown_at" in row.keys():  # noqa: SIM118 – sqlite3.Row has no __contains__ for keys
         data["shown_at"] = row["shown_at"]
@@ -58,7 +60,7 @@ def _status_from(c: Any, display: dict[str, Any] | None) -> dict[str, Any]:
     current = None
     if display and display.get("image_id"):
         row = c.image(display["image_id"])
-        current = image_json(row) if row else None
+        current = image_json(row, c.config().slideshow.exclude_terms()) if row else None
     if display:
         display = {k: v for k, v in display.items() if k != "seq"}  # IPC detail only
     return {
@@ -124,7 +126,8 @@ async def recent(request: Request) -> Response:
     except ValueError as exc:
         raise HTTPException(400, "limit must be a number") from exc
     rows = c.recent(max(1, min(limit, 500)))
-    return JSONResponse({"images": [image_json(r) for r in rows]})
+    terms = c.config().slideshow.exclude_terms()
+    return JSONResponse({"images": [image_json(r, terms) for r in rows]})
 
 
 def _row_or_404(request: Request) -> sqlite3.Row:
@@ -160,9 +163,10 @@ async def image(request: Request) -> Response:
         if not marks or not all(isinstance(v, bool) for v in marks.values()):
             raise HTTPException(400, 'expected {"favorite": true|false, "hidden": true|false}')
         await run_in_threadpool(c.mark, row["id"], **marks)
-        return JSONResponse(image_json(c.image(row["id"])))
+        return JSONResponse(image_json(c.image(row["id"]), c.config().slideshow.exclude_terms()))
     require(request, "view")
-    return JSONResponse(image_json(_row_or_404(request)))
+    return JSONResponse(image_json(_row_or_404(request),
+                                   core(request).config().slideshow.exclude_terms()))
 
 
 async def image_file(request: Request) -> Response:

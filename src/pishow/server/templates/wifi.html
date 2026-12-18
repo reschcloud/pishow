@@ -28,16 +28,17 @@
   {% if st.saved %}
   {# in the order the frame tries them; the connected one is marked #}
   <ol class="pills">
-    {% for name in st.saved %}{% set on = name == st.connected_ssid %}
-    <li class="pill{% if on %} on{% endif %}">{% if on %}<span class="dot" title="{{ t('wifi_badge_connected') }}"></span>{% endif %}<span>{{ name }}</span>{% if on %}<span class="visually-hidden">({{ t('wifi_badge_connected') }})</span>{% endif %}
-      {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}: {{ name }}">{{ icon('up') }}</button></form>{% endif %}
-      <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=name) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_forget') }}" aria-label="{{ t('wifi_forget') }}: {{ name }}">{{ icon('close') }}</button></form>
+    {% for name in st.saved %}{% set ssid = st.ssids.get(name) or name %}{% set on = ssid == st.connected_ssid %}
+    <li class="pill{% if on %} on{% endif %}">{% if on %}<span class="dot" title="{{ t('wifi_badge_connected') }}"></span>{% endif %}<span>{{ ssid }}</span>{% if on %}<span class="visually-hidden">({{ t('wifi_badge_connected') }})</span>{% endif %}
+      {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}: {{ ssid }}">{{ icon('up') }}</button></form>{% endif %}
+      <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=ssid) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_forget') }}" aria-label="{{ t('wifi_forget') }}: {{ ssid }}">{{ icon('close') }}</button></form>
     </li>
     {% endfor %}
   </ol>
   {% else %}<p class="muted">{{ t('wifi_none_saved') }}</p>{% endif %}
 </section>
 {% set full = st.saved | length >= max_networks %}
+{% set saved_ssids = st.saved | map('extract', st.ssids) | list if st.ssids else st.saved %}
 <form {{ no_pm }} method="post" id="wifi-scan" hidden><input type="hidden" name="form" value="scan"></form>
 <form method="post" class="card form" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other">
   <h2>{{ t('wifi_add') }}</h2>
@@ -46,9 +47,9 @@
     <label for="ssid">{{ t('wifi_network') }}</label>
     <span class="with-button">
     <select {{ no_pm_input }} id="ssid" name="ssid">
-      {% for n in st.networks if n.ssid not in st.saved %}<option value="{{ n.ssid }}"{% if n.ssid == entered.ssid %} selected{% endif %}>{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
+      {% for n in st.networks if n.ssid not in saved_ssids and n.ssid not in st.saved %}<option value="{{ n.ssid }}"{% if n.ssid == entered.ssid %} selected{% endif %}>{{ n.ssid }} · {{ n.signal }} %{% if not n.secured %} · {{ t('wifi_open') }}{% endif %}</option>{% endfor %}
       <option value="">{{ t('wifi_other') }}</option>
-      {% for n in st.networks if n.ssid in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} % · {{ t('wifi_is_saved') }}</option>{% endfor %}
+      {% for n in st.networks if n.ssid in saved_ssids or n.ssid in st.saved %}<option value="{{ n.ssid }}">{{ n.ssid }} · {{ n.signal }} % · {{ t('wifi_is_saved') }}</option>{% endfor %}
     </select>
     <button type="submit" form="wifi-scan" class="icon-only" title="{{ t('wifi_scan') }}" aria-label="{{ t('wifi_scan') }}">{{ icon('sync') }}</button>
     </span>

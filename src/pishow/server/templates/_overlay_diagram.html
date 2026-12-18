@@ -5,7 +5,9 @@
    display/render.py: the QR code is 14 % of the shorter side, and in the corner of the box
    the box moves beside it. Text sizes are enlarged a little so that they stay readable. #}
 {% set v = {} %}{% for f in fields %}{% set _ = v.update({f.name: f.value}) %}{% endfor %}
-{% set W, H, Q = 160, 90, 12.6 %}
+{% set W, H = 160, 90 %}
+{% set Q = H * ([[(v.qr_size_pct or 14) | float, 8] | max, 30] | min) / 100 %}
+{% set label = not (v.qr_text or '').strip() %}{% set LH = (Q * 0.2) if label else 0 %}
 {% set fs = [3.6, H * ((v.size_pct or 3) | float) / 100] | max %}
 {% set fs2 = fs * 0.8 %}
 {% set lines = sample_lines or [] %}
@@ -16,11 +18,13 @@
 {% set my = [[(v.margin_y_pct or 0) | float, 0] | max, 25] | min * H / 100 %}
 {% set pos = v.position or 'bottom-left' %}{% set qpos = v.qr_position or 'off' %}
 {% set right = pos.endswith('right') %}{% set top = pos.startswith('top') %}
-{% set reserve = Q * 1.1 if qpos == pos else 0 %}
+{% set qmx = [[(v.qr_margin_x_pct or 0) | float, 0] | max, 25] | min * W / 100 %}
+{% set qmy = [[(v.qr_margin_y_pct or 0) | float, 0] | max, 25] | min * H / 100 %}
+{% set reserve = [qmx + Q * 1.1 - mx, 0] | max if qpos == pos else 0 %}
 {% set bx = W - mx - reserve - BW if right else mx + reserve %}{% set by = my if top else H - my - BH %}
-{% set qx = W - mx - Q if qpos.endswith('right') else mx %}{% set qy = my if qpos.startswith('top') else H - my - Q %}
+{% set qx = W - qmx - Q if qpos.endswith('right') else qmx %}{% set qy = qmy if qpos.startswith('top') else H - qmy - Q - LH %}
 {% set ex = W if right else 0 %}{% set ey = 0 if top else H %}
-{% set near_x = (W - mx if right else mx) if reserve else (bx + BW if right else bx) %}
+{% set near_x = (bx + BW + reserve if right else bx - reserve) if reserve else (bx + BW if right else bx) %}
 <figure class="diagram" data-overlay-diagram data-sample="/settings/overlay/sample" data-font="{{ v.font or '' }}"{% if v.bold %} data-bold{% endif %}>
   <svg viewBox="-4 -4 168 98" role="img" aria-label="{{ t('overlay_diagram') }}">
     <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop class="sky-1" offset="0"/><stop class="sky-2" offset="1"/></linearGradient></defs>
@@ -35,8 +39,9 @@
       {% set ns.y = ns.y + size * 1.38 %}{% endfor %}
     </g>
     <g data-qr="" transform="translate({{ qx | round(1) }} {{ qy | round(1) }})" opacity="{{ ((v.qr_opacity_pct or 100) / 100) | round(2) }}"{% if qpos == 'off' %} hidden{% endif %}>
-      <rect class="qr-paper" width="{{ Q }}" height="{{ Q }}" rx=".6"/>
-      <path class="qr-ink" fill-rule="evenodd" d="M1 1h3.6v3.6H1zM1.7 1.7v2.2h2.2V1.7zM2.3 2.3h1v1h-1zM8 1h3.6v3.6H8zM8.7 1.7v2.2h2.2V1.7zM9.3 2.3h1v1h-1zM1 8h3.6v3.6H1zM1.7 8.7v2.2h2.2V8.7zM2.3 9.3h1v1h-1zM5.4 1.2h1v1h-1zM5.6 3.4h1.2v1h-1.2zM5.4 5.6h2v1h-2zM8.2 5.6h1v2h-1zM10.4 5.4h1v1h-1zM5.6 8.2h1v1.2h-1zM7.4 8.4h1.2v1h-1.2zM9.6 8.2h1v1h-1zM6.4 10.4h2v1h-2zM10.4 10.2h1v1.2h-1z"/>
+      <rect class="qr-paper" data-qr-paper="" width="{{ Q | round(1) }}" height="{{ (Q + LH) | round(1) }}" rx=".6"/>
+      <text class="qr-label" data-qr-label="" x="{{ (Q / 2) | round(1) }}" y="{{ (LH * 0.8) | round(2) }}" font-size="{{ (Q * 0.13) | round(2) }}" text-anchor="middle"{% if not label %} hidden{% endif %}>Live-Info</text>
+      <path class="qr-ink" data-qr-ink="" transform="translate(0 {{ LH | round(2) }}) scale({{ (Q / 12.6) | round(3) }})" fill-rule="evenodd" d="M1 1h3.6v3.6H1zM1.7 1.7v2.2h2.2V1.7zM2.3 2.3h1v1h-1zM8 1h3.6v3.6H8zM8.7 1.7v2.2h2.2V1.7zM9.3 2.3h1v1h-1zM1 8h3.6v3.6H1zM1.7 8.7v2.2h2.2V8.7zM2.3 9.3h1v1h-1zM5.4 1.2h1v1h-1zM5.6 3.4h1.2v1h-1.2zM5.4 5.6h2v1h-2zM8.2 5.6h1v2h-1zM10.4 5.4h1v1h-1zM5.6 8.2h1v1.2h-1zM7.4 8.4h1.2v1h-1.2zM9.6 8.2h1v1h-1zM6.4 10.4h2v1h-2zM10.4 10.2h1v1.2h-1z"/>
     </g>
     <line class="dim" data-dim-x="" x1="{{ ex }}" y1="{{ (by + BH / 2) | round(1) }}" x2="{{ near_x | round(1) }}" y2="{{ (by + BH / 2) | round(1) }}"/>
     <line class="dim" data-dim-y="" x1="{{ (bx + BW / 2) | round(1) }}" y1="{{ ey }}" x2="{{ (bx + BW / 2) | round(1) }}" y2="{{ (by if top else by + BH) | round(1) }}"/>

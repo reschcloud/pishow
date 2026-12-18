@@ -9,9 +9,10 @@ import socket
 import sqlite3
 import threading
 import time
+from dataclasses import replace
 from typing import Any
 
-from pishow import cache, db, examples, ipc, notify, selfupdate, stats, system
+from pishow import cache, db, examples, ipc, notify, selfupdate, stats, system, usb
 from pishow import config as config_mod
 from pishow.config import Config
 from pishow.credentials import CredentialStore
@@ -51,10 +52,12 @@ class Core:
             update_state=selfupdate.state,
             update_version=lambda: (self.updater.last_attempt() or {}).get("version"),
             current=VERSION)
+        self.usb_keeper = usb.Keeper(paths.data_dir, lambda: self.config().system.cache_dir)
         self.sampler = stats.Sampler(paths.data_dir, lambda: db.connect(paths.database),
                                      cache_bytes=lambda conn: cache.usage(conn)[1])
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
+        self._hidden_to_exclude()
 
     def _notify_settings(self) -> tuple[bool, str, list[str], str]:
         cfg = self.config()
@@ -122,11 +125,16 @@ class Core:
 
     def mark(self, image_id: int, favorite: bool | None = None,
              hidden: bool | None = None) -> bool:
-        """Set a picture as favorite or hidden (ADR 0027); the display reloads its list."""
-        sets = {k: int(v) for k, v in (("favorite", favorite), ("hidden", hidden))
-                if v is not None}
+        """Set a picture as favorite (ADR 0027) or hide it: hiding puts its path into the
+        word filter of the slideshow (ADR 0035). The display reloads its list."""
+        row = self.image(image_id)
+        if row is None:
+            return False
+        if hidden is not None:
+            self.set_hidden(row["relpath"], hidden)
+        sets = {"favorite": int(favorite)} if favorite is not None else {}
         if not sets:
-            return self.image(image_id) is not None
+            return True
         cur = self.conn.execute(
             f"UPDATE images SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
             (*sets.values(), image_id))
@@ -134,10 +142,34 @@ class Core:
             self.display("reload")
         return bool(cur.rowcount)
 
-    def hidden(self, limit: int = 500) -> list[sqlite3.Row]:
-        return self.conn.execute(
-            "SELECT id, source_id, relpath, title FROM images WHERE hidden = 1 "
-            "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    def set_hidden(self, path: str, hidden: bool) -> None:
+        """Add the path of a picture to the word filter, or take it out (ADR 0035)."""
+        cfg = self.config()
+        lines = [ln for ln in cfg.slideshow.exclude.splitlines() if ln.strip()]
+        has = [ln for ln in lines if ln.strip().casefold() == path.casefold()]
+        if hidden and not has:
+            lines.append(path)
+        elif not hidden and has:
+            lines = [ln for ln in lines if ln not in has]
+        else:
+            return
+        self.save_config(replace(cfg, slideshow=replace(cfg.slideshow, exclude="\n".join(lines))))
+
+    def _hidden_to_exclude(self) -> None:
+        """Pictures hidden with an older version: their paths go into the word filter."""
+        rows = self.conn.execute("SELECT relpath FROM images WHERE hidden = 1").fetchall()
+        if not rows:
+            return
+        cfg = self.config()
+        lines = [ln for ln in cfg.slideshow.exclude.splitlines() if ln.strip()]
+        known = {ln.strip().casefold() for ln in lines}
+        lines += [r["relpath"] for r in rows if r["relpath"].casefold() not in known]
+        cfg = replace(cfg, slideshow=replace(cfg.slideshow, exclude="\n".join(lines)))
+        with self._cfg_lock:
+            config_mod.save(cfg, self.paths.config_file)
+            self._cfg, self._cfg_mtime = cfg, self._mtime()
+        self.conn.execute("UPDATE images SET hidden = 0 WHERE hidden = 1")
+        self.conn.commit()
 
     def recent(self, limit: int) -> list[sqlite3.Row]:
         return self.conn.execute(

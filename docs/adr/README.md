@@ -32,7 +32,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0024](0024-usb-cache-drive.md) | A USB drive becomes the cache drive in the web interface: erased, ext4, mounted by label | accepted |
 | [0025](0025-places-from-gps-offline.md) | Place names from GPS positions are looked up offline in a shipped GeoNames extract | accepted |
 | [0026](0026-ken-burns-as-slow-pan.md) | The Ken Burns effect is a slow pan over a slightly larger picture | superseded by 0030 |
-| [0027](0027-favorites-hidden-and-boosts.md) | Favorites, hidden pictures, and new pictures more often | accepted |
+| [0027](0027-favorites-hidden-and-boosts.md) | Favorites, hidden pictures, and new pictures more often | accepted, hidden pictures superseded by 0035 |
 | [0028](0028-performance-figures.md) | Performance figures of 30 days in the database, charts drawn on the server | accepted |
 | [0029](0029-ipv6.md) | IPv6: one dual-stack socket per port, stable addresses shown | accepted |
 | [0030](0030-remove-ken-burns.md) | Remove the Ken Burns effect and the larger cache copies | accepted |
@@ -40,3 +40,5 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0032](0032-one-switch-per-source.md) | One switch per picture source: the check box in the slideshow settings | accepted |
 | [0033](0033-picture-addresses-on-demand.md) | Picture addresses are loaded just before they are shown; one file limit for all sources | accepted |
 | [0034](0034-shipped-overlay-fonts.md) | Ship five OFL fonts for the picture info | accepted |
+| [0035](0035-hide-a-picture-with-the-word-filter.md) | Hide a picture by putting its path into the word filter | accepted |
+| [0036](0036-usb-cache-drive-mounted-again-by-the-server.md) | The server mounts the USB cache drive again and repairs it | accepted |

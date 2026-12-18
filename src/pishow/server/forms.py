@@ -22,7 +22,7 @@ SOURCE_FIELDS = {
     "nextcloud_share": ["name", "url", "password", "path", "interval_min",
                         "min_rating"],
     "dropbox_link": ["name", "url", "mode", "interval_min", "min_rating"],
-    "image_url": ["name", "url", "user", "password"],
+    "image_url": ["name", "url", "user", "password", "caption"],
     "webdav": ["name", "url", "vendor", "user", "password", "path", "interval_min",
                "min_rating"],
     "sftp": ["name", "host", "port", "user", "password", "key_file", "path", "interval_min",

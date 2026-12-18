@@ -175,9 +175,15 @@ def test_resume_detected(app, monkeypatch):
 def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     monkeypatch.setattr(app, "_urls", lambda: ["http://192.0.2.10:8080/", "http://f.local/"])
     app.cfg.overlay.qr_position = "top-left"
+    app.cfg.overlay.qr_margin_x_pct, app.cfg.overlay.qr_margin_y_pct = 2, 3
     run(app)
     prepared = app._prepare(app.current.image_id, (320, 180))
     assert prepared.picture.getpixel((7, 6)) == (255, 255, 255)  # white box of the code
+    tile, _, _ = app._qr(app.cfg.overlay, (320, 180))
+    assert tile.height > tile.width  # "Live-Info" above the code, in the same tile
+    app.cfg.overlay.qr_text = "https://example.org/"
+    tile, _, _ = app._qr(app.cfg.overlay, (320, 180))
+    assert tile.height == tile.width  # another text: no label
     app.cfg.overlay.qr_opacity_pct = 50  # the picture shines through
     prepared = app._prepare(app.current.image_id, (320, 180))
     assert prepared.picture.getpixel((7, 6)) not in ((255, 255, 255), (0, 0, 0))
@@ -242,3 +248,16 @@ def test_status_waits_for_a_change_of_the_live_state(app):
     waiter.join(5)
     assert answers and answers[0]["seq"] > seq
     assert answers[0]["image_id"] == app.current.image_id
+
+
+def test_picture_address_caption_says_when_it_was_fetched(app):
+    import time as time_mod
+
+    run(app)
+    image_id = app.current.image_id
+    assert app._fetched_text(image_id) == ""  # never fetched
+    app.conn.execute("UPDATE images SET cached_at = ? WHERE id = ?", (time_mod.time(), image_id))
+    assert app._fetched_text(image_id).startswith("Fetched at ")
+    app.conn.execute("UPDATE images SET cached_at = ? WHERE id = ?",
+                     (time_mod.time() - 3 * 86400, image_id))
+    assert app._fetched_text(image_id).startswith("Fetched on ")

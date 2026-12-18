@@ -407,3 +407,37 @@ def test_no_second_update_while_systemd_does_not_answer(tmp_path, monkeypatch):
     assert updater.due(datetime(2026, 12, 16, 3, 0)) is None
     monkeypatch.setattr(selfupdate, "available", lambda: True)
     assert updater.install_now() == "running"
+
+
+def test_ip4_of_the_home_network_comes_before_tunnels():
+    from pishow import system
+
+    text = """3: wg0    inet 10.8.0.2/24 scope global wg0\\       valid_lft forever
+2: wlan0    inet 192.168.1.20/24 scope global dynamic wlan0\\       valid_lft 8sec
+4: tailscale0    inet 100.101.1.2/32 scope global tailscale0\\       valid_lft forever
+5: eth0    inet 192.168.1.21/24 brd 192.168.1.255 scope global eth0\\       valid_lft forever
+"""
+    assert system.parse_ip4(text) == ["192.168.1.20", "192.168.1.21", "10.8.0.2", "100.101.1.2"]
+
+
+def test_usb_keeper_mounts_the_cache_drive_again(tmp_path, monkeypatch):
+    from pishow import usb
+
+    label = tmp_path / "pishow-cache"
+    monkeypatch.setattr(usb, "LABEL_DEVICE", label)
+    monkeypatch.setattr(usb, "available", lambda: True)
+    monkeypatch.setattr(usb, "mounted", lambda: False)
+    tries = []
+    monkeypatch.setattr(usb, "mount", lambda: tries.append(1) or "mount_failed")
+    keeper = usb.Keeper(tmp_path, lambda: str(usb.MOUNT_POINT))
+    assert keeper.check(now=0) is None and not tries  # no drive plugged in
+    label.touch()
+    assert keeper.check(now=0) == "mount_failed" and tries == [1]
+    assert keeper.check(now=60) is None  # waits after a failure
+    monkeypatch.setattr(usb, "mount", lambda: tries.append(2))
+    assert keeper.check(now=usb.RETRY_S + 1) == "ok"
+    usb.ejected_flag(tmp_path).touch()  # ejected by hand: left alone until pulled out
+    assert keeper.check(now=10**6) is None
+    label.unlink()
+    keeper.check(now=10**6)
+    assert not usb.ejected_flag(tmp_path).exists()

@@ -62,14 +62,15 @@
 {% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}
 {% macro badge(kind, text) %}<span class="badge {{ kind }}"><span class="dot"></span>{{ text }}</span>{% endmacro %}
 
-{% macro marks(image, back='') %}
+{% macro marks(image, back='', hidden=none) %}
+{% set hidden = image.hidden if hidden is none else hidden %}
 {# favorite and hide buttons of a picture (ADR 0027) #}
 <form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
   {% if image.favorite %}<button type="submit" name="mark" value="unfavorite" class="favorite" aria-pressed="true" title="{{ t('favorite_remove') }}">{{ icon('favorite') }}<span>{{ t('favorite') }}</span></button>
   {% else %}<button type="submit" name="mark" value="favorite" aria-pressed="false" title="{{ t('favorite_add') }}">{{ icon('favorite_off') }}<span>{{ t('favorite') }}</span></button>{% endif %}
 </form>
 <form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
-  {% if image.hidden %}<button type="submit" name="mark" value="unhide">{{ icon('unhide') }}<span>{{ t('hidden_show_one') }}</span></button>
+  {% if hidden %}<button type="submit" name="mark" value="unhide">{{ icon('unhide') }}<span>{{ t('hidden_show_one') }}</span></button>
   {% else %}<button type="submit" name="mark" value="hide" title="{{ t('hide_help') }}">{{ icon('hide') }}<span>{{ t('hide') }}</span></button>{% endif %}
 </form>
 {% endmacro %}

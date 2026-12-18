@@ -1,6 +1,6 @@
 # 0027 – Favorites, hidden pictures, and new pictures more often
 
-- Status: accepted
+- Status: accepted; the part on hidden pictures superseded by 0035
 - Date: 2026-12-17
 
 ## Context

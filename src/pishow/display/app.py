@@ -20,7 +20,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from PIL import Image
@@ -330,12 +330,17 @@ class DisplayApp:
                     picture.paste(qr_img, where, qr_img)
             except Exception:  # the picture is fine; show it without the code
                 log.exception("QR code")
-        if ov.enabled:
+        source = self.cfg.source(row["source_id"])
+        caption = source is not None and source.on_demand  # a picture address: own caption
+        if caption and source.caption or not caption and ov.enabled:
             try:
-                source = self.cfg.source(row["source_id"])
-                values = overlay.values(dict(row), self.lang, source.name if source else "",
-                                        gps_place=ov.gps_place)
-                lines = overlay.render(ov.template, values)
+                if caption:
+                    lines = [x for x in (source.name, self._fetched_text(image_id)) if x]
+                else:
+                    values = overlay.values(dict(row), self.lang,
+                                            source.name if source else "",
+                                            gps_place=ov.gps_place)
+                    lines = overlay.render(ov.template, values)
                 reserve = qr_width if ov.qr_position == ov.position else 0
                 box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background_pct,
                                   (ov.margin_x_pct, ov.margin_y_pct), reserve,
@@ -345,6 +350,19 @@ class DisplayApp:
         if box is not None:
             box = (box[0], (box[1][0] + offset[0], box[1][1] + offset[1]))
         return Prepared(image_id, framed(picture, full, offset), box)
+
+    def _fetched_text(self, image_id: int) -> str:
+        """When a picture address was asked last, for its caption."""
+        found = self.conn.execute("SELECT cached_at FROM images WHERE id = ?",
+                                  (image_id,)).fetchone()
+        if not found or not found[0]:
+            return ""
+        when = datetime.fromtimestamp(found[0])
+        time_text = i18n.format_time(self.lang, when)
+        if when.date() == date.today():
+            return i18n.t(self.lang, "caption_fetched_today", time=time_text)
+        return i18n.t(self.lang, "caption_fetched", time=time_text,
+                      date=i18n.format_date(self.lang, when.date()))
 
     def _on_demand(self, row: Any) -> bool:
         src = self.cfg.source(row["source_id"])
@@ -558,20 +576,25 @@ class DisplayApp:
             ) -> tuple[Image.Image, tuple[int, int], int] | None:
         """Worker thread: the QR code of the web address (RGBA, its opacity as alpha), its
         corner in the visible area and the room it takes at the side edge."""
-        from .render import corner, margins, qr_image
+        from .render import QR_LABEL, corner, margins, qr_image, qr_tile
 
         text = ov.qr_text.strip() or self._web_url()
         if not text:
             return None
-        qr = qr_image(text, round(min(size) * 0.14))
+        qr = qr_image(text, round(min(size) * ov.qr_size_pct / 100))
         if qr is None:
             return None
-        margin_px = margins(size, (ov.margin_x_pct, ov.margin_y_pct))
+        # the address of the web interface: "Live-Info" above it says what it opens
+        qr = qr_tile(qr, "" if ov.qr_text.strip() else QR_LABEL)
+        margin_px = margins(size, (ov.qr_margin_x_pct, ov.qr_margin_y_pct))
         where = corner(size, qr.size, ov.qr_position, margin_px)
         # below 100 % the picture shines through; dark modules stay darker than light ones
         qr = qr.convert("RGBA")
         qr.putalpha(round(255 * min(100, ov.qr_opacity_pct) / 100))
-        return qr, where, qr.width + round(qr.width * 0.1)
+        # room the picture info keeps free beside it in the same corner
+        room = margin_px[0] + qr.width + round(qr.width * 0.1) - margins(
+            size, (ov.margin_x_pct, ov.margin_y_pct))[0]
+        return qr, where, max(0, room)
 
     def _web_url(self) -> str:
         """The address of the web interface, looked up at most once a minute."""

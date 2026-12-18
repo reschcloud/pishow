@@ -559,7 +559,7 @@
   // frame), the browser measures the text. Geometry as in _overlay_diagram.html.
   var diagram = document.querySelector("[data-overlay-diagram]");
   if (diagram) {
-    var W = 160, H = 90, Q = 12.6;
+    var W = 160, H = 90;
     var NS = "http://www.w3.org/2000/svg";
     var field = function (name) { return document.getElementById("f-" + name); };
     var num = function (name, lo, hi, dflt) {
@@ -591,7 +591,12 @@
       var right = /right$/.test(pos), top = /^top/.test(pos);
       var fs = Math.max(3.6, H * num("size_pct", 1, 10, 3) / 100), fs2 = fs * 0.8;
       var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
-      var reserve = qpos === pos ? Q * 1.1 : 0;  // the box moves beside the QR code
+      var Q = H * num("qr_size_pct", 8, 30, 14) / 100;
+      var label = !((field("qr_text") || {}).value || "").trim();  // "Live-Info" above the code
+      var LH = label ? Q * 0.2 : 0;
+      var qmx = num("qr_margin_x_pct", 0, 25, 0) * W / 100, qmy = num("qr_margin_y_pct", 0, 25, 0) * H / 100;
+      // the box moves beside the QR code in the same corner
+      var reserve = qpos === pos ? Math.max(0, qmx + Q * 1.1 - mx) : 0;
       var maxW = Math.max(10, W - 2 * mx - reserve - 1.6 * fs);  // as on the frame: cut with …
       box.querySelectorAll("text").forEach(function (t) { t.remove(); });
       var y = fs * 0.5, width = 0, texts = [];
@@ -620,7 +625,7 @@
         if (right) t.setAttribute("text-anchor", "end"); else t.removeAttribute("text-anchor");
       });
       var bx = right ? W - mx - reserve - BW : mx + reserve, by = top ? my : H - my - BH;
-      var nearX = reserve ? (right ? W - mx : mx) : (right ? bx + BW : bx);
+      var nearX = reserve ? (right ? bx + BW + reserve : bx - reserve) : (right ? bx + BW : bx);
       box.hidden = !lines.length || !enabled;
       set(box, { transform: "translate(" + bx.toFixed(1) + " " + by.toFixed(1) + ")" });
       set(box.querySelector("[data-box-bg]"), {
@@ -629,9 +634,15 @@
       var qr = diagram.querySelector("[data-qr]");
       qr.hidden = qpos === "off";
       set(qr, {
-        transform: "translate(" + (/right$/.test(qpos) ? W - mx - Q : mx) + " " +
-          (/^top/.test(qpos) ? my : H - my - Q) + ")",
+        transform: "translate(" + (/right$/.test(qpos) ? W - qmx - Q : qmx).toFixed(1) + " " +
+          (/^top/.test(qpos) ? qmy : H - qmy - Q - LH).toFixed(1) + ")",
         opacity: (num("qr_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
+      set(qr.querySelector("[data-qr-paper]"), { width: Q.toFixed(1), height: (Q + LH).toFixed(1) });
+      var qrLabel = qr.querySelector("[data-qr-label]");
+      qrLabel.hidden = !label;
+      set(qrLabel, { x: (Q / 2).toFixed(1), y: (LH * 0.8).toFixed(2), "font-size": (Q * 0.13).toFixed(2) });
+      set(qr.querySelector("[data-qr-ink]"), {
+        transform: "translate(0 " + LH.toFixed(2) + ") scale(" + (Q / 12.6).toFixed(3) + ")" });
       set(diagram.querySelector("[data-dim-x]"), {
         x1: right ? W : 0, x2: nearX, y1: by + BH / 2, y2: by + BH / 2 });
       set(diagram.querySelector("[data-dim-y]"), {
@@ -672,8 +683,8 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
     };
     var drag = null;
-    [[box, "position"], [diagram.querySelector("[data-qr]"), "qr_position"]].forEach(function (pair) {
-      var el = pair[0], posName = pair[1];
+    [[box, "position", ""], [diagram.querySelector("[data-qr]"), "qr_position", "qr_"]].forEach(function (pair) {
+      var el = pair[0], posName = pair[1], prefix = pair[2];
       if (!field(posName)) return;
       el.classList.add("draggable");
       el.addEventListener("pointerdown", function (e) {
@@ -683,6 +694,7 @@
         el.setPointerCapture(e.pointerId);
         drag = { el: el, posName: posName, dx: p.x - t.matrix.e, dy: p.y - t.matrix.f, w: r.width, h: r.height };
         el.classList.add("dragging");
+        editing(prefix ? "qr" : "text");  // the fields of what is moved
       });
       el.addEventListener("pointermove", function (e) {
         if (!drag || drag.el !== el) return;
@@ -693,11 +705,16 @@
         var pos = (top ? "top" : "bottom") + "-" + (right ? "right" : "left");
         var other = field(posName === "position" ? "qr_position" : "position");
         // only the box moves beside the QR code when they share a corner
-        var reserve = posName === "position" && other && other.value === pos ? Q * 1.1 : 0;
+        var reserve = 0;
+        if (posName === "position" && other && other.value === pos) {
+          var qrBox = diagram.querySelector("[data-qr]").getBBox();
+          reserve = qrBox.width * 1.1 + num("qr_margin_x_pct", 0, 25, 0) * W / 100;
+        }
         var gapX = (right ? W - x - drag.w : x) - reserve, gapY = top ? y : H - y - drag.h;
         put(posName, pos);
-        put("margin_x_pct", Math.round(Math.min(25, Math.max(0, gapX * 100 / W))));
-        put("margin_y_pct", Math.round(Math.min(25, Math.max(0, gapY * 100 / H))));
+        if (reserve) gapX = num("margin_x_pct", 0, 25, 0) * W / 100;  // beside the code: x stays
+        put(prefix + "margin_x_pct", Math.round(Math.min(25, Math.max(0, gapX * 100 / W))));
+        put(prefix + "margin_y_pct", Math.round(Math.min(25, Math.max(0, gapY * 100 / H))));
       });
       var stop = function () {
         if (drag && drag.el === el) { el.classList.remove("dragging"); drag = null; }
@@ -707,6 +724,33 @@
     });
     var hint = diagram.querySelector("[data-drag-hint]");
     if (hint) hint.hidden = false;
+
+    // which fields show: those of the picture info or those of the QR code
+    var groups = form.querySelectorAll("[data-group]");
+    var toggle = form.querySelector("[data-edit-toggle]");
+    function editing(which) {
+      if (!toggle) return;
+      groups.forEach(function (g) { g.hidden = g.getAttribute("data-group") !== which; });
+      toggle.querySelectorAll("input").forEach(function (i) { i.checked = i.value === which; });
+    }
+    if (toggle) {
+      toggle.hidden = false;
+      toggle.querySelectorAll("input").forEach(function (i) {
+        i.addEventListener("change", function () { if (i.checked) editing(i.value); });
+      });
+      // a field with an error decides; else the picture info
+      var wrong = form.querySelector("[data-group] .has-error");
+      editing(wrong ? wrong.closest("[data-group]").getAttribute("data-group") : "text");
+    }
+    // distances back to the defaults, no box behind the text
+    var reset = form.querySelector("[data-overlay-reset]");
+    if (reset) {
+      reset.hidden = false;
+      reset.addEventListener("click", function () {
+        var values = JSON.parse(reset.getAttribute("data-overlay-reset"));
+        Object.keys(values).forEach(function (k) { put(k, values[k]); });
+      });
+    }
   }
 
   // placeholder chips: a click puts the placeholder into the template where the cursor is
@@ -808,6 +852,8 @@
       var active = rows.filter(function (r) {
         return +r.getAttribute("data-count") > 0 && r.querySelector("[name=sources]").checked;
       });
+      var bar0 = form.querySelector("[data-mix-bar]");
+      if (bar0) bar0.hidden = !active.length;  // no share to draw
       var every = active.filter(function (r) { return +r.querySelector("[data-every]").value > 0; });
       var pool = active.filter(function (r) { return every.indexOf(r) < 0; });
       if (!pool.length) { pool = active; every = []; }
@@ -899,6 +945,14 @@
     back();
     requestAnimationFrame(back);
     window.addEventListener("load", back, { once: true });
+  }
+
+  // wide screens show the sections beside each settings page: open the first one at once
+  if (window.matchMedia && window.matchMedia("(min-width: 900px)").matches) {
+    if (location.pathname === "/settings") location.replace("/settings/slideshow");
+    document.querySelectorAll('.top nav a[href="/settings"]').forEach(function (a) {
+      a.setAttribute("href", "/settings/slideshow");
+    });
   }
 
   // Esc closes the topmost open details element

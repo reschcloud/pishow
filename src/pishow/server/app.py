@@ -124,12 +124,14 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         core.notifier.start()
         core.watcher.start()
         core.sampler.start()
+        core.usb_keeper.start()
         system.sd_notify("READY=1")
         log.info("pishow %s server ready", VERSION)
         yield
         core.updater.stop()
         core.watcher.stop()
         core.sampler.stop()
+        core.usb_keeper.stop()
         core.sync.stop()
 
     static = CachedStatic(directory=str(PACKAGE_DIR / "server" / "static"))

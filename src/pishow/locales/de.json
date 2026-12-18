@@ -182,7 +182,7 @@
   "err_invalid_share_link": "Nextcloud-Freigabe-Link eingeben, z. B. https://cloud.example.org/s/AbCdEf12345.",
   "f_source_min_rating": "Mindestbewertung",
   "h_source_min_rating": "0: alle Bilder. 1 bis 5: nur Bilder mit mindestens so vielen Sternen (aus den Bilddaten, z. B. aus Lightroom oder digiKam).",
-  "f_overlay_qr_position": "QR-Code",
+  "f_overlay_qr_position": "Position",
   "h_overlay_qr_position": "Mit dem Handy den QR-Code scannen, um die Live-Ansicht zu öffnen.",
   "o_qr_position_off": "Aus",
   "o_qr_position_bottom-left": "Unten links",
@@ -250,7 +250,7 @@
   "to_slideshow_settings": "Zu den Diashow-Einstellungen",
   "not_shown_source": "Der Bilderrahmen kann dieses Bild nicht zeigen: Seine Bildquelle ist nicht in der Diashow.",
   "not_shown_broken": "Der Bilderrahmen kann dieses Bild nicht zeigen: Er kann die Datei nicht lesen.",
-  "not_shown_hidden": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es ist ausgeblendet. „{button}“ holt es zurück.",
+  "not_shown_hidden": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es ist ausgeblendet, sein Pfad steht in „Bilder mit diesen Wörtern ausblenden“. „{button}“ holt es zurück.",
   "not_shown_rating": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es hat weniger Sterne, als seine Bildquelle verlangt.",
   "not_shown_excluded": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es enthält ein Wort aus „Bilder mit diesen Wörtern ausblenden“ (Einstellungen › Diashow).",
   "to_source_settings": "Zur Bildquelle",
@@ -479,7 +479,7 @@
   "err_cert_expired": "Das Zertifikat ist abgelaufen.",
   "placeholders_help": "Einen Platzhalter anklicken, um ihn an der Stelle des Cursors einzufügen. Fehlt der Wert bei einem Bild, lässt der Bilderrahmen ihn weg.",
   "f_slideshow_exclude": "Bilder mit diesen Wörtern ausblenden",
-  "h_slideshow_exclude": "Ein Ausdruck pro Zeile. Groß- und Kleinschreibung spielt keine Rolle. Der Bilderrahmen lädt und zeigt kein Bild, dessen Dateiname, Ordner oder Bildinfo den Ausdruck enthält. Bei Bildquellen im Netz kennt er die Bildinfo erst nach dem ersten Laden.",
+  "h_slideshow_exclude": "Ein Ausdruck pro Zeile; Groß- und Kleinschreibung spielt keine Rolle. Ein Bild wird ausgeblendet, wenn sein Dateiname, Ordner oder seine Bildinfo die ganze Zeile enthält. Beispiel: „Urlaub Norwegen“ blendet „Urlaub Norwegen 2019“ aus, aber weder „Urlaub“ allein noch „Urlaub in Norwegen“. Eine Zeile kann auch Teil eines Worts sein: „Rad“ blendet auch „Fahrrad“ aus. „Ausblenden“ in der Live-Ansicht fügt den Pfad eines Bilds hinzu. Bei Bildquellen im Netz kennt der Bilderrahmen die Bildinfo erst nach dem ersten Laden.",
   "h_overlay_margin_x_pct": "In Prozent der Bildschirmbreite.",
   "overlay_diagram_sample": "Text mit Beispieldaten",
   "overlay_diagram_drag": "Bildinfo oder QR-Code mit der Maus oder dem Finger verschieben.",
@@ -517,7 +517,7 @@
   "cache_on_card": "SD-Karte",
   "cache_on_drive": "USB-Laufwerk {path}",
   "cache_drive_missing": "Laufwerk nicht gefunden. Der Bilderrahmen verwendet die SD-Karte.",
-  "cache_drive_not_mounted": "Cache-Laufwerk nicht in Verwendung. Der Bilderrahmen verwendet die SD-Karte.",
+  "cache_drive_not_mounted": "Cache-Laufwerk nicht in Verwendung. Der Bilderrahmen verwendet so lange die SD-Karte und versucht von selbst, das Laufwerk wieder zu verwenden.",
   "cache_drive_not_writable": "Der Benutzer pishow darf auf dem Laufwerk nicht schreiben. Der Bilderrahmen verwendet die SD-Karte.",
   "cache_title": "Cache",
   "cache_help": "Bilder aus dem Netz bleiben gespeichert und erscheinen auch ohne Internet. Der Bilderrahmen speichert sie nur so groß wie der Bildschirm. So passen etwa 10-mal mehr Bilder in den Speicher. Die nächsten Bilder lädt er schon während des aktuellen Bildes.",
@@ -604,7 +604,8 @@
         "Die Bildquelle ist maßgeblich: Ein Bild, das dort gelöscht wird, löscht der Bilderrahmen beim nächsten Abgleich auch. Ein Dropbox-Link kann solche Bilder auf dem Bilderrahmen behalten (Einstellung der Bildquelle). Beim Löschen einer Bildquelle löscht der Bilderrahmen auch ihre Bilder.",
         "Dropbox-Link: den Ordner mit „Jeder mit dem Link“ teilen und den Link einfügen. Der Bilderrahmen lädt den ganzen Ordner bei jedem Abgleich.",
         "Bild-Adresse: die Adresse eines einzelnen Bildes, z. B. einer Webcam. Der Bilderrahmen lädt es kurz bevor er es zeigt.",
-        "Mindestbewertung: pro Bildquelle nur Bilder mit mindestens so vielen Sternen zeigen."
+        "Mindestbewertung: pro Bildquelle nur Bilder mit mindestens so vielen Sternen zeigen.",
+        "Bildadresse (Webcam): Der Bildschirm zeigt den Namen der Bildquelle und wann der Bilderrahmen das Bild abgerufen hat, nicht die Bildinfo. Das lässt sich auf der Seite der Bildquelle ausschalten."
       ],
       "after": [
         "Google Fotos, Google Drive, iCloud, OneDrive und Amazon Photos sind nicht eingebaut. Ihre Links funktionieren nur mit Konto oder API-Schlüssel. Andere Möglichkeit: Mit der App des Dienstes einen Ordner auf einen Computer oder ein NAS abgleichen. Diesen Ordner als Bildquelle „Netzwerkfestplatte (NAS) oder Windows-PC“ hinzufügen."
@@ -632,7 +633,7 @@
         "Die Liste zeigt rechts den ungefähren Anteil jeder Bildquelle. Er ändert sich beim Einstellen sofort.",
         "Ausblenden: Bilder, deren Dateiname, Ordner oder Bildinfo einen der Ausdrücke enthält, zeigt der Bilderrahmen nicht. Groß- und Kleinschreibung zählt nicht.",
         "Favoriten: Das Herz in der Live-Ansicht oder auf der Bildseite antippen. Einstellungen › Diashow legt fest, wie oft sie kommen.",
-        "Bild ausblenden: „Ausblenden“ in der Live-Ansicht oder auf der Bildseite. Einstellungen › Diashow › Ausgeblendete Bilder zeigt sie wieder.",
+        "Ein Bild ausblenden: „Ausblenden“ in der Live-Ansicht oder auf der Bildseite. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“. Zum Zurückholen die Zeile dort löschen oder auf der Bildseite „Wieder zeigen“ wählen.",
         "Neue Bilder öfter zeigen: Einstellungen › Diashow › Neue Bilder."
       ],
       "links": [
@@ -658,7 +659,8 @@
       ],
       "items": [
         "Ort: aus der Bildinfo (XMP/IPTC) oder, ohne sie, der nächste Ort zur GPS-Position. Der Bilderrahmen ermittelt ihn selbst, ohne Internet (Daten: GeoNames, CC BY 4.0).",
-        "Schriftart und fette Schrift der Bildinfo: Einstellungen › Bildinfo › Schriftart. Die Zeichnung zeigt die Schriftart."
+        "Schriftart und fette Schrift der Bildinfo: Einstellungen › Bildinfo › Schriftart. Die Zeichnung zeigt die Schriftart.",
+        "Bildinfo und QR-Code haben jeweils eine eigene Ecke, eigene Abstände und eine eigene Größe. Mit „Bearbeiten“ zwischen beiden wechseln oder sie in der Zeichnung verschieben. „Abstände und Hintergrund zurücksetzen“ stellt 6 % und 8 % und keinen Kasten ein. „Live-Info“ über dem QR-Code sagt, dass er die Live-Ansicht öffnet."
       ]
     },
     {
@@ -826,7 +828,7 @@
   "notify_missing": "Zuerst das Bot-Token eingeben. Dann dem Bot in Telegram eine Nachricht senden.",
   "msg_notify_test_sent": "Testnachricht gesendet. In Telegram nachsehen.",
   "usb_title": "USB-Laufwerk für den Cache",
-  "usb_help": "Ein USB-Stick oder eine USB-Festplatte hält den Cache von der SD-Karte fern. Der Bilderrahmen löscht das Laufwerk und verwendet es nur für den Cache. Ist das Laufwerk eingesteckt, verwendet der Bilderrahmen es sofort; ohne Laufwerk verwendet er die SD-Karte.",
+  "usb_help": "Ein USB-Stick oder eine USB-Festplatte hält den Cache von der SD-Karte fern. Der Bilderrahmen löscht das Laufwerk und verwendet es nur für den Cache. Wenn das Laufwerk eingesteckt ist, verwendet der Bilderrahmen immer das Laufwerk; nur ohne Laufwerk die SD-Karte. Kommt das Laufwerk zurück, verwendet er es von selbst wieder.",
   "usb_drive": "USB-Laufwerk",
   "usb_state_cache": "Cache-Laufwerk, in Verwendung",
   "usb_state_cache_off": "Cache-Laufwerk, nicht in Verwendung",
@@ -851,9 +853,9 @@
   "usb_err_other_cache": "Ein anderes Cache-Laufwerk ist angeschlossen. Es zuerst ausstecken.",
   "usb_err_too_small": "Das Laufwerk ist zu klein (unter 1 GB).",
   "usb_err_failed": "Löschen fehlgeschlagen. Das Laufwerk aus- und wieder einstecken und erneut versuchen.",
-  "usb_err_mount_failed": "Das Laufwerk konnte nicht verwendet werden. Das Laufwerk aus- und wieder einstecken.",
+  "usb_err_mount_failed": "Das Laufwerk konnte nicht verwendet werden. Der Bilderrahmen hat das Dateisystem geprüft und repariert. Das Laufwerk aus- und wieder einstecken oder neu formatieren.",
   "usb_err_unavailable": "Hier nicht möglich: Die Installation ist unvollständig.",
-  "usb_replug_help": "Wenn das nicht hilft: Das Laufwerk aus- und wieder einstecken.",
+  "usb_replug_help": "„Wieder verwenden“ prüft und repariert das Laufwerk. Der Bilderrahmen versucht das auch selbst alle 10 Minuten. Nur wenn das nicht hilft: Das Laufwerk aus- und wieder einstecken.",
   "uploads_title": "Hochgeladene Bilder",
   "uploads_help": "Die zu löschenden Bilder auswählen. Bilder anderer Bildquellen ändern sich hier nicht.",
   "uploads_delete": "Ausgewählte Bilder löschen",
@@ -884,14 +886,8 @@
   "favorite_add": "Dieses Bild öfter zeigen",
   "favorite_remove": "Aus den Favoriten entfernen",
   "hide": "Ausblenden",
-  "hide_help": "Der Bilderrahmen zeigt dieses Bild nicht mehr.",
+  "hide_help": "Der Bilderrahmen zeigt dieses Bild nicht mehr. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“ (Einstellungen › Diashow).",
   "hidden_show_one": "Wieder zeigen",
-  "hidden_title": "Ausgeblendete Bilder",
-  "hidden_help": "Der Bilderrahmen zeigt diese Bilder nicht. Bilder auswählen, um sie wieder zu zeigen.",
-  "hidden_show": "Wieder zeigen",
-  "hidden_none": "Keine ausgeblendeten Bilder.",
-  "hidden_link": "Ausgeblendete Bilder ({n})",
-  "msg_hidden_shown": "{n} Bilder werden wieder gezeigt.",
   "msg_hidden_shown_1": "1 Bild wird wieder gezeigt.",
   "cpu_use": "CPU",
   "cpu_hot": "heiß",
@@ -935,5 +931,17 @@
   "order_start_help": "Beim ersten Bild, jedes Mal wenn der Bilderrahmen startet (Einschalten, Neustart, Update). Danach Bild für Bild. Nach dem letzten Bild beginnt sie von vorn.",
   "order_start_help_on_this_day": "Bei jedem Start des Bilderrahmens und in jeder neuen Runde kommen zuerst die Bilder von diesem Tag in früheren Jahren. Die anderen Bilder folgen zufällig.",
   "mix_how": "Wie werden die Anteile berechnet?",
-  "cert_formats": "Format: PEM (.pem, .crt, .cer, Schlüssel auch .key). DER und PKCS#12 (.pfx, .p12) sind nicht möglich."
+  "cert_formats": "Format: PEM (.pem, .crt, .cer, Schlüssel auch .key). DER und PKCS#12 (.pfx, .p12) sind nicht möglich.",
+  "caption_fetched_today": "Abgerufen um {time}",
+  "caption_fetched": "Abgerufen am {date}, {time}",
+  "f_source_caption": "Name und Abrufzeit zeigen",
+  "h_source_caption": "Auf dem Bildschirm statt der Bildinfo: der Name dieser Bildquelle und wann der Bilderrahmen das Bild abgerufen hat. Position, Größe und Schrift kommen aus Einstellungen › Bildinfo.",
+  "overlay_edit": "Bearbeiten",
+  "overlay_edit_text": "Bildinfo",
+  "overlay_edit_qr": "QR-Code",
+  "overlay_reset": "Abstände und Hintergrund zurücksetzen",
+  "f_overlay_qr_margin_x_pct": "Abstand zum Seitenrand",
+  "f_overlay_qr_margin_y_pct": "Abstand zum oberen oder unteren Rand",
+  "f_overlay_qr_size_pct": "Größe",
+  "h_overlay_qr_size_pct": "Seite des QR-Codes in % der kürzeren Seite des Bildschirms."
 }
