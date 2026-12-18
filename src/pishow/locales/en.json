@@ -368,8 +368,8 @@
   "tls_fingerprint": "Fingerprint",
   "tls_fingerprint_help": "At the first visit, the browser warns. This is normal for this frame: select “Advanced” and then “Continue to …”. If the fingerprint in the warning is the same, the connection goes to this frame.",
   "s_api": "API",
+  "s_api_text": "API token and commands for scripts",
   "api_intro": "With these commands, scripts and home automation (for example Home Assistant) control the frame. The lines are ready for this frame: copy them and run them in a terminal.",
-  "api_token_where": "Commands with a token need the API token. It is under Settings › System › For experts:",
   "api_open_control": "Without sign-in, viewing and control are allowed: these commands need no token. Change this under",
   "api_open_view": "Without sign-in, only viewing is allowed: control commands need the token. Change this under",
   "api_open_off": "Without sign-in, nothing is allowed: all commands need the token. Change this under",
@@ -784,8 +784,8 @@
       "id": "api",
       "title": "API and home automation",
       "text": [
-        "With the REST API, scripts and home automation control the frame: next, back, pause, screen on and off, read again, restart, shut down. Settings › System › For experts shows the most important commands to copy.",
-        "With the API token (Settings › System), everything is allowed. The API uses only HTTPS. With the certificate of the frame, curl needs -k for this."
+        "With the REST API, scripts and home automation control the frame: next, back, pause, screen on and off, read again, restart, shut down. Settings › API shows the token and the most important commands to copy.",
+        "With the API token (Settings › API), everything is allowed. The API uses only HTTPS. With the certificate of the frame, curl needs -k for this."
       ],
       "links": [
         [
@@ -808,7 +808,6 @@
   "updates_title": "Updates",
   "security_title": "Access and password",
   "advanced": "For experts",
-  "api_link": "Commands for scripts and home automation",
   "f_system_cache_size": "Size",
   "o_cache_size_auto": "Automatic (now {size})",
   "o_cache_size_custom": "Custom size",

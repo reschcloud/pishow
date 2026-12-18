@@ -266,15 +266,9 @@
   <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('change_password') }}</span></button></div>
 </form>
 </section>
-<details class="card advanced"{% if errors.cert or message in ('cert_installed', 'cert_reset', 'token_renewed') %} open{% endif %}>
-  <summary><h2>{{ t('advanced') }}</h2></summary>
-<section class="sub">
-  <h3>{{ t('api_token') }} {{ m.info(t('api_token_help'), 'api') }}</h3>
-  <p><code class="token" data-secret tabindex="0" title="{{ t('token_show') }}">{{ token }}</code></p>
-  <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
-  <p><a href="/settings/api">{{ icon('code') }} {{ t('api_link') }}</a></p>
-</section>
 {% if tls_info %}
+<details class="card advanced"{% if errors.cert or message in ('cert_installed', 'cert_reset') %} open{% endif %}>
+  <summary><h2>{{ t('advanced') }}</h2></summary>
 <section class="sub" id="certificate">
   <h3>{{ t('cert_title') }}</h3>
   <dl class="meta">
@@ -297,6 +291,6 @@
   <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('cert_reset_confirm') }}"><input type="hidden" name="form" value="certificate_reset"><button type="submit">{{ icon('reboot') }}<span>{{ t('cert_reset') }}</span></button></form>
   {% endif %}
 </section>
-{% endif %}
 </details>
+{% endif %}
 {% endblock %}

@@ -368,8 +368,8 @@
   "tls_fingerprint": "Fingerabdruck",
   "tls_fingerprint_help": "Beim ersten Aufruf warnt der Browser. Das ist bei diesem Bilderrahmen normal: „Erweitert“ und dann „Weiter zu …“ wählen. Ist der Fingerabdruck in der Warnung gleich, besteht die Verbindung zu diesem Bilderrahmen.",
   "s_api": "API",
+  "s_api_text": "API-Token und Befehle für Skripte",
   "api_intro": "Mit diesen Befehlen steuern Skripte und Hausautomation (z. B. Home Assistant) den Bilderrahmen. Die Zeilen passen für diesen Bilderrahmen: kopieren und im Terminal ausführen.",
-  "api_token_where": "Befehle mit Token brauchen das API-Token. Es steht unter Einstellungen › System › Für Fortgeschrittene:",
   "api_open_control": "Ohne Anmeldung sind Ansehen und Steuern erlaubt: Diese Befehle brauchen kein Token. Ändern unter",
   "api_open_view": "Ohne Anmeldung ist nur Ansehen erlaubt: Steuerbefehle brauchen das Token. Ändern unter",
   "api_open_off": "Ohne Anmeldung ist nichts erlaubt: Alle Befehle brauchen das Token. Ändern unter",
@@ -784,8 +784,8 @@
       "id": "api",
       "title": "API und Hausautomation",
       "text": [
-        "Mit der REST-API steuern Skripte und Hausautomation den Bilderrahmen: weiter, zurück, Pause, Bildschirm ein und aus, neu lesen, neu starten, ausschalten. Einstellungen › System › Für Fortgeschrittene zeigt die wichtigsten Befehle zum Kopieren.",
-        "Mit dem API-Token (Einstellungen › System) ist alles erlaubt. Die API läuft nur über HTTPS. Mit dem eigenen Zertifikat des Bilderrahmens braucht curl -k."
+        "Mit der REST-API steuern Skripte und Hausautomation den Bilderrahmen: weiter, zurück, Pause, Bildschirm ein und aus, neu lesen, neu starten, ausschalten. Einstellungen › API zeigt das Token und die wichtigsten Befehle zum Kopieren.",
+        "Mit dem API-Token (Einstellungen › API) ist alles erlaubt. Die API läuft nur über HTTPS. Mit dem eigenen Zertifikat des Bilderrahmens braucht curl -k."
       ],
       "links": [
         [
@@ -808,7 +808,6 @@
   "updates_title": "Updates",
   "security_title": "Zugang und Passwort",
   "advanced": "Für Fortgeschrittene",
-  "api_link": "Befehle für Skripte und Hausautomation",
   "f_system_cache_size": "Größe",
   "o_cache_size_auto": "Automatisch (jetzt {size})",
   "o_cache_size_custom": "Eigene Größe",

@@ -2,13 +2,13 @@
 
 Base: `https://<pi>/api/v1` (over HTTP, GET answers 308 to HTTPS and other methods 403;
 ADR 0019). All
-answers are JSON unless noted. Settings › System › For experts › Commands lists the most used commands ready to copy.
+answers are JSON unless noted. Settings › API shows the token and lists the most used commands ready to copy.
 
 ## Authentication
 
 | Level | How | Allows |
 |---|---|---|
-| admin | header `Authorization: Bearer <token>` (Settings › System › API token, or `sudo pishow token`), or a signed-in browser session | everything |
+| admin | header `Authorization: Bearer <token>` (Settings › API token, or `sudo pishow token`), or a signed-in browser session | everything |
 | control | without sign-in, if Settings › System › "Without sign-in" is "View and control" (default) | view + slideshow and display control |
 | view | without sign-in, if that setting is "View pictures" | reading status and images |
 

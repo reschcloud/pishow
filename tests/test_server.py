@@ -879,15 +879,42 @@ def test_a_broken_certificate_pair_is_replaced_at_start(paths, tmp_path):
 def test_system_page_groups_and_automatic_cache_size(client, paths):
     login(client)
     page = client.get("/settings/system").text
-    assert '<details class="card advanced"' in page and 'href="/settings/api"' in page
     assert 'data-show-when="cache=on&amp;cache_size=custom"' in page
-    assert 'href="/settings/api"' not in client.get("/settings").text  # not a main topic
+    assert '<details class="card advanced"' not in page  # HTTPS is off: no certificate section
+    assert "data-secret" not in page and "data-show-when=\"cache=on\"" in page
+    settings = client.get("/settings").text
+    assert settings.index('href="/settings/api"') < settings.index('href="/settings/system"')
     client.post("/settings/system", headers=ORIGIN, data={
         "form": "cache", "cache": "on", "cache_size": "custom", "cache_gb": "3"})
     assert config.load(paths.config_file).system.cache_gb == 3
     client.post("/settings/system", headers=ORIGIN, data={
         "form": "cache", "cache": "on", "cache_size": "auto", "cache_gb": "3"})
     assert config.load(paths.config_file).system.cache_gb == 0
+
+
+def test_api_token_lives_on_api_page_and_can_be_renewed(client, paths):
+    from pishow.credentials import CredentialStore
+
+    login(client)
+    old = CredentialStore(paths.credentials_file).load().api_token
+    system = client.get("/settings/system").text
+    assert old not in system and 'value="token"' not in system
+    page = client.get("/settings/api").text
+    assert old in page and 'action="/settings/api"' in page
+    assert 'href="/settings/api" aria-current="page"' in page
+    assert page.index('href="/settings/api"') < page.index('href="/settings/system"')
+    r = client.post("/settings/api", headers=ORIGIN, data={"form": "token"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/api?msg=token_renewed"
+    new = CredentialStore(paths.credentials_file).load().api_token
+    assert new != old
+    page = client.get(r.headers["location"]).text
+    assert new in page and "New API token created." in page and "data-flash" in page
+    assert client.get("/api/v1/config", headers={"Authorization": f"Bearer {old}"}
+                      ).status_code == 401
+    assert client.get("/api/v1/config", headers={"Authorization": f"Bearer {new}"}
+                      ).status_code == 200
+    assert client.post("/settings/api", headers=ORIGIN, data={"form": "other"}).status_code == 400
 
 
 def test_cache_scaling_and_jpeg_quality_settings(client, paths):

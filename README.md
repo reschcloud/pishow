@@ -120,7 +120,7 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   can dim the picture at night. On a Raspberry Pi 5 it can also put the whole Pi to sleep
   while the display is off ([Sleep](#sleep-raspberry-pi-5)).
 - REST API for scripts and home automation, including shutdown and restart
-  ([docs/api.md](docs/api.md)); Settings › System › For experts › Commands lists the most used commands ready to copy.
+  ([docs/api.md](docs/api.md)); Settings › API shows the token and lists the most used commands ready to copy.
 - Large remote folders: the frame reads only the list and loads each picture when it
   needs it, by default scaled to the screen, into a cache on the SD card or a USB stick
   with a size you set; scaling and JPEG quality are settings ([Cache](#cache)). Its use
@@ -310,7 +310,7 @@ switches back to the previously installed version (the last three are kept).
 All pages and the API work only over HTTPS; `http://…` forwards there. The Pi creates
 its own certificate at the first start (valid 10 years, renewed by itself). Browsers do
 not know it and warn once per device: compare the fingerprint under **Settings › System ›
-HTTPS certificate** and accept it. Scripts use `curl -k` (see Settings › System › For experts). To avoid
+HTTPS certificate** and accept it. Scripts use `curl -k` (see Settings › API). To avoid
 the warning, upload your own certificate and key (PEM) on the same page, for example from
 your own certificate authority for the name of the frame.
 

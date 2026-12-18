@@ -877,9 +877,6 @@ async def system_page(request: Request) -> Response:
             await run_in_threadpool(cache.clear, c.conn)
             await run_in_threadpool(_remove_cache_strays, c)
             message = "cache_cleared"
-        elif what == "token":
-            c.credentials.update(api_token=new_token())
-            message = "token_renewed"
         elif what in ("notify", "notify_test"):
             notify_cfg, errors = forms.parse(form, config_mod.Notify, NOTIFY_FIELDS, cfg.notify)
             shown_notify = notify_cfg
@@ -996,7 +993,6 @@ async def system_page(request: Request) -> Response:
                   system_language=cfg.system.language,
                   info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
                   perf=perf, span=span, message_at=message_at, usage=_usage(info, cache_info, perf),
-                  token=c.credentials.load().api_token,
                   auto_updates=auto_updates, self_update=self_update,
                   update_fields=update_fields, name_fields=name_fields,
                   notify_fields=notify_fields, notify_error=notify_error,
@@ -1095,7 +1091,7 @@ async def _nothing(value: Any) -> Any:
 # results of the forms of Settings › System, shown after the redirect (?msg=)
 SYSTEM_MESSAGES = {
     "saved", "password_changed", "cert_installed", "cert_reset", "cache_cleared",
-    "token_renewed", "notify_test_sent", "usb_formatted", "usb_ejected", "usb_mounted",
+    "notify_test_sent", "usb_formatted", "usb_ejected", "usb_mounted",
     "self_update_started", "self_update_running", "self_update_failed", "self_update_none",
     "self_update_disk_full",
     "update_checked", "self_update_due", "poweroff_started", "reboot_started",
@@ -1260,10 +1256,20 @@ API_COMMANDS = [
 ]
 
 
+API_MESSAGES = {"token_renewed"}
+
+
 async def api_page(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
-    cfg = core(request).config()
+    c = core(request)
+    if request.method == "POST":
+        form = await request.form()
+        if form.get("form") != "token":
+            raise HTTPException(400)
+        await run_in_threadpool(c.credentials.update, api_token=new_token())
+        return _redirect("/settings/api?msg=token_renewed")
+    cfg = c.config()
     host = request.url.hostname or "pishow.local"
     if ":" in host:
         host = f"[{host}]"
@@ -1283,7 +1289,10 @@ async def api_page(request: Request) -> Response:
         else:
             cmd = f'curl {insecure}{verb}-H "Authorization: Bearer $TOKEN" {base}{path}'
         rows.append((key, cmd, anonymous))
-    return render(request, "api.html", rows=rows, level=level, has_https=has_https)
+    message = request.query_params.get("msg", "")
+    message = message if message in API_MESSAGES else ""
+    return render(request, "api.html", rows=rows, level=level, has_https=has_https,
+                  token=c.credentials.load().api_token, message=message)
 
 
 routes = [
@@ -1305,7 +1314,7 @@ routes = [
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),
     Route("/settings/system/backup", system_backup, methods=["POST"]),
-    Route("/settings/api", api_page),
+    Route("/settings/api", api_page, methods=["GET", "POST"]),
     Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
     Route("/settings/overlay/sample", overlay_sample),
     Route("/settings/{section}", section, methods=["GET", "POST"]),
