@@ -252,6 +252,7 @@ def test_security_headers(client):
     # toasts sit at the bottom right on wide screens (centered on phones)
     css = client.get("/static/app.css").text
     assert "@media (min-width: 761px)" in css and "left: auto; right: 20px; transform: none;" in css
+    assert ".marks { justify-content: center; }" in css
     js = client.get("/static/app.js").text
     assert 'data-download' in js and "body.append(button.name, button.value)" in js
 

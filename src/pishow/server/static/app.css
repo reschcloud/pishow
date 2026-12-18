@@ -429,6 +429,7 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
   .usage-bar { grid-column: 1 / -1; grid-row: 2; }
   .toast { bottom: 5.5rem; }  /* above the sticky live-view buttons */
   .controls { justify-content: center; position: sticky; bottom: .5rem; }
+  .marks { justify-content: center; }
   .edges-grid { grid-template-columns: 1fr 1fr; grid-template-areas: "screen screen" "top bottom" "left right"; }
   .edge-top, .edge-bottom { width: auto; justify-self: stretch; }
   .appearance { grid-template-columns: 1fr; }
