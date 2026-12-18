@@ -6,19 +6,46 @@ import os
 import sys
 import threading
 import time
+import urllib.request
+import zipfile
 
 import pytest
 
 from pishow import config, db
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
-from pishow.sources import rclone, sync
+from pishow.sources import download, rclone, sync
 
 from .conftest import make_jpeg
 
 # a full copy (Dropbox link); remote folders use the cache (see test_cache.py)
 SRC = config.Source(id="cloud", name="Cloud", type="dropbox_link",
                     url="https://www.dropbox.com/scl/fo/abc/xyz?rlkey=1")
+
+
+def test_picture_redirects_keep_credentials_only_on_the_same_origin():
+    handler = download._PictureRedirect()
+    request = urllib.request.Request("https://camera.invalid/picture.jpg",
+                                     headers={"Authorization": "Basic test", "If-None-Match": "x"})
+    same = handler.redirect_request(request, None, 302, "", {},
+                                    "https://camera.invalid:443/current.jpg")
+    assert same.get_header("Authorization") == "Basic test"
+    other = handler.redirect_request(request, None, 302, "", {}, "https://cdn.invalid/current.jpg")
+    assert other.get_header("Authorization") is None
+    assert other.get_header("If-none-match") is None
+    assert handler.redirect_request(request, None, 302, "", {},
+                                    "http://camera.invalid/current.jpg") is None
+
+
+def test_dropbox_unzip_respects_the_total_budget(tmp_path):
+    archive = tmp_path / "photos.zip"
+    dest = tmp_path / "photos"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr("first.jpg", b"1" * 100)
+        zf.writestr("second.jpg", b"2" * 100)
+    with pytest.raises(download.DownloadError, match="library_full"):
+        download._unzip(archive, dest, max_file=100, budget=150)
+    assert not dest.exists()  # no picture was replaced before the budget check
 
 
 @pytest.fixture

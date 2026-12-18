@@ -32,6 +32,7 @@ THUMB_PX = 480
 PREVIEW_PX = {"t": THUMB_PX, "l": 1600, "s": 160, "m": 960}
 PREVIEW_FROM = {"s": ("t", "l"), "m": ("l",)}
 META_REV = 2  # raise when read_metadata learns new fields: rows are read again
+SCAN_BATCH = 500
 LARGE_PX = PREVIEW_PX["l"]
 _SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
 
@@ -70,6 +71,20 @@ class ScanResult:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _mark_seen(conn: sqlite3.Connection, scan: int, ids: list[int]) -> None:
+    if not ids:
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.executemany("UPDATE images SET scan = ? WHERE id = ?",
+                         ((scan, image_id) for image_id in ids))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    ids.clear()
 
 
 def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
@@ -129,6 +144,7 @@ class Indexer:
     def _scan(self, cfg: Config, only: str | None, settle_s: float = 0) -> ScanResult:
         result = ScanResult()
         settled_before = time.time() - settle_s if settle_s else None
+        max_bytes = cfg.system.max_file_mb * 1024**2
         conn = self.conn
         # every source, also those left out of the slideshow: they keep their rows
         # (favorites, hidden pictures) and the slideshow settings show their count
@@ -156,16 +172,26 @@ class Indexer:
                 conn.execute("UPDATE images SET scan = ? WHERE source_id = ?", (scan, src.id))
                 continue
             new_thumbs: list[tuple[int, Path]] = []
+            seen_ids: list[int] = []
+            indexed = {r["path"]: r for r in conn.execute(
+                "SELECT id, path, size, mtime, meta_rev FROM images WHERE source_id = ?",
+                (src.id,))}
             for full, st in _walk(root):
+                if st.st_size > max_bytes:
+                    continue
                 result.seen += 1
-                existing = conn.execute(
-                    "SELECT id, size, mtime, meta_rev FROM images WHERE path = ?", (str(full),)
-                ).fetchone()
+                existing = indexed.get(str(full))
+                if existing is None:  # an overlapping folder may already own the path
+                    existing = conn.execute(
+                        "SELECT id, size, mtime, meta_rev FROM images WHERE path = ?", (str(full),)
+                    ).fetchone()
                 unsettled = settled_before is not None and st.st_mtime > settled_before
                 same_file = existing is not None and (existing["size"] == st.st_size
                                                       and existing["mtime"] == st.st_mtime)
                 if existing and (unsettled or (same_file and existing["meta_rev"] >= META_REV)):
-                    conn.execute("UPDATE images SET scan = ? WHERE id = ?", (scan, existing["id"]))
+                    seen_ids.append(existing["id"])
+                    if len(seen_ids) >= SCAN_BATCH:
+                        _mark_seen(conn, scan, seen_ids)
                     continue
                 if unsettled:
                     continue
@@ -179,6 +205,7 @@ class Indexer:
                     preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
                 if outcome != "broken":
                     new_thumbs.append((image_id, full))
+            _mark_seen(conn, scan, seen_ids)
             gone = conn.execute(
                 "SELECT id FROM images WHERE source_id = ? AND scan != ?", (src.id, scan)
             ).fetchall()

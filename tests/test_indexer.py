@@ -45,6 +45,16 @@ def test_missing_folder_keeps_rows(paths, tmp_path):
     assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 3
 
 
+def test_unchanged_scan_marks_rows_in_one_transaction(paths, tmp_path):
+    _, cfg, idx = setup(paths, tmp_path)
+    idx.scan(cfg)
+    statements = []
+    idx.conn.set_trace_callback(statements.append)
+    idx.scan(cfg)
+    assert statements.count("BEGIN IMMEDIATE") == statements.count("COMMIT") == 1
+    assert not any("WHERE path =" in sql for sql in statements)
+
+
 def test_switched_off_source_keeps_its_rows_until_it_is_deleted(paths, tmp_path):
     _photos, cfg, idx = setup(paths, tmp_path)
     idx.scan(cfg)

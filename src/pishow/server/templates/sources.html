@@ -5,7 +5,7 @@
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_sources') }}</h1>
 {% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_uploaded', n=saved | length) }}</span></p>{% endif %}
-{% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error) }}<br>{% endfor %}</span></div>{% endif %}
+{% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error, mb=upload_mb) }}<br>{% endfor %}</span></div>{% endif %}
 {% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam'} %}
 {% if rows %}
 <ul class="menu card">
@@ -26,7 +26,7 @@
 <p class="muted">{{ t('no_sources') }}</p>
 {% endif %}
 <form {{ no_pm }} method="post" action="/settings/sources" enctype="multipart/form-data" class="card form" id="upload" data-dropzone>
-  <h2>{{ t('upload') }} {{ m.info(t('upload_help', n=max_files), 'sources') }}</h2>
+  <h2>{{ t('upload') }} {{ m.info(t('upload_help', n=max_files, mb=upload_mb), 'sources') }}</h2>
   <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required></div>
   <div class="actions"><button type="submit" class="primary">{{ icon('add') }}<span>{{ t('upload_button') }}</span></button>{% if uploaded %}<a class="button" href="/settings/uploads">{{ icon('images') }}<span>{{ t('uploads_manage', n=uploaded) }}</span></a>{% endif %}</div>
 </form>

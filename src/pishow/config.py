@@ -269,7 +269,7 @@ def _coerce(f: Any, value: Any, name: str) -> Any:
             if isinstance(value, str):
                 value = [v for v in (x.strip() for x in value.split(",")) if v]
             value = [str(v) for v in value]
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ConfigError(name, "invalid") from exc
     meta = f.metadata
     if "choices" in meta and value not in meta["choices"]:
@@ -302,7 +302,7 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
     overlay = data.get("overlay")
     if isinstance(overlay, dict) and "background" in overlay and "background_pct" not in overlay:
         overlay = dict(overlay)
-        with contextlib.suppress(TypeError, ValueError):
+        with contextlib.suppress(TypeError, ValueError, OverflowError):
             overlay["background_pct"] = round(float(overlay.pop("background")) * 100)
         data = {**data, "overlay": overlay}
     show = data.get("slideshow")
@@ -350,6 +350,11 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
 
 def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
     """Build a Config. ``strict``: raise ConfigError instead of falling back to defaults."""
+    if "sources" in data and not isinstance(data["sources"], list):
+        if strict:
+            raise ConfigError("sources", "invalid")
+        log.warning("config: sources must be a list – ignoring them")
+        data = {**data, "sources": []}
     data = _legacy(data, strict)
     cfg = Config()
     for section in ("slideshow", "overlay", "display", "companion", "system", "notify"):
@@ -357,9 +362,13 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
         if isinstance(raw, dict):
             cls = type(getattr(cfg, section))
             setattr(cfg, section, _build(cls, raw, f"{section}.", strict))
+        elif strict and section in data:
+            raise ConfigError(section, "invalid")
     seen: set[str] = set()
     for i, raw in enumerate(data.get("sources") or []):
         if not isinstance(raw, dict):
+            if strict:
+                raise ConfigError(f"sources.{i}", "invalid")
             continue
         try:
             src = _build(Source, raw, f"sources.{i}.", strict=True)
@@ -402,11 +411,19 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
     if src.type == "dropbox_link":
         from pishow.sources.download import dropbox_url
 
-        if dropbox_url(src.url) is None:
+        try:
+            direct = dropbox_url(src.url)
+        except ValueError:
+            direct = None
+        if direct is None:
             raise ConfigError("url", "invalid_dropbox_link")
     if src.type == "image_url":
-        parts = urlsplit(src.url.strip())
-        if parts.scheme not in ("http", "https") or not parts.hostname:
+        try:
+            parts = urlsplit(src.url.strip())
+            valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
+        except ValueError:
+            valid = False
+        if not valid:
             raise ConfigError("url", "invalid_image_url")
     elif src.remote and src.interval_min < MIN_INTERVAL_MIN:
         raise ConfigError("interval_min", "interval_too_short")

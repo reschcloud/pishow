@@ -140,6 +140,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   ADR 0020)
   (`wifi.py`, plus `pishow-wifi.timer` running `pishow-wifi auto`, ADR 0016), udev rule for fb blanking, and the boot-time password
   reset from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
+  The service environment is root-owned `/etc/pishow.env` (ADR 0039), separate from
+  application files. Only documented, validated values migrate from the old file.
 
 ## Invariants and pitfalls
 
@@ -195,6 +197,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Live-view access without sign-in follows
   `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
+- Admin cookies are bound to a credential revision. Setting, resetting or restoring the
+  admin password revokes other sessions. Sign-in and setup accept only bounded URL-encoded
+  forms; run password checks outside the event loop.
+- Build a settings edit against a fresh `Core.config()` snapshot and pass it as `base`
+  to `save_config`; a stale snapshot is refused rather than overwriting another edit.
 - Password managers react only to the sign-in fields (`/login`, `/setup`, the password
   change): every other form gets `{{ no_pm }}`, every other input `{{ no_pm_input }}`
   (`server/common.py`; checked by `tests/test_server.py`). `type="password"` only there:

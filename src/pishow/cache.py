@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import selectors
 import shutil
 import sqlite3
 import subprocess
@@ -315,11 +316,19 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
 
     screen = screen or screen_size(paths)
     path = Path(row["path"])
+    max_bytes = cfg.system.max_file_mb * 1024**2
     if not row["remote"]:
+        try:
+            if path.stat().st_size > max_bytes:
+                raise FetchError("larger than the limit", offline=False)
+        except OSError as exc:
+            raise FetchError(f"local: {exc}", offline=False) from exc
         return path
     src = cfg.source(row["source_id"])
     if src is not None and src.on_demand:
         return _fetch_address(conn, paths, cfg, row, src, screen)
+    if row["size"] > max_bytes:
+        raise FetchError("larger than the limit", offline=False)
     if row["cached_at"] and path.is_file() and fits(_get(row, "cached_for"), screen) \
             and row["meta_rev"] >= META_REV:
         return path
@@ -335,7 +344,7 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             return path
         began = time.monotonic()
         try:
-            original = _download(paths, src, row["relpath"], path, timeout)
+            original = _download(paths, src, row["relpath"], path, timeout, max_bytes)
         except FetchError as exc:
             if not exc.gone and exc.offline:  # the source did not answer in time or at all
                 stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
@@ -488,15 +497,11 @@ def _lock(path: Path) -> threading.Lock:
         return _locks.setdefault(str(path), threading.Lock())
 
 
-def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: float) -> Path:
+def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: float,
+              max_bytes: int) -> Path:
     """``rclone cat`` into a temporary file of its own beside ``path``; returns it (the
     caller scales it into ``path``). A local write error (full card, pulled stick) is not
     the source's fault: FetchError(offline=False)."""
-    from pishow.sources import rclone
-
-    cmd = [rclone.binary(), "cat", remote_file(src, relpath),
-           "--config", str(paths.rclone_config), "--contimeout", "10s", "--timeout", "20s",
-           "--low-level-retries", "1", "--retries", "1"]
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
@@ -504,23 +509,13 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
         raise FetchError(f"local: {exc}", offline=False) from exc
     tmp = Path(name)
     try:
-        with os.fdopen(fd, "wb") as out:
-            try:
-                result = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE, text=False,
-                                        timeout=timeout, check=False)
-            except subprocess.TimeoutExpired as exc:
-                raise FetchError("timeout") from exc
-            except (OSError, rclone.RcloneError) as exc:  # rclone missing
-                raise FetchError(str(exc), offline=False) from exc
+        with os.fdopen(fd, "wb") as out, contextlib.closing(
+                stream_original(paths, src, relpath, max_bytes=max_bytes, timeout=timeout)
+        ) as chunks:
+            for data in chunks:
+                out.write(data)
             out.flush()
             os.fsync(out.fileno())
-        if result.returncode != 0:
-            message = result.stderr.decode(errors="replace").strip().splitlines()
-            text = message[-1] if message else f"rclone exit {result.returncode}"
-            low = text.lower()
-            if "not found" in low and "directory not found" not in low:
-                raise FetchError(text, gone=True)  # a missing folder is a moved source
-            raise FetchError(text, offline="not found" not in low)
         if tmp.stat().st_size == 0:
             raise FetchError("empty file", offline=False)
     except OSError as exc:
@@ -533,22 +528,52 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
 
 
 def stream_original(paths: Paths, src: Source, relpath: str,
-                    chunk: int = 256 * 1024) -> Iterator[bytes]:
+                    chunk: int = 256 * 1024, *, max_bytes: int = 100 * 1024**2,
+                    timeout: float = 60) -> Iterator[bytes]:
     """The original file from its source, piece by piece (``rclone cat``; read only). It
     is not stored: the cache keeps the copy in screen size."""
     from pishow.sources import rclone
 
-    cmd = [rclone.binary(), "cat", remote_file(src, relpath),
-           "--config", str(paths.rclone_config), "--contimeout", "10s", "--timeout", "60s",
-           "--low-level-retries", "2", "--retries", "1"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    assert proc.stdout is not None
     try:
-        while data := proc.stdout.read(chunk):
-            yield data
-    finally:
-        proc.kill()
-        proc.wait()
+        cmd = [rclone.binary(), "cat", remote_file(src, relpath),
+               "--config", str(paths.rclone_config), "--contimeout", "10s", "--timeout", "20s",
+               "--low-level-retries", "1", "--retries", "1"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except (OSError, rclone.RcloneError) as exc:
+        raise FetchError(str(exc), offline=False) from exc
+    with proc, selectors.DefaultSelector() as selector:
+        assert proc.stdout is not None and proc.stderr is not None
+        size, stderr, deadline = 0, b"", time.monotonic() + timeout
+        try:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            selector.register(proc.stderr, selectors.EVENT_READ)
+            while selector.get_map():
+                delay = deadline - time.monotonic()
+                if delay <= 0 or not (events := selector.select(delay)):
+                    raise FetchError("timeout")
+                for key, _ in events:
+                    data = os.read(key.fd, chunk)
+                    if not data:
+                        selector.unregister(key.fileobj)
+                    elif key.fileobj is proc.stderr:
+                        stderr = (stderr + data)[-8192:]
+                    else:
+                        size += len(data)
+                        if size > max_bytes:
+                            raise FetchError("larger than the limit", offline=False)
+                        yield data
+            code = proc.wait(timeout=max(0, deadline - time.monotonic()))
+            if code:
+                lines = stderr.decode(errors="replace").strip().splitlines()
+                text = lines[-1] if lines else f"rclone exit {code}"
+                low = text.lower()
+                raise FetchError(text, offline="not found" not in low,
+                                 gone="not found" in low and "directory not found" not in low)
+        except subprocess.TimeoutExpired as exc:
+            raise FetchError("timeout") from exc
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 # ---------------------------------------------------------------------------- listing
@@ -586,12 +611,17 @@ def _mtime(value: str) -> int:
 def parse_listing(text: str) -> list[tuple[str, int, int]]:
     """(relative path, size, modification time) of the pictures in ``rclone lsjson``."""
     try:
-        data = json.loads(text or "[]")
+        data = json.loads(text)
     except ValueError as exc:
         raise ListingError("unreadable answer from rclone") from exc
+    if not isinstance(data, list):
+        raise ListingError("expected a list from rclone")
     out = []
-    for item in data if isinstance(data, list) else []:
-        if not isinstance(item, dict) or item.get("IsDir"):
+    for item in data:
+        if (not isinstance(item, dict) or not isinstance(item.get("Path"), str) or not item["Path"]
+                or "\0" in item["Path"] or not isinstance(item.get("IsDir", False), bool)):
+            raise ListingError("invalid entry in rclone listing")
+        if item.get("IsDir"):
             continue
         rel = str(item.get("Path", ""))
         parts = rel.split("/")
@@ -599,7 +629,10 @@ def parse_listing(text: str) -> list[tuple[str, int, int]]:
             continue
         if not imaging.is_image(parts[-1]):
             continue
-        out.append((rel, int(item.get("Size") or 0), _mtime(str(item.get("ModTime", "")))))
+        size = item.get("Size")
+        if type(size) is not int or not 0 <= size <= 2**63 - 1:
+            raise ListingError("invalid file size in rclone listing")
+        out.append((rel, size, _mtime(str(item.get("ModTime", "")))))
     return out
 
 

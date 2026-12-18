@@ -23,6 +23,7 @@ REPO=reschcloud/pishow
 FALLBACK_VERSION="0.10.6"
 PREFIX=/opt/pishow
 CONF=/etc/pishow
+SERVICE_ENV=/etc/pishow.env
 DATA=/var/lib/pishow
 USB_UNIT='media-pishow\x2dcache.mount'
 USER_NAME=pishow
@@ -95,7 +96,7 @@ NotifyAccess=main
 User=$USER_NAME
 Group=$USER_NAME
 SupplementaryGroups=$groups
-EnvironmentFile=-$CONF/pishow.env
+EnvironmentFile=-$SERVICE_ENV
 ExecStart=$PREFIX/current/bin/pishow display
 Restart=always
 RestartSec=3
@@ -132,7 +133,7 @@ Type=notify
 NotifyAccess=main
 User=$USER_NAME
 Group=$USER_NAME
-EnvironmentFile=-$CONF/pishow.env
+EnvironmentFile=-$SERVICE_ENV
 ExecStart=$PREFIX/current/bin/pishow server
 Restart=always
 RestartSec=3
@@ -344,11 +345,11 @@ start_services() {
 }
 
 port() {
-  sed -n 's/^PISHOW_PORT=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1
+  sed -n 's/^PISHOW_PORT=//p' "$SERVICE_ENV" 2>/dev/null | tail -n 1
 }
 
 https_port() {
-  sed -n 's/^PISHOW_HTTPS_PORT=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1
+  sed -n 's/^PISHOW_HTTPS_PORT=//p' "$SERVICE_ENV" 2>/dev/null | tail -n 1
 }
 
 https_default() {  # 443, or 8443 when something else listens there
@@ -362,7 +363,7 @@ https_default() {  # 443, or 8443 when something else listens there
 wait_healthy() {
   p=$(port); p=${p:-80}
   # ask where the server listens: 127.0.0.1 does not answer if PISHOW_BIND is one address
-  b=$(sed -n 's/^PISHOW_BIND=//p' "$CONF/pishow.env" 2>/dev/null | tail -n 1)
+  b=$(sed -n 's/^PISHOW_BIND=//p' "$SERVICE_ENV" 2>/dev/null | tail -n 1)
   case "$b" in
     ""|0.0.0.0|::) host=127.0.0.1 ;;
     *:*) host="[$b]" ;;
@@ -404,10 +405,11 @@ if [ "$ACTION" = uninstall ]; then
   say "Program, services and system rules removed."
   if [ -z "$YES" ] && ask "Also delete settings ($CONF) and data ($DATA: index, thumbnails, synchronized copies and the pictures uploaded in the web interface)? Your own picture folders are not touched."; then
     rm -rf "$CONF" "$DATA"
+    rm -f "$SERVICE_ENV"
     userdel "$USER_NAME" 2>/dev/null || true
     say "Settings and data deleted."
   else
-    say "Kept: $CONF and $DATA (delete by hand: sudo rm -rf $CONF $DATA; sudo userdel $USER_NAME)."
+    say "Kept: $CONF, $DATA and $SERVICE_ENV."
   fi
   say "Packages installed with apt (rclone, python3-pygame, …) stay; remove them with apt if not needed."
   exit 0
@@ -494,7 +496,7 @@ packages="python3 python3-venv python3-pip python3-pil python3-pygame python3-ji
   libopengl0"
 missing=""
 for package in $packages; do
-  dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q '^install ok installed$' \
+  dpkg-query -W -f='${db:Status-Status}\n' "$package" 2>/dev/null | grep -qx installed \
     || missing="$missing $package"
 done
 if [ -n "$missing" ]; then
@@ -523,14 +525,31 @@ for g in video render input; do
 done
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 0750 "$CONF" "$DATA"
 install -d -m 0755 "$PREFIX/releases"
-if [ ! -f "$CONF/pishow.env" ]; then
+[ ! -L "$SERVICE_ENV" ] || die "$SERVICE_ENV must not be a symbolic link"
+if [ -e "$SERVICE_ENV" ] && { [ ! -f "$SERVICE_ENV" ] ||
+    [ "$(stat -c '%u:%a' "$SERVICE_ENV")" != '0:644' ]; }; then
+  die "$SERVICE_ENV must be a regular file owned by root with mode 0644"
+fi
+case "$PORT" in
+  *[!0-9]*) die "--port must be a number from 1 to 65535" ;;
+  ?*) [ "${#PORT}" -le 5 ] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] ||
+        die "--port must be a number from 1 to 65535" ;;
+esac
+if [ ! -f "$SERVICE_ENV" ]; then
   p=${PORT:-80}
   if [ -z "$PORT" ] && command -v ss >/dev/null && ss -ltnH "sport = :80" | grep -q .; then
     p=8080
     warn "port 80 is in use; pishow uses port 8080"
   fi
   lang=$(sed -n 's/^LANG=//p' /etc/default/locale 2>/dev/null | tr -d '"' | head -n 1)
-  cat >"$CONF/pishow.env" <<EOF
+  # Read the old file as the service user; never source it or copy arbitrary variables.
+  legacy=$(runuser -u "$USER_NAME" -- timeout 3 head -c 16384 -- "$CONF/pishow.env" 2>/dev/null | sed -nE \
+    -e '/^PISHOW_(HTTPS_)?PORT=[0-9]{1,5}$/p' \
+    -e '/^PISHOW_BIND=(\[[a-zA-Z0-9_.:%-]+\]|[a-zA-Z0-9_.:%*-]*)$/p' \
+    -e '/^PISHOW_UPDATE_CHECK=(true|false|yes|no|on|off|0|1)$/Ip' \
+    -e '/^LANG=[a-zA-Z0-9_.@-]+$/p')
+  env_tmp=$(mktemp /etc/.pishow.env.XXXXXX)
+  cat >"$env_tmp" <<EOF
 # pishow settings for the services (restart after a change: sudo systemctl restart 'pishow-*')
 PISHOW_PORT=$p
 # settings and sign-in only over HTTPS, with a self-signed certificate (0: HTTPS off)
@@ -540,15 +559,18 @@ PISHOW_BIND=::
 PISHOW_UPDATE_CHECK=true
 LANG=${lang:-C.UTF-8}
 EOF
-  chown "$USER_NAME:$USER_NAME" "$CONF/pishow.env"
-  chmod 0640 "$CONF/pishow.env"
-elif [ -n "$PORT" ]; then
-  sed -i "s/^PISHOW_PORT=.*/PISHOW_PORT=$PORT/" "$CONF/pishow.env"
+  if [ -n "$legacy" ]; then
+    printf '\n# Settings migrated from the previous installation\n%s\n' "$legacy" >>"$env_tmp"
+  fi
+  chmod 0644 "$env_tmp"
+  mv -f "$env_tmp" "$SERVICE_ENV"
 fi
-if ! grep -q '^PISHOW_HTTPS_PORT=' "$CONF/pishow.env"; then
-  # older installations: switch HTTPS on (0.0.10, ADR 0014)
-  printf '# settings and sign-in only over HTTPS, with a self-signed certificate (0: HTTPS off)\nPISHOW_HTTPS_PORT=%s\n' \
-    "$(https_default)" >>"$CONF/pishow.env"
+if [ -n "$PORT" ]; then
+  env_tmp=$(mktemp /etc/.pishow.env.XXXXXX)
+  sed '/^PISHOW_PORT=/d' "$SERVICE_ENV" >"$env_tmp"
+  printf 'PISHOW_PORT=%s\n' "$PORT" >>"$env_tmp"
+  chmod 0644 "$env_tmp"
+  mv -f "$env_tmp" "$SERVICE_ENV"
 fi
 
 step "Installing pishow"
@@ -594,9 +616,9 @@ step "System integration"
 cat >/usr/local/bin/pishow <<EOF
 #!/bin/sh
 # pishow command line; runs as the pishow user so that files keep the right owner.
-# Switch user first: pishow.env belongs to the pishow user and must never be read by root.
+# Switch user first so CLI commands use the same permissions as the services.
 if [ "\$(id -u)" -eq 0 ]; then exec runuser -u $USER_NAME -- /usr/local/bin/pishow "\$@"; fi
-set -a; [ -r $CONF/pishow.env ] && . $CONF/pishow.env; set +a
+set -a; [ -r $SERVICE_ENV ] && . $SERVICE_ENV; set +a
 exec $PREFIX/current/bin/pishow "\$@"
 EOF
 chmod 0755 /usr/local/bin/pishow

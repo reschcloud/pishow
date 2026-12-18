@@ -178,20 +178,26 @@ async def image_file(request: Request) -> Response:
     c = core(request)
     headers = {"Cache-Control": "private, max-age=86400"}
     path = Path(row["path"])
-    src = c.config().source(row["source_id"])
+    cfg = c.config()
+    max_bytes = cfg.system.max_file_mb * 1024**2
+    src = cfg.source(row["source_id"])
     if src is not None and src.on_demand:  # one picture that changes (ADR 0033)
         headers = {"Cache-Control": "private, no-cache"}
     elif kind == "original" and row["remote"]:
         # the cache holds a copy in screen size (ADR 0021): the original comes from its source
         if not cache.is_cached_source(src):
             raise HTTPException(404)
+        if row["size"] > max_bytes:
+            raise HTTPException(413, "larger than the limit")
         assert src is not None
         return StreamingResponse(
-            cache.stream_original(c.paths, src, row["relpath"]),
+            cache.stream_original(c.paths, src, row["relpath"], max_bytes=max_bytes),
             media_type=mimetypes.guess_type(row["relpath"])[0] or "application/octet-stream",
             headers={**headers, "Content-Disposition":
                      f"inline; filename*=UTF-8''{quote(Path(row['relpath']).name)}"})
     code = PREVIEW_KINDS.get(kind, "")
+    if not row["remote"] and path.is_file() and path.stat().st_size > max_bytes:
+        raise HTTPException(413, "larger than the limit")
     usable = (code, *PREVIEW_FROM.get(code, ())) if code else ()
     if row["remote"] and not path.is_file() and (
             not any(preview_path(c.paths, row["id"], k).exists() for k in usable)):
@@ -232,7 +238,7 @@ KEEPALIVE_S = 15.0
 
 def _status_key(c: Any, disp: dict[str, Any]) -> tuple:
     """What the live view shows: a new event only when one of these changes."""
-    return (disp.get("image_id"), disp.get("paused"), disp.get("display_on"),
+    return (disp.get("image_id"), disp.get("shown_at"), disp.get("paused"), disp.get("display_on"),
             disp.get("ok", True), c.sync.current, disp.get("can_go_back"),
             disp.get("image_count"), disp.get("next_image_id"),
             bool(disp.get("power_ready_in")), disp.get("power_pending"),
@@ -417,7 +423,8 @@ async def put_config(request: Request) -> Response:
         raise HTTPException(400, "invalid JSON") from exc
     if not isinstance(body, dict):
         raise HTTPException(400, "expected an object")
-    merged = c.config().to_dict()
+    base = c.config()
+    merged = base.to_dict()
     for key, value in body.items():
         if key not in merged:
             raise HTTPException(400, f"unknown section {key}")
@@ -430,7 +437,7 @@ async def put_config(request: Request) -> Response:
     except config_mod.ConfigError as exc:
         return JSONResponse({"ok": False, "field": exc.field, "error": exc.message},
                             status_code=422)
-    c.save_config(cfg, sources_changed="sources" in body)
+    await run_in_threadpool(c.save_config, cfg, sources_changed="sources" in body, base=base)
     return JSONResponse(cfg.to_dict())
 
 
@@ -500,6 +507,7 @@ async def receive_uploads(request: Request) -> tuple[list[str], list[dict[str, s
     uploads source and index it. Returns (stored names, rejected [{name, error}])."""
     c = core(request)
     length = int(request.headers.get("content-length") or 0)
+    max_bytes = c.config().system.max_file_mb * 1024**2
     if length and not await run_in_threadpool(uploads.room_for, c.paths, length):
         return [], [{"name": "", "error": "disk_full"}]
     saved: list[str] = []
@@ -509,7 +517,7 @@ async def receive_uploads(request: Request) -> tuple[list[str], list[dict[str, s
             if isinstance(item, str) or not item.filename:
                 continue
             name, error = await run_in_threadpool(
-                uploads.store, c.paths, item.filename, item.file, item.size or 0)
+                uploads.store, c.paths, item.filename, item.file, item.size or 0, max_bytes)
             if error:
                 rejected.append({"name": name, "error": error})
             else:
@@ -518,7 +526,7 @@ async def receive_uploads(request: Request) -> tuple[list[str], list[dict[str, s
         cfg = c.config()
         new = uploads.with_source(cfg, c.paths)
         if new != cfg:
-            await run_in_threadpool(c.save_config, new, True)
+            await run_in_threadpool(c.save_config, new, True, base=cfg)
         await run_in_threadpool(c.indexer.scan, c.config(), uploads.SOURCE_ID)
     return saved, rejected
 

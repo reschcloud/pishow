@@ -16,7 +16,7 @@
     <dt>{{ t('hostname') }}</dt><dd><code>{{ info.hostname }}</code></dd>
     {% if info.addresses %}<dt>IPv4</dt><dd>{% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     {% if info.addresses6 %}<dt>IPv6</dt><dd>{% for a in info.addresses6 %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
-    <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
+    <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen and display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
     {% if info.disk_written is not none and info.uptime_s %}<dt>{{ t('disk_written') }}</dt><dd>{{ t('disk_written_value', since=size(info.disk_written), day=size(info.disk_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
@@ -28,9 +28,9 @@
       <span class="usage-value">
       {% if key == 'disk' %}{{ t('disk_free', free=num(info.disk.free / 1024**3), total=num(info.disk.total / 1024**3)) }}{% if disk_low %} {{ m.badge('warn', t('disk_low')) }}{% endif %}
       {% elif key == 'memory' %}{{ t('disk_free', free=num(info.memory.MemAvailable / 1024**3), total=num(info.memory.MemTotal / 1024**3)) }}
-      {% elif key == 'cache_title' %}{{ size(cache_info.used) }} / {{ size(cache_info.limit) }}
-      {% elif key == 'cpu_use' %}{{ bar.pct }} %
-      {% elif key == 'cpu_temp' %}{{ num(info.cpu_temp_c, 0) }} °C{% if high %} {{ m.badge('warn', t('cpu_hot')) }}{% endif %}
+      {% elif key == 'cache_title' %}<span class="nowrap">{{ size(cache_info.used) }} / {{ size(cache_info.limit) }}</span>
+      {% elif key == 'cpu_use' %}<span class="nowrap">{{ bar.pct }}&nbsp;%</span>
+      {% elif key == 'cpu_temp' %}<span class="nowrap">{{ num(info.cpu_temp_c, 0) }}&nbsp;°C</span>{% if high %} {{ m.badge('warn', t('cpu_hot')) }}{% endif %}
       {% endif %}</span>
       {{ ch.usage_bar(bar, high) }}
     </li>

@@ -67,8 +67,22 @@ def test_listing_parses_rclone_and_skips_hidden_files():
         {"Path": "dir", "IsDir": True},
     ])
     assert cache.parse_listing(text) == [("2020/a.jpg", 10, 1714550400)]
-    with pytest.raises(cache.ListingError):
-        cache.parse_listing("not json")
+    for invalid in ("not json", "", "{}", "[null]", '[{"Path":"a.jpg","Size":"invalid"}]'):
+        with pytest.raises(cache.ListingError):
+            cache.parse_listing(invalid)
+    assert cache.parse_listing("[]") == []
+
+
+def test_changed_remote_file_is_stopped_at_actual_transfer_limit(paths, conn, remote):
+    make_jpeg(remote / "a.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    row = conn.execute("SELECT * FROM images").fetchone()
+    (remote / "a.jpg").write_bytes(b"x" * (1024**2 + 1))
+    with pytest.raises(cache.FetchError, match="larger than the limit"):
+        cache.fetch(conn, paths, cfg(max_file_mb=1), row)
+    assert not os.path.exists(row["path"])
+    assert not list(paths.library.rglob("*.part"))
+    assert conn.execute("SELECT cached_at FROM images").fetchone()[0] is None
 
 
 def test_listing_adds_rows_without_files_and_loading_fills_them(paths, conn, remote):

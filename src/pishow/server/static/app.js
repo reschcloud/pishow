@@ -146,27 +146,31 @@
     tick();
     waitTimer = setInterval(tick, 1000);
   }
-  function stateOf(root) {
+  function stateOf(root, image) {
     var now = root.querySelector("[data-state]");
-    return now ? now.getAttribute("data-state") : "";
+    return now ? now.dataset.state + (image ? "|" + now.dataset.shownAt : "") : "";
   }
   // a refresh replaces the live part: the element that had the focus gets it back, so
   // keyboard users do not land at the top of the page with every new picture
   function focusKey(el) {
     if (!el || !live.contains(el)) return null;
+    if (el.dataset.focusKey) return el.dataset.focusKey;
     var form = el.closest("form");
     if (form) {
+      if (form.dataset.focusKey) return form.dataset.focusKey;
       // the screen button changes its action (on/off), the marks their value
       return "form:" + form.getAttribute("action").replace(/\/(on|off)$/, "/power") + "|" + (el.name || "");
     }
     if (el.getAttribute("href")) return "href:" + el.getAttribute("href");
     return null;
   }
-  var FOCUSABLE = "a[href], button, input, select, textarea";
+  var FOCUSABLE = "a[href], button, input:not([type=hidden]), select, textarea";
   function findFocus(key, index) {
     var all = Array.prototype.slice.call(live.querySelectorAll(FOCUSABLE));
-    var match = key && all.filter(function (el) { return focusKey(el) === key; })[0];
-    return match || all[Math.min(index, all.length - 1)] || null;
+    var match = key && all.find(function (el) { return !el.disabled && focusKey(el) === key; });
+    return match || (key && key.indexOf("picture:") === 0 ?
+      live.querySelector(".frame, .controls button:not(:disabled)") :
+      all[Math.min(index, all.length - 1)]) || null;
   }
   function settle() {
     if (!waiting) return;
@@ -190,7 +194,7 @@
         var next = document.createElement("template");
         next.innerHTML = html;
         // after a button press keep the busy look until the frame has really reacted
-        if (waiting && stateOf(next.content) === waiting.state) return;
+        if (waiting && stateOf(next.content, waiting.image) === waiting.state) return;
         var img = next.content.querySelector(".frame img");
         var old = live.querySelector(".frame img");
         var url = img && img.getAttribute("src");
@@ -307,6 +311,18 @@
   document.addEventListener("submit", function (event) {
     var form = event.target;
     var button = event.submitter || form.querySelector("[type=submit]");
+    var countdown = form.getAttribute("data-countdown");
+    if (countdown && form.counting) {
+      event.preventDefault();
+      clearTimeout(form.counting);
+      form.counting = null;
+      var info = document.getElementById(countdown);
+      var label = button && button.querySelector("span");
+      if (button) button.classList.remove("counting");
+      if (label) label.textContent = form.label;
+      if (info) info.hidden = true;
+      return;
+    }
     var needs = form.getAttribute("data-needs-selection");
     if (needs && !form.querySelector("input[type=checkbox]:checked")) {
       event.preventDefault();
@@ -320,19 +336,8 @@
       event.preventDefault();
       return;
     }
-    var countdown = form.getAttribute("data-countdown");
     if (countdown && !form.hasAttribute("data-go")) {
       event.preventDefault();
-      var info = document.getElementById(countdown);
-      var label = button && button.querySelector("span");
-      if (form.counting) {  // pressed again: cancel
-        clearTimeout(form.counting);
-        form.counting = null;
-        button.classList.remove("counting");
-        if (label) label.textContent = form.label;
-        if (info) info.hidden = true;
-        return;
-      }
       if (!button) return;
       startCountdown(form, button);
       return;
@@ -381,7 +386,7 @@
       }
       settle();
       var image = form.getAttribute("data-expect") === "image";
-      waiting = { state: stateOf(live), timer: setTimeout(function () {
+      waiting = { image: image, state: stateOf(live, image), timer: setTimeout(function () {
         waiting = null;
         toast(T.noAnswer);
         refresh();
@@ -556,7 +561,7 @@
       event.preventDefault();
       if (!event.dataTransfer || !event.dataTransfer.files.length) return;
       input.files = event.dataTransfer.files;
-      form.requestSubmit ? form.requestSubmit() : form.submit();
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   });
 
@@ -657,20 +662,20 @@
       });
       var bx = right ? W - mx - reserve - BW : mx + reserve, by = top ? my : H - my - BH;
       var nearX = reserve ? (right ? bx + BW + reserve : bx - reserve) : (right ? bx + BW : bx);
-      box.hidden = !lines.length || !enabled;
+      box.toggleAttribute("hidden", !lines.length || !enabled);
       set(box, { transform: "translate(" + bx.toFixed(1) + " " + by.toFixed(1) + ")" });
       set(box.querySelector("[data-box-bg]"), {
         width: BW.toFixed(1), height: BH.toFixed(1), rx: (fs * 0.6).toFixed(1),
         "fill-opacity": (num("background_pct", 0, 100, 45) / 100).toFixed(2) });
       var qr = diagram.querySelector("[data-qr]");
-      qr.hidden = qpos === "off";
+      qr.toggleAttribute("hidden", qpos === "off");
       set(qr, {
         transform: "translate(" + (/right$/.test(qpos) ? W - qmx - Q : qmx).toFixed(1) + " " +
           (/^top/.test(qpos) ? qmy : H - qmy - Q - LH).toFixed(1) + ")",
         opacity: (num("qr_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
       set(qr.querySelector("[data-qr-paper]"), { width: Q.toFixed(1), height: (Q + LH).toFixed(1) });
       var qrLabel = qr.querySelector("[data-qr-label]");
-      qrLabel.hidden = !label;
+      qrLabel.toggleAttribute("hidden", !label);
       set(qrLabel, { x: (Q / 2).toFixed(1), y: (LH * 0.8).toFixed(2), "font-size": (Q * 0.13).toFixed(2) });
       set(qr.querySelector("[data-qr-ink]"), {
         transform: "translate(0 " + LH.toFixed(2) + ") scale(" + (Q / 12.6).toFixed(3) + ")" });
@@ -800,6 +805,13 @@
       // a field with an error decides; else the picture info
       var wrong = form.querySelector("[data-group] .has-error");
       editing(wrong ? wrong.closest("[data-group]").getAttribute("data-group") : "text");
+      form.addEventListener("invalid", function (event) {
+        var group = event.target.closest("[data-group]");
+        // Focus the first invalid field in document order, even if it was initially hidden.
+        if (group && event.target === form.querySelector(":is(input, select, textarea):invalid")) {
+          editing(group.getAttribute("data-group"));
+        }
+      }, true);
     }
     // distances back to the defaults, no box behind the text
     if (reset) {
@@ -930,7 +942,7 @@
         return +r.getAttribute("data-count") > 0 && r.querySelector("[name=sources]").checked;
       });
       var bar0 = form.querySelector("[data-mix-bar]");
-      if (bar0) bar0.hidden = !active.length;  // no share to draw
+      if (bar0) bar0.toggleAttribute("hidden", !active.length);  // no share to draw
       var every = active.filter(function (r) { return +r.querySelector("[data-every]").value > 0; });
       var pool = active.filter(function (r) { return every.indexOf(r) < 0; });
       if (!pool.length) { pool = active; every = []; }
@@ -1055,18 +1067,35 @@
   }
 
   // wide screens show the sections beside each settings page: open the first one at once
-  if (window.matchMedia && window.matchMedia("(min-width: 900px)").matches) {
-    if (location.pathname === "/settings") location.replace("/settings/slideshow");
-    document.querySelectorAll('.top nav a[href="/settings"]').forEach(function (a) {
-      a.setAttribute("href", "/settings/slideshow");
-    });
+  if (window.matchMedia) {
+    var wide = window.matchMedia("(min-width: 900px)");
+    var settingsLinks = document.querySelectorAll('.top nav a[href="/settings"]');
+    var settingsNav = function () {
+      settingsLinks.forEach(function (a) {
+        a.setAttribute("href", wide.matches ? "/settings/slideshow" : "/settings");
+      });
+    };
+    if (wide.matches && location.pathname === "/settings") location.replace("/settings/slideshow");
+    settingsNav();
+    wide.addEventListener("change", settingsNav);
   }
 
   // Esc closes the topmost open details element
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Escape" || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    var tip = document.activeElement.closest("a.info") || document.querySelector("a.info:hover");
+    if (tip && !tip.hasAttribute("data-dismissed")) {
+      tip.setAttribute("data-dismissed", "");
+      event.preventDefault();
+      return;
+    }
     var open = document.querySelectorAll("details[open]");
     if (open.length) open[open.length - 1].open = false;
+  });
+  document.querySelectorAll("a.info").forEach(function (tip) {
+    ["blur", "pointerleave"].forEach(function (name) {
+      tip.addEventListener(name, function () { tip.removeAttribute("data-dismissed"); });
+    });
   });
 
   // file fields: the browser's own control as a button in the language of the page

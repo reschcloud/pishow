@@ -58,7 +58,9 @@ version and the result. A model that failed is not listed; its failure goes into
       on by hand it stays awake. On a Pi 4 the setting is not offered.
 - [ ] Pi Zero 2 W: transitions smooth enough, memory does not run out over an evening.
 - [ ] IPv6: Settings › System lists the IPv6 address; `https://[address]/` opens the
-      web interface (also with an old `PISHOW_BIND=0.0.0.0` in `/etc/pishow/pishow.env`).
+      web interface. With `PISHOW_BIND=0.0.0.0` in `/etc/pishow.env`, verify IPv4-only access.
+- [ ] Update from a release with `/etc/pishow/pishow.env`: the listening address, ports,
+      update check and language are preserved in root-owned `/etc/pishow.env`.
 - [ ] Settings › System: the bars show SD card, memory, cache, CPU and temperature; after
       an hour the charts "Performance" have values; 30 days switches the range.
 - [ ] Live view on the phone over WLAN: opens fast, the list loads small pictures; with

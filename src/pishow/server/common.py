@@ -83,8 +83,11 @@ def access(request: Request) -> str:
         if expected and hmac.compare_digest(token, expected):
             return "admin"
         raise HTTPException(401, "invalid token")
-    if request.session.get("admin") and is_secure(request):
-        return "admin"
+    session = request.session.get("admin")
+    if isinstance(session, str) and session and is_secure(request):
+        creds = core(request).credentials.load()
+        if creds.admin_password and session == creds.admin_session:
+            return "admin"
     return core(request).config().companion.public
 
 

@@ -4,11 +4,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import socket
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -24,6 +26,10 @@ from pishow.version import VERSION
 log = logging.getLogger(__name__)
 
 
+class ConfigConflict(Exception):
+    """A configuration edit was based on a stale snapshot."""
+
+
 class Core:
     def __init__(self, paths: Paths) -> None:
         self.paths = paths
@@ -31,7 +37,7 @@ class Core:
         self.credentials = CredentialStore(paths.credentials_file)
         self.credentials.ensure()
         self.conn = db.open_db(paths.database)  # event loop thread only
-        self._cfg_lock = threading.Lock()
+        self._cfg_lock = threading.RLock()
         examples.seed(paths)
         self._cfg = config_mod.load(paths.config_file)
         self._cfg_mtime = self._mtime()
@@ -57,6 +63,8 @@ class Core:
                                      cache_bytes=lambda conn: cache.usage(conn)[1])
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
+        self.password_work = asyncio.Semaphore(2)
+        self.upload_feedback: dict[str, list[dict[str, str]]] = {}
         self._hidden_to_exclude()
 
     def _notify_settings(self) -> tuple[bool, str, list[str], str]:
@@ -89,12 +97,18 @@ class Core:
                 self._cfg_mtime = mtime
             return self._cfg
 
-    def save_config(self, cfg: Config, sources_changed: bool = False) -> None:
-        old = self.config()
+    def save_config(self, cfg: Config, sources_changed: bool = False, *,
+                    base: Config | None = None, after_write: Callable[[], None] | None = None
+                    ) -> None:
         with self._cfg_lock:
+            old = self.config()
+            if base is not None and base is not old:
+                raise ConfigConflict
             config_mod.save(cfg, self.paths.config_file)
             self._cfg = cfg
             self._cfg_mtime = self._mtime()
+            if after_write is not None:
+                after_write()
         kept = {s.id for s in cfg.sources}
         for src in old.sources if hasattr(self, "sync") else ():
             if src.remote and src.id not in kept:  # a removed source takes its pictures along
@@ -107,6 +121,7 @@ class Core:
                 self.sync.write_rclone_config()
             except Exception as exc:  # rclone missing: the sync will report it
                 log.warning("rclone config: %s", exc)
+        if sources_changed or old.system.max_file_mb != cfg.system.max_file_mb:
             self.sync.request_rescan()
         self.display("reload")
 
@@ -153,7 +168,8 @@ class Core:
             lines = [ln for ln in lines if ln not in has]
         else:
             return
-        self.save_config(replace(cfg, slideshow=replace(cfg.slideshow, exclude="\n".join(lines))))
+        self.save_config(replace(cfg, slideshow=replace(cfg.slideshow, exclude="\n".join(lines))),
+                         base=cfg)
 
     def _hidden_to_exclude(self) -> None:
         """Pictures hidden with an older version: their paths go into the word filter."""

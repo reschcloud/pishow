@@ -44,3 +44,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0036](0036-usb-cache-drive-mounted-again-by-the-server.md) | The server mounts the USB cache drive again and repairs it | accepted |
 | [0037](0037-settings-backup.md) | Settings backup as a plain or encrypted file in Settings › System | accepted |
 | [0038](0038-picture-addresses-are-not-hidden.md) | Picture addresses are exempt from hiding and the word filter | accepted |
+| [0039](0039-root-owned-service-environment.md) | Keep the service environment in root-owned `/etc/pishow.env` | accepted, amends 0003 |

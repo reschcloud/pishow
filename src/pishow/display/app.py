@@ -225,7 +225,7 @@ class DisplayApp:
             },
         }
         # what the live view shows; a change wakes the server's waiting status request
-        live = (status["image_id"], status["paused"], status["display_on"],
+        live = (status["image_id"], status["shown_at"], status["paused"], status["display_on"],
                 status["can_go_back"], status["image_count"], status["next_image_id"],
                 bool(status["power_ready_in"]), status["power_pending"],
                 tuple(status["offline_sources"]))
@@ -498,7 +498,7 @@ class DisplayApp:
         self._frames(prepared)
         now = time.monotonic()
         self.shown_at = now
-        self.shown_wall = datetime.now(UTC).isoformat(timespec="seconds")
+        self.shown_wall = datetime.now(UTC).isoformat(timespec="microseconds")
         self.next_change = now + self.cfg.slideshow.interval_s
         duration = self.cfg.overlay.duration_s
         self.overlay_visible = self.frame_overlay is not None

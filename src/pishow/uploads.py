@@ -51,13 +51,14 @@ def room_for(paths: Paths, size: int) -> bool:
     return shutil.disk_usage(target).free - size >= KEEP_FREE_BYTES
 
 
-def store(paths: Paths, filename: str, data: BinaryIO, size: int) -> tuple[str, str]:
+def store(paths: Paths, filename: str, data: BinaryIO, size: int,
+          max_bytes: int = MAX_FILE_BYTES) -> tuple[str, str]:
     """Keep one uploaded file. Returns (stored name, "") or (sent name, error code):
     ``type``, ``too_big``, ``disk_full``, ``not_image``."""
     name = safe_name(filename)
     if not imaging.is_image(name):
         return filename, "type"
-    if size > MAX_FILE_BYTES:
+    if size > min(max_bytes, MAX_FILE_BYTES):
         return filename, "too_big"
     if not room_for(paths, size):
         return filename, "disk_full"
@@ -84,15 +85,12 @@ def store(paths: Paths, filename: str, data: BinaryIO, size: int) -> tuple[str, 
 
 
 def with_source(cfg: Config, paths: Paths) -> Config:
-    """The configuration with the uploads source present and on, and the examples off."""
+    """Add the uploads source if absent; only the slideshow switches existing sources."""
     src = cfg.source(SOURCE_ID)
     if src is None:
         name = "Hochgeladen" if os.environ.get("LANG", "").startswith("de") else "Uploads"
         cfg = replace(cfg, sources=[*cfg.sources, Source(
             id=SOURCE_ID, name=name, type="local", path=str(folder(paths)))])
-    elif not src.enabled:
-        cfg = replace(cfg, sources=[replace(s, enabled=True) if s.id == SOURCE_ID else s
-                                    for s in cfg.sources])
     return examples.retire(cfg)
 
 

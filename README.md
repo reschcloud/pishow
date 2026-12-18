@@ -151,7 +151,7 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 Everything is set in the web interface under **Settings**; it is stored in
 `/etc/pishow/config.toml` (passwords separately in `/etc/pishow/credentials.toml`).
 
-Service settings are in `/etc/pishow/pishow.env` (after a change:
+Service settings are in `/etc/pishow.env` (after a change:
 `sudo systemctl restart pishow-server pishow-display`):
 
 | Variable | Default | Meaning |
@@ -278,7 +278,8 @@ window. Older Pis do not offer the setting.
 
 | Path | Content |
 |---|---|
-| `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords, `pishow.env` service settings |
+| `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords |
+| `/etc/pishow.env` | Root-owned service settings |
 | `/var/lib/pishow/pishow.db` | picture index and history |
 | `/var/lib/pishow/library/` | cache of remote folders and picture addresses, copies of Dropbox links |
 | `/var/lib/pishow/uploads/` | pictures uploaded in the web interface (back them up!) |

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 import json
 import time
+from dataclasses import replace
 
 import pytest
 from starlette.testclient import TestClient
@@ -80,6 +81,38 @@ def test_public_off(client, paths):
 def test_login_wrong_password(client):
     r = client.post("/login", data={"password": "nope"}, headers=ORIGIN)
     assert r.status_code == 401
+
+
+def test_login_rejects_files_and_overlong_forms(client):
+    assert client.post("/login", headers=ORIGIN, files={"password": ("file", b"x")}
+                       ).status_code == 415
+    assert client.post("/login", headers=ORIGIN, data={"password": "x" * 9000}
+                       ).status_code == 413
+
+
+def test_password_change_invalidates_other_sessions(client):
+    login(client)
+    old = TestClient(client.app, cookies={"pishow_session": client.cookies["pishow_session"]})
+    assert old.get("/api/v1/config").status_code == 200
+    changed = client.post("/settings/system", headers=ORIGIN, follow_redirects=False, data={
+        "form": "password", "current": "secret123", "password": "new-password",
+        "password2": "new-password"})
+    assert changed.status_code == 303 and "password_changed" in changed.headers["location"]
+    assert old.get("/api/v1/config").status_code == 401
+    old.close()
+    assert client.get("/api/v1/config").status_code == 200
+
+
+def test_stale_settings_snapshot_is_not_saved(client, paths):
+    from pishow.server.core import ConfigConflict
+
+    c = client.app.state.core
+    base = c.config()
+    c.save_config(replace(base, system=replace(base.system, name="New name")), base=base)
+    with pytest.raises(ConfigConflict):
+        c.save_config(replace(base, display=replace(base.display, rotation=90)), base=base)
+    saved = config.load(paths.config_file)
+    assert saved.system.name == "New name" and saved.display.rotation == base.display.rotation
 
 
 def test_settings_pages_render_and_save(client, paths):
@@ -205,9 +238,13 @@ def test_images(client, paths):
     assert f"/api/v1/images/{image_id}/small" in page
     # each picture of the list: show now, favorite, hide and "More" (its page)
     item = page[page.index('<ul class="history card">'):]
-    assert 'action="/control/show" data-fetch data-expect="image"' in item
+    assert 'action="/control/show"' in item and 'data-expect="image"' in item
+    assert f'data-focus-key="picture:recent:{image_id}:show"' in item
+    assert f'data-focus-key="picture:recent:{image_id}:favorite"' in item
+    assert f'data-focus-key="picture:recent:{image_id}:hide"' in item
     assert 'value="favorite"' in item and 'value="hide"' in item
-    assert f'class="button icon-only" href="/image/{image_id}" title="More"' in item
+    assert f'data-focus-key="picture:recent:{image_id}:info"' in item
+    assert 'title="More"' in item
     r = client.post(f"/image/{image_id}/mark", headers={**ORIGIN, "X-Requested-With": "fetch"},
                     data={"mark": "favorite", "back": "/"})
     assert r.status_code == 204
@@ -225,6 +262,7 @@ def test_live_view_shows_only_available_facts(client, paths, monkeypatch):
     # no title: the file name is not shown in the text, but names the buttons for screen readers
     page = client.get("/", headers={"accept-language": "de"}).text
     assert ">a.jpg<" not in page and 'aria-label="Favorit: a.jpg"' in page
+    assert 'alt="a.jpg"' in page
     c.conn.execute(
         "UPDATE images SET title = 'Sommer', artist = 'Ada', camera = 'Pixel 7', "
         "place = 'Tromsø' WHERE id = ?", (image_id,))
@@ -480,7 +518,10 @@ def test_wifi_page(client, monkeypatch):
     r = client.post("/settings/wifi", headers=ORIGIN,
                     data={"form": "connect", "ssid": "Heim", "ssid_other": " Versteckt ",
                           "password": "secret123", "hidden": "on"})
-    assert r.status_code == 200 and calls == [("Versteckt", "secret123", True)]
+    assert r.status_code == 200 and calls == [("Heim", "secret123", False)]
+    r = client.post("/settings/wifi", headers=ORIGIN, data={
+        "form": "connect", "ssid": "", "ssid_other": " Versteckt ", "hidden": "on"})
+    assert r.status_code == 200 and calls[-1] == ("Versteckt", "", True)
     r = client.post("/settings/wifi", headers=ORIGIN, data={"form": "fallback"})
     assert r.status_code == 422 and "no sudo" in r.text and calls[-1] is False
     assert 'href="/settings/wifi"' in client.get("/settings").text
@@ -1098,6 +1139,9 @@ def test_settings_backup_download_and_restore(client, paths):
     c.save_config(cfg)
     store.update(admin_password=hash_password("otherpass"), api_token="other-token",
                  telegram_token="")
+    assert client.get("/api/v1/config").status_code == 401
+    assert client.post("/login", headers=ORIGIN, data={"password": "otherpass"},
+                       follow_redirects=False).status_code == 303
     store.set_source_password("local", "weg")
     upload = {"file": ("backup.json", encrypted, "application/json")}
     r = client.post("/settings/system/backup", headers=ORIGIN, follow_redirects=False,

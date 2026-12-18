@@ -21,6 +21,16 @@ def test_dictionaries_have_the_same_keys():
         [href for _, href in h.get("links", [])] for h in en["help"]]
 
 
+def test_system_usage_labels_stay_short_and_keep_units_together():
+    de = json.loads(resources.files("pishow").joinpath("locales/de.json").read_text())
+    en = json.loads(resources.files("pishow").joinpath("locales/en.json").read_text())
+    assert (de["memory"], de["cpu_temp"]) == ("RAM", "Temperatur")
+    assert (en["memory"], en["cpu_temp"]) == ("RAM", "Temperature")
+    # a line break never separates the number from its unit
+    for dictionary in (de, en):
+        assert "\u00a0GB" in dictionary["disk_free"]
+
+
 def test_pick_language():
     assert i18n.pick_language("de-DE,de;q=0.9,en;q=0.8") == "de"
     assert i18n.pick_language("fr,en;q=0.5,de;q=0.4") == "en"

@@ -169,19 +169,21 @@ input[type=file]::file-selector-button {
 .field > label, .label-row > label:not(.switch) { font-weight: var(--fw); }
 .label-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* "i" with its text on hover and focus; a click opens the help page */
-.info { position: relative; display: inline-flex; align-items: center; justify-content: center;
+a.info { position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; margin: -6px 0; border-radius: 50%; color: var(--muted); flex: none;
   vertical-align: middle; font-weight: 400; }
-.info .tip {
-  position: absolute; left: -8px; bottom: calc(100% + 6px); z-index: 40;
+a.info .tip {
+  position: absolute; left: -8px; bottom: 100%; z-index: 40;
   width: max-content; max-width: min(340px, 80vw); padding: 8px 12px; border-radius: var(--radius-ctl);
   background: var(--surface-3); color: var(--text); font-size: .93rem; line-height: 1.4;
   text-align: left; white-space: normal; box-shadow: 0 4px 16px rgba(0, 0, 0, .25);
   /* hidden, but still the link's name for screen readers */
   clip-path: inset(50%); opacity: 0; pointer-events: none;
 }
-.info:hover .tip, .info:focus-visible .tip { clip-path: none; opacity: 1; }
-@media (hover: hover) { .info:hover { color: var(--accent-text); } }
+a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
+  clip-path: none; opacity: 1; pointer-events: auto;
+}
+@media (hover: hover) { a.info:hover { color: var(--accent-text); } }
 .check { display: flex; align-items: center; gap: .5rem; min-height: var(--ctl-h); font-weight: 400; cursor: pointer; }
 .check input { width: 1.2rem; height: 1.2rem; accent-color: var(--accent); }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
@@ -430,7 +432,6 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
   .menu li a { flex-wrap: wrap; }
   .menu li a > span:not(.end) { flex: 1 1 0; }
   .menu .end { margin-left: calc(var(--fs) * 1.2 + .8rem); flex-basis: 100%; }
-  .toast { bottom: 5.5rem; }  /* above the sticky live-view buttons */
   .controls { justify-content: center; position: sticky; bottom: .5rem; }
   .marks { justify-content: center; }
   .edges-grid { grid-template-columns: 1fr 1fr; grid-template-areas: "screen screen" "top bottom" "left right"; }
@@ -450,15 +451,16 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
 .frame { transition: opacity var(--dur) var(--ease); }
 .frame.changing, .now-side.changing .now-title, .now-side.changing .meta { opacity: .55; }
 .frame-wrap:has(.frame.changing)::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px 0 0 -18px;
+  content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -21px 0 0 -21px;
   border-radius: 50%; border: 3px solid rgba(255, 255, 255, .35); border-top-color: #fff;
   animation: spin .8s linear infinite;
 }
 .progress { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .progress span { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .25s linear; }
 button.busy { position: relative; color: transparent !important; }
+button.busy > * { visibility: hidden; }
 button.busy::after {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+  content: ""; position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -11px 0 0 -11px;
   border-radius: 50%; border: 2px solid var(--muted); border-top-color: var(--text);
   animation: spin .8s linear infinite;
 }
@@ -470,6 +472,9 @@ button.primary.busy::after { border-color: var(--on-accent); border-top-color: t
   background: var(--surface-3); color: var(--text);
 }
 /* wide screens: a toast stays out of the way at the bottom right */
+@media (max-width: 760px) {
+  .toast { bottom: 5.5rem; }  /* above the sticky live-view buttons */
+}
 @media (min-width: 761px) {
   .toast { left: auto; right: 20px; transform: none; }
 }
@@ -547,21 +552,21 @@ details.more[open] > summary::after { content: "–"; }
 
 /* Settings › System: usage bars and performance charts (ADR 0028) */
 .usage { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
-.usage li { display: grid; grid-template-columns: minmax(5rem, 9rem) minmax(4rem, 14rem) 1fr; gap: 4px 12px; align-items: center; }
-.usage-label { grid-column: 1; grid-row: 1; color: var(--muted); }
-.usage-value { grid-column: 3; grid-row: 1; font-variant-numeric: tabular-nums; }
+.usage li { display: grid; grid-template-columns: 5.75rem 3rem minmax(0, 1fr); gap: 4px 8px; align-items: center; }
+.usage-label { grid-column: 1; grid-row: 1; color: var(--muted); font-size: .95em; white-space: nowrap; }
+.usage-value { grid-column: 3; grid-row: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .usage-bar { grid-column: 2; grid-row: 1; display: block; width: 100%; height: 8px; }
 .usage-bar .track { fill: var(--surface-3); }
 .usage-bar .fill { fill: var(--accent); }
 .usage-bar.high .fill { fill: var(--warn); }
+.nowrap { white-space: nowrap; }
 @media (min-width: 761px) {
-  .usage { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
-  .usage li { grid-template-columns: minmax(4.5rem, 7rem) minmax(3rem, 1fr) minmax(0, auto); }
+  .usage { grid-template-columns: repeat(auto-fit, minmax(21.75rem, 1fr)); column-gap: 16px; }
 }
 @media (max-width: 760px) {
-  .usage li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .usage li { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
   .usage-label { grid-column: 1; }
-  .usage-value { grid-column: 2; text-align: right; white-space: nowrap; }
+  .usage-value { grid-column: 2; text-align: right; white-space: normal; }
   .usage-bar { grid-column: 1 / -1; grid-row: 2; }
 }
 .segmented-links { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border-radius: var(--radius-ctl); background: var(--surface-2); }

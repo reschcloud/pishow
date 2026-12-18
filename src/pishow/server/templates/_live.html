@@ -7,11 +7,11 @@
   <span class="actions"><a class="button primary" href="/settings/sources#upload">{{ icon('upload') }}<span>{{ t('examples_upload') }}</span></a><a class="button" href="/settings/sources">{{ icon('add') }}<span>{{ t('examples_connect') }}</span></a></span>
 </div>
 {% endif %}
-<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}" data-key="{{ live_key }}">
+<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}" data-shown-at="{{ d.shown_at or '' }}" data-key="{{ live_key }}">
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">
   {% if current %}
-  <a class="frame {{ shape }}" href="/image/{{ current.id }}"><img src="/api/v1/images/{{ current.id }}/medium" alt="{{ current.title }}" decoding="sync"></a>
+  <a class="frame {{ shape }}" href="/image/{{ current.id }}" data-focus-key="picture:main"><img src="/api/v1/images/{{ current.id }}/medium" alt="{{ current.name }}" decoding="sync"></a>
   {% else %}
   <div class="frame {{ shape }} empty">
     {% if d.ok and not d.display_on and can_control %}
@@ -72,17 +72,17 @@
         {% if img.recent_facts %}<span class="muted">{{ img.recent_facts | join(' · ') }}</span>{% endif %}</span>
       <span class="history-actions">
         {% if can_control %}
-        <form {{ no_pm }} method="post" action="/control/show" data-fetch data-expect="image"><input type="hidden" name="id" value="{{ img.id }}"><button type="submit" class="icon-only" title="{{ t('show_now') if not img.not_shown else t('not_shown_short') }}" aria-label="{{ t('show_now') }}: {{ img.name }}"{% if img.not_shown %} disabled{% endif %}>{{ icon('slideshow') }}</button></form>
-        <form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
+        <form {{ no_pm }} method="post" action="/control/show" data-focus-key="picture:recent:{{ img.id }}:show" data-fetch data-expect="image"><input type="hidden" name="id" value="{{ img.id }}"><button type="submit" class="icon-only" title="{{ t('show_now') if not img.not_shown else t('not_shown_short') }}" aria-label="{{ t('show_now') }}: {{ img.name }}"{% if img.not_shown %} disabled{% endif %}>{{ icon('slideshow') }}</button></form>
+        <form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-focus-key="picture:recent:{{ img.id }}:favorite" data-fetch><input type="hidden" name="back" value="/">
           {% if img.favorite %}<button type="submit" name="mark" value="unfavorite" class="icon-only favorite" aria-pressed="true" title="{{ t('favorite_remove') }}" aria-label="{{ t('favorite') }}: {{ img.name }}" data-toast="{{ t('msg_favorite_removed') }}">{{ icon('favorite') }}</button>
           {% else %}<button type="submit" name="mark" value="favorite" class="icon-only" aria-pressed="false" title="{{ t('favorite_add') }}" aria-label="{{ t('favorite') }}: {{ img.name }}" data-toast="{{ t('msg_favorite_added') }}">{{ icon('favorite_off') }}</button>{% endif %}
         </form>
-        {% if img.hideable %}<form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-fetch><input type="hidden" name="back" value="/">
+        {% if img.hideable %}<form {{ no_pm }} method="post" action="/image/{{ img.id }}/mark" data-focus-key="picture:recent:{{ img.id }}:hide" data-fetch><input type="hidden" name="back" value="/">
           {% if img.hidden %}<button type="submit" name="mark" value="unhide" class="icon-only" title="{{ t('hidden_show_one') }}" aria-label="{{ t('hidden_show_one') }}: {{ img.name }}" data-toast="{{ t('msg_shown_again') }}">{{ icon('unhide') }}</button>
           {% else %}<button type="submit" name="mark" value="hide" class="icon-only" title="{{ t('hide') }}: {{ t('hide_help') }}" aria-label="{{ t('hide') }}: {{ img.name }}" data-toast="{{ t('msg_picture_hidden') }}">{{ icon('hide') }}</button>{% endif %}
         </form>{% endif %}
         {% endif %}
-        <a class="button icon-only" href="/image/{{ img.id }}" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.name }}">{{ icon('open') }}</a>
+        <a class="button icon-only" href="/image/{{ img.id }}" data-focus-key="picture:recent:{{ img.id }}:info" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.name }}">{{ icon('open') }}</a>
       </span>
     </li>
     {% endfor %}

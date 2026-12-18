@@ -31,12 +31,14 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, stored: str) -> bool:
     try:
         scheme, salt, digest = stored.split("$")
+        salt_bytes = bytes.fromhex(salt)
+        digest_bytes = bytes.fromhex(digest)
     except ValueError:
         return False
-    if scheme != "scrypt":
+    if scheme != "scrypt" or len(salt_bytes) != 16 or len(digest_bytes) != 32:
         return False
-    candidate = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), dklen=32, **_SCRYPT)
-    return hmac.compare_digest(candidate.hex(), digest)
+    candidate = hashlib.scrypt(password.encode(), salt=salt_bytes, dklen=32, **_SCRYPT)
+    return hmac.compare_digest(candidate, digest_bytes)
 
 
 def new_token() -> str:
@@ -46,6 +48,7 @@ def new_token() -> str:
 @dataclass
 class Credentials:
     admin_password: str = ""  # hash; empty: not set yet
+    admin_session: str = ""  # rotated whenever the password is set or restored
     api_token: str = ""
     session_key: str = ""
     source_passwords: dict[str, str] = field(default_factory=dict)
@@ -84,6 +87,7 @@ class CredentialStore:
         data = self._read()
         creds = Credentials(
             admin_password=str(data.get("admin_password", "")),
+            admin_session=str(data.get("admin_session", "")),
             api_token=str(data.get("api_token", "")),
             session_key=str(data.get("session_key", "")),
             telegram_token=str(data.get("telegram_token", "")),
@@ -96,6 +100,7 @@ class CredentialStore:
     def save(self, creds: Credentials) -> None:
         data = {
             "admin_password": creds.admin_password,
+            "admin_session": creds.admin_session,
             "api_token": creds.api_token,
             "session_key": creds.session_key,
             "source_passwords": creds.source_passwords,
@@ -112,6 +117,8 @@ class CredentialStore:
                 creds.api_token, changed = new_token(), True
             if not creds.session_key:
                 creds.session_key, changed = secrets.token_hex(32), True
+            if not creds.admin_session:
+                creds.admin_session, changed = new_token(), True
             if changed:
                 self.save(creds)
             return creds
@@ -121,6 +128,20 @@ class CredentialStore:
             creds = self.load()
             for key, value in changes.items():
                 setattr(creds, key, value)
+            if "admin_password" in changes:
+                creds.admin_session = new_token()
+            self.save(creds)
+            return creds
+
+    def change_password(self, password_hash: str, expected: Credentials) -> Credentials | None:
+        """Do not replace a password that changed while the new hash was being made."""
+        with self._lock:
+            creds = self.load()
+            if (creds.admin_password, creds.admin_session) != (
+                    expected.admin_password, expected.admin_session):
+                return None
+            creds.admin_password = password_hash
+            creds.admin_session = new_token()
             self.save(creds)
             return creds
 

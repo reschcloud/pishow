@@ -114,13 +114,15 @@ def _same(target: Path, size: int, mtime: float) -> bool:
     return st.st_size == size and abs(st.st_mtime - mtime) < 2
 
 
-def _unzip(archive: Path, dest: Path, max_file: int) -> set[str]:
+def _unzip(archive: Path, dest: Path, max_file: int, budget: int) -> set[str]:
     kept: set[str] = set()
     try:
         zf = zipfile.ZipFile(archive)
     except zipfile.BadZipFile as exc:
         raise DownloadError("not a ZIP file") from exc
     with zf:
+        jobs = []
+        planned = 0
         for info in zf.infolist():
             rel = _safe_member(info.filename)
             if rel is None:
@@ -133,13 +135,25 @@ def _unzip(archive: Path, dest: Path, max_file: int) -> set[str]:
             kept.add(rel)
             if _same(target, info.file_size, mtime):
                 continue  # unchanged: the indexer does not read it again
+            planned += info.file_size
+            if planned > budget:
+                raise DownloadError("library_full")
+            jobs.append((info, target, mtime))
+        for info, target, mtime in jobs:
             target.parent.mkdir(parents=True, exist_ok=True)
             tmp = target.with_name(f".{target.name}.part")
-            with zf.open(info) as src, open(tmp, "wb") as out:
-                shutil.copyfileobj(src, out, CHUNK)
-            os.utime(tmp, (mtime, mtime))
-            os.replace(tmp, target)
-            _say(f"INFO  : {rel}: copied")
+            try:
+                with zf.open(info) as src, open(tmp, "wb") as out:
+                    while chunk := src.read(CHUNK):
+                        budget -= len(chunk)
+                        if budget < 0:
+                            raise DownloadError("library_full")
+                        out.write(chunk)
+                os.utime(tmp, (mtime, mtime))
+                os.replace(tmp, target)
+            finally:
+                tmp.unlink(missing_ok=True)
+            _say(f"INFO  : {target.relative_to(dest)}: copied")
     return kept
 
 
@@ -155,17 +169,26 @@ def _local_files(dest: Path) -> set[str]:
 
 def sync(url: str, dest: Path, mirror: bool, max_delete: int, max_file_mb: int,
          max_bytes: int | None) -> int:
+    from pishow.cache import RESERVE_BYTES
+
     direct = dropbox_url(url)
     if direct is None:
         raise DownloadError("not a Dropbox share link")
     dest.mkdir(parents=True, exist_ok=True)
-    archive, kind, name = fetch(direct, dest, max_bytes)
+    room = max(0, shutil.disk_usage(dest).free - RESERVE_BYTES)
+    budget = room if max_bytes is None else min(room, max_bytes)
+    archive, kind, name = fetch(direct, dest, budget)
     try:
+        size = archive.stat().st_size
+        max_file = max_file_mb * 1024**2
         with open(archive, "rb") as fh:
             is_zip = fh.read(4) == b"PK\x03\x04"
         if is_zip:
-            kept = _unzip(archive, dest, max_file_mb * 1024 * 1024)
+            room = max(0, shutil.disk_usage(dest).free - RESERVE_BYTES)
+            kept = _unzip(archive, dest, max_file, min(room, budget - size))
         elif kind.startswith("image/") or imaging.is_image(name):
+            if size > max_file:
+                raise DownloadError("larger than the limit")
             if not imaging.is_image(name):
                 name += ".jpg"
             target = dest / name
@@ -205,6 +228,30 @@ def _headers(user: str, password: str) -> dict[str, str]:
     return headers
 
 
+def _origin(url: str) -> tuple[str, str | None, int | None]:
+    p = urlsplit(url)
+    port = p.port
+    if port is None:
+        port = {"http": 80, "https": 443}.get(p.scheme)
+    return p.scheme, p.hostname, port
+
+
+class _PictureRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = _origin(req.full_url), _origin(newurl)
+        if new[0] not in ("http", "https") or (old[0] == "https" and new[0] == "http"):
+            return None
+        redirect = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirect is not None and old != new:
+            for key in ("Authorization", "If-none-match", "If-modified-since"):
+                redirect.remove_header(key)
+        return redirect
+
+
+def _open_picture(request: urllib.request.Request, timeout: float):
+    return urllib.request.build_opener(_PictureRedirect()).open(request, timeout=timeout)
+
+
 def _changed_at(last_modified: str | None, now: float) -> float:
     """When the server says the picture changed; now if it does not say or is ahead."""
     if last_modified:
@@ -229,7 +276,7 @@ def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
         headers["If-Modified-Since"] = str(state["last_modified"])
     request = urllib.request.Request(url, headers=headers)
     try:
-        response = urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 – http(s) only
+        response = _open_picture(request, timeout)
     except urllib.error.HTTPError as exc:
         if exc.code == 304:
             return None
@@ -290,7 +337,7 @@ def test_image(url: str, user: str = "", password: str = "") -> tuple[bool, str]
     """Ask the picture address once. Returns (ok, message)."""
     request = urllib.request.Request(url, headers=_headers(user, password))
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:  # noqa: S310
+        with _open_picture(request, TIMEOUT_S) as response:
             kind = response.headers.get_content_type()
             suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
     except urllib.error.HTTPError as exc:

@@ -25,7 +25,7 @@ from pishow import system, updatecheck
 from pishow.paths import PACKAGE_DIR, Paths
 from pishow.server import api, tls, web
 from pishow.server.common import https_url, is_secure, render, same_origin
-from pishow.server.core import Core
+from pishow.server.core import ConfigConflict, Core
 from pishow.version import VERSION
 
 log = logging.getLogger(__name__)
@@ -95,6 +95,10 @@ async def http_error(request: Request, exc: Exception) -> Response:
     return render(request, "error.html", status_code=exc.status_code, code=exc.status_code)
 
 
+async def config_conflict(request: Request, exc: Exception) -> Response:
+    return await http_error(request, HTTPException(409, "settings changed; reload and try again"))
+
+
 class CachedStatic(StaticFiles):
     """Static files that the browser keeps for a week; the pages link CSS and JS with
     ?v=<version>, so an update loads them again."""
@@ -145,7 +149,7 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
                        session_cookie="pishow_session", max_age=30 * 86400,
                        same_site="strict", https_only=https_port is not None),
         ],
-        exception_handlers={HTTPException: http_error},
+        exception_handlers={HTTPException: http_error, ConfigConflict: config_conflict},
         lifespan=lifespan,
     )
     app.state.core = core

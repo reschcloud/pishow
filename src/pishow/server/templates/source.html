@@ -34,8 +34,9 @@
   <h2>{{ t('uploads_title') if uploads_source else (t('address_title') if src.on_demand else (t('sync_title') if src.remote else t('scan_title'))) }}</h2>
   <div class="actions">
     <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/test"><button type="submit">{{ icon('check') }}<span>{{ t('test_uploads') if uploads_source else (t('test_connection') if src.remote else t('test_folder')) }}</span></button></form>
-    {% if not src.on_demand %}<form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/sync"><button type="submit" {% if syncing %}disabled{% endif %}>{{ icon('sync') }}<span>{{ t('uploads_scan_now') if uploads_source else (t('sync_now') if src.remote else t('scan_now')) }}</span></button></form>{% endif %}
+    {% if not src.on_demand %}<form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/sync"><button type="submit" {% if syncing or not src.enabled %}disabled{% endif %}>{{ icon('sync') }}<span>{{ t('uploads_scan_now') if uploads_source else (t('sync_now') if src.remote else t('scan_now')) }}</span></button></form>{% endif %}
   </div>
+  {% if not src.enabled and not src.on_demand %}<p class="help">{{ t('sync_source_off') }}</p>{% endif %}
   {% if src.on_demand %}<p class="help">{{ t('address_on_demand') }}</p>
   {% elif src.remote %}
   {% if runs %}

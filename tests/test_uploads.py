@@ -49,15 +49,29 @@ def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
              ("files", ("Urlaub 1.jpg", jpeg_bytes(tmp_path), "image/jpeg")),
              ("files", ("notes.txt", b"hello", "text/plain")),
              ("files", ("fake.jpg", b"\xff\xd8 not really", "image/jpeg"))]
-    r = client.post("/settings/sources", headers=ORIGIN, files=files)
+    post = client.post("/settings/sources", headers=ORIGIN, files=files, follow_redirects=False)
+    assert post.status_code == 303
+    r = client.get(post.headers["location"])
     assert r.status_code == 200
     assert "2" in r.text and "notes.txt" in r.text and "fake.jpg" in r.text
+    assert client.get(post.headers["location"]).status_code == 200  # safe to reload
     stored = sorted(p.name for p in uploads.folder(paths).iterdir())
     assert stored == ["Urlaub_1-2.jpg", "Urlaub_1.jpg"]  # no temporary files left
     cfg = config.load(paths.config_file)
     assert cfg.source("uploads").enabled and not cfg.source("examples").enabled
     core = client.app.state.core
     assert core.counts().get("uploads") == 2
+
+
+def test_upload_keeps_existing_source_off(client, paths, tmp_path):  # noqa: F811
+    cfg = config.load(paths.config_file)
+    cfg.sources.append(config.Source(id="uploads", path=str(uploads.folder(paths)), enabled=False))
+    config.save(cfg, paths.config_file)
+    login(client)
+    r = client.post("/settings/sources", headers=ORIGIN,
+                    files={"files": ("ok.jpg", jpeg_bytes(tmp_path), "image/jpeg")})
+    assert r.status_code == 200 and (uploads.folder(paths) / "ok.jpg").is_file()
+    assert not config.load(paths.config_file).source("uploads").enabled
 
 
 def test_upload_by_api(client, paths, tmp_path):  # noqa: F811
@@ -70,6 +84,16 @@ def test_upload_by_api(client, paths, tmp_path):  # noqa: F811
     assert r.status_code == 200 and r.json()["saved"] == ["a.jpg"]
     assert client.post("/api/v1/images", headers=ORIGIN, files=[
         ("files", ("b.jpg", io.BytesIO(b""), "image/jpeg"))]).status_code == 401
+
+
+def test_upload_uses_configured_file_limit(client, paths):  # noqa: F811
+    cfg = config.load(paths.config_file)
+    cfg.system.max_file_mb = 1
+    config.save(cfg, paths.config_file)
+    headers = {"Authorization": f"Bearer {token(paths)}"}
+    r = client.post("/api/v1/images", headers=headers,
+                    files={"files": ("large.jpg", b"x" * (1024**2 + 1), "image/jpeg")})
+    assert r.status_code == 422 and r.json()["rejected"][0]["error"] == "too_big"
 
 
 def test_new_source_switches_examples_off(client, paths, tmp_path):  # noqa: F811

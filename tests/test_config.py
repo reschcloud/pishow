@@ -26,6 +26,17 @@ def test_broken_toml_gives_defaults(tmp_path):
     assert config.load(path).slideshow.order == "shuffle"
 
 
+def test_tolerant_config_handles_wrong_section_types_and_nonfinite_integers(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text("sources = 1\n[system]\nmax_file_mb = inf\nname = 'Frame'\n")
+    cfg = config.load(path)
+    assert cfg.sources == [] and cfg.system.max_file_mb == config.System().max_file_mb
+    assert cfg.system.name == "Frame"
+    for data in ({"sources": 1}, {"system": {"max_file_mb": float("inf")}}, {"system": []}):
+        with pytest.raises(config.ConfigError):
+            config.from_dict(data, strict=True)
+
+
 def test_roundtrip(tmp_path):
     cfg = config.Config()
     cfg.overlay.template = "{title}\n{date}"
