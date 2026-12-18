@@ -86,8 +86,8 @@ def test_weights_give_small_sources_their_share():
     assert seen.count("small") == 5  # one round: every picture once
 
 
-def test_every_n_shows_the_newest_picture_and_peek_agrees():
-    items = mixed({"a": 10, "cam": 3})
+def test_every_n_shows_the_picture_and_peek_agrees():
+    items = mixed({"a": 10, "cam": 1})
     for order in ("shuffle", "oldest", "folder"):
         pl = Playlist(lambda: items, order, rng=random.Random(4), every={"cam": 4})
         picks = []
@@ -96,7 +96,15 @@ def test_every_n_shows_the_newest_picture_and_peek_agrees():
             picks.append(pl.next())
             assert picks[-1] == peeked
         assert [i for i, p in enumerate(picks) if p > 10] == [4, 9, 14]
-        assert {p for p in picks if p > 10} == {13}
+        assert {p for p in picks if p > 10} == {11}
+
+
+def test_every_n_is_ignored_for_a_source_with_several_pictures():
+    items = mixed({"a": 10, "cam": 3})
+    for order in ("shuffle", "oldest", "folder"):
+        pl = Playlist(lambda: items, order, rng=random.Random(4), every={"cam": 4})
+        picks = [pl.next() for _ in range(45)]
+        assert {p for p in picks if p > 10} == {11, 12, 13}
 
 
 def test_shares():
@@ -104,6 +112,8 @@ def test_shares():
     s = shares({"a": 90, "b": 10, "cam": 1}, {"a": 3.0, "b": 9.0}, {"cam": 3}, weighted=True)
     assert round(s["cam"], 3) == 0.25 and round(s["b"], 3) == 0.562
     assert shares({"cam": 1}, {}, {"cam": 3}, weighted=False) == {"cam": 1.0}
+    ignored = shares({"a": 3, "cam": 2}, {}, {"cam": 3}, weighted=False)
+    assert ignored == {"a": 0.6, "cam": 0.4}
 
 
 def test_favorites_and_new_pictures_come_more_often():

@@ -99,8 +99,8 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "on this day"; sources mixed by weight with a slider and a bar of the shares,
-  a webcam's newest picture after every N pictures; favorites and new pictures 2 or 4
+  folder, "on this day"; sources mixed by weight with a slider and a bar of the shares;
+  a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 2 or 4
   times as often; hide single pictures from the live view; cross-fade; whole picture with a blurred background, black bars
   or cropped, or landscape filling the screen and portrait on a blurred background;
   rotation for portrait screens (Settings › Display › Rotation).
@@ -181,7 +181,7 @@ one picture (also cameras in your network such as `http://192.168.1.20/snapshot.
 add one source per address. There is no sync: the frame asks the address about 10
 seconds before the picture's turn and loads it again only when it changed. If the
 address does not answer, the frame skips the picture. To show a webcam regularly between the photos, set
-"Newest picture every … pictures" for it under **Settings › Slideshow**; the overlay
+"Fetch every … pictures" for it under **Settings › Slideshow**; the overlay
 placeholder `{age}` shows "5 min ago".
 
 **Mixing sources:** under **Settings › Slideshow**, "Mix in shuffle" by weight gives each

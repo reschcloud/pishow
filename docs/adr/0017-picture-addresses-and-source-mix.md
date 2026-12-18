@@ -1,7 +1,8 @@
 # 0017 – Picture addresses as a source, and how the slideshow mixes sources
 
 - Status: accepted; the three weights are extended to five steps on a slider by 0027;
-  the part about the source type `image_url` is superseded by 0033
+  the part about the source type `image_url` is superseded by 0033; every-N is limited to
+  one-picture sources by 0040
 - Date: 2026-12-16
 
 ## Context

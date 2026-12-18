@@ -3,6 +3,7 @@
 import json
 import time
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from starlette.testclient import TestClient
@@ -532,6 +533,7 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
     r = client.get("/settings/slideshow")
     assert r.status_code == 200 and 'name="weight_local"' in r.text and "100 %" in r.text
     assert 'data-exclude' in r.text and 'data-exclude-add' in r.text and 'name="exclude"' in r.text
+    assert "Fetch every" in r.text and "pictures" in r.text  # one picture in local
     r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, follow_redirects=False,
                     data={"name": "Webcam", "url": "https://cam.example/a.jpg"})
     assert r.status_code == 303
@@ -555,6 +557,38 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
     assert cfg.source("webcam").every_n == 10
     r = client.post("/settings/slideshow", headers=ORIGIN, data={**form, "every_n_local": "x"})
     assert r.status_code == 422 and config.load(paths.config_file).source("local").every_n == 0
+
+
+def test_slideshow_fetch_interval_only_for_single_picture_sources(client, paths):
+    c = client.app.state.core
+    make_jpeg(Path(config.load(paths.config_file).source("local").path) / "b.jpg")
+    cfg = c.config()
+    cfg.sources[0].every_n = 7
+    c.save_config(cfg)
+    c.indexer.scan(c.config())
+    login(client)
+    page = client.get("/settings/slideshow").text
+    start = page.index('data-source="local"')
+    item = page[start:page.index("</li>", start)]
+    assert "2 pictures" in item and "data-every" not in item
+    # a single-picture source keeps the inline field
+    r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, follow_redirects=False,
+                    data={"name": "Webcam", "url": "https://cam.example/a.jpg"})
+    assert r.status_code == 303
+    page = client.get("/settings/slideshow").text
+    start = page.index('data-source="webcam"')
+    item = page[start:page.index("</li>", start)]
+    assert "data-every" in item
+    assert item.index("Fetch every") < item.index('name="every_n_webcam"')
+    assert "pictures" in item[item.index("data-every>"):]
+    form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
+            "fit": "blur", "mix": "pictures", "sources": ["local", "webcam"],
+            "weight_local": "normal", "every_n_local": "9", "weight_webcam": "normal",
+            "every_n_webcam": "5"}
+    r = client.post("/settings/slideshow", headers=ORIGIN, data=form)
+    assert r.status_code == 200
+    cfg = config.load(paths.config_file)
+    assert cfg.source("local").every_n == 0 and cfg.source("webcam").every_n == 5
 
 
 def test_age_placeholder():

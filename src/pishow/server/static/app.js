@@ -1175,7 +1175,10 @@
       });
       var bar0 = form.querySelector("[data-mix-bar]");
       if (bar0) bar0.toggleAttribute("hidden", !active.length);  // no share to draw
-      var every = active.filter(function (r) { return +r.querySelector("[data-every]").value > 0; });
+      var every = active.filter(function (r) {
+        var input = r.querySelector("[data-every]");
+        return input && +input.value > 0;
+      });
       var pool = active.filter(function (r) { return every.indexOf(r) < 0; });
       if (!pool.length) { pool = active; every = []; }
       var base = function (r) {

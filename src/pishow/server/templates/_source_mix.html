@@ -19,9 +19,12 @@
           <input {{ no_pm_input }} type="range" name="weight_{{ r.src.id }}" aria-label="{{ t('mix_weight') }}: {{ r.src.name }}" aria-valuetext="{{ t('o_weight_' ~ r.src.weight) }}" min="0" max="{{ weights | length - 1 }}" step="1" value="{{ r.step }}" data-weight data-values="{% for w in weights %}{{ weight_values[w] }}{% if not loop.last %},{% endif %}{% endfor %}" data-labels="{% for w in weights %}{{ t('o_weight_' ~ w) }}{% if not loop.last %}|{% endif %}{% endfor %}">
           <output data-weight-label>{{ t('o_weight_' ~ r.src.weight) }}</output>
         </label>
-        <label>{{ t('mix_every') }}
-          <input {{ no_pm_input }} type="number" aria-label="{{ t('mix_every') }}: {{ r.src.name }}" name="every_n_{{ r.src.id }}" value="{{ r.src.every_n }}" min="0" max="1000" step="1" inputmode="numeric" data-every>
+        {% if r.count <= 1 %}
+        <label class="mix-every">{{ t('mix_every_before') }}
+          <input {{ no_pm_input }} type="number" aria-label="{{ t('mix_every_before') }} N {{ t('mix_every_after') }}: {{ r.src.name }}" name="every_n_{{ r.src.id }}" value="{{ r.src.every_n }}" min="0" max="1000" step="1" inputmode="numeric" data-every>
+          {{ t('mix_every_after') }}
         </label>
+        {% endif %}
       </span>
     </li>
     {% endfor %}

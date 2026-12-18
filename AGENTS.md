@@ -122,7 +122,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (polls a count/max signature every 30 s).
 - **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
   shows every image once per round. `mix = "weights"` picks the source by weight first,
-  `every_n` brings a source's newest picture after N others; `peek_next` reserves the
+  `every_n` brings a single-picture source's picture after N others; sources with several
+  pictures do not have this option (ADR 0040). `peek_next` reserves the
   pick that `next` returns (ADR 0017). Favorites and new pictures (`added_at` within 30 days) come
   2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture

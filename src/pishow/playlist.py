@@ -8,8 +8,8 @@ browser; only at its end does ``next`` pick a new image.
 
 Mix (ADR 0017): with ``mix = "weights"`` shuffle first picks a source by its weight, then
 the next picture of that source's round, so a small source gets its share of the time.
-A source with ``every`` = N is left out of that and its newest picture comes after every
-N other pictures (webcams), in every order.
+A source with one picture and ``every`` = N is left out of that and its picture
+comes after every N other pictures (webcams), in every order.
 
 Favorites and new pictures (ADR 0027): in shuffle they come ``favorite`` or ``new`` times
 as often as the other pictures. They keep their place in the round and come again in
@@ -43,7 +43,7 @@ def shares(counts: Mapping[str, int], weights: Mapping[str, float],
     """Expected share of the pictures shown per source (0..1), as the Playlist picks them.
     ``counts``: pictures per source; ``weighted``: shuffle with mix by weight."""
     counts = {s: n for s, n in counts.items() if n > 0}
-    ev = {s: n for s, n in every.items() if n > 0 and s in counts}
+    ev = {s: n for s, n in every.items() if n > 0 and counts.get(s) == 1}
     pool = [s for s in counts if s not in ev]
     if not pool:
         pool, ev = list(counts), {}
@@ -151,7 +151,8 @@ class Playlist:
         self._sources = {}
         for c in self._cands.values():
             self._sources.setdefault(c.source_id, []).append(c.id)
-        self._active_every = {s: n for s, n in self.every.items() if n > 0 and s in self._sources}
+        self._active_every = {s: n for s, n in self.every.items()
+                              if n > 0 and len(self._sources.get(s, ())) == 1}
         self._pool = [i for i, c in self._cands.items() if c.source_id not in self._active_every]
         if not self._pool:  # only every-N sources: show them like any other
             self._active_every, self._pool = {}, list(self._cands)

@@ -179,7 +179,7 @@ class Source:
     interval_min: int = field(default=60, metadata=_range(1, 10080))
     min_rating: int = field(default=0, metadata=_range(0, 5))  # stars; 0: every picture
     weight: str = field(default="normal", metadata=_choice(*WEIGHTS))  # slideshow mix
-    every_n: int = field(default=0, metadata=_range(0, 1000))  # newest picture every N; 0: off
+    every_n: int = field(default=0, metadata=_range(0, 1000))  # fetch every N (one picture); 0: off
     # picture address: its name and when it was fetched instead of the picture info
     caption: bool = True
 

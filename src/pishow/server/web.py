@@ -419,6 +419,7 @@ async def section(request: Request) -> Response:
     if name == "display" and not await run_in_threadpool(system.suspend_available):
         names.remove("sleep")  # only where the Pi can suspend and wake by itself (ADR 0011)
     qr_default = ""
+    counts: dict[str, int] | None = None
     if name == "overlay":  # the QR code's default content, shown in its field
         display = await run_in_threadpool(c.display, "status")
         qr_default = (display or {}).get("web_url") or ""
@@ -429,7 +430,8 @@ async def section(request: Request) -> Response:
             obj.qr_text = ""  # the default stays the default when the address changes
         new_sources = cfg.sources
         if name == "slideshow":  # the check boxes switch the sources on and off (ADR 0032)
-            new_sources, mix_errors = _parse_mix(form, cfg.sources)
+            counts = _source_counts(c, cfg, obj)
+            new_sources, mix_errors = _parse_mix(form, cfg.sources, counts)
             errors.update(mix_errors)
             checked = set(form.getlist("sources"))
             new_sources = [replace(s, enabled=s.id in checked) for s in new_sources]
@@ -463,7 +465,8 @@ async def section(request: Request) -> Response:
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
         defaults, source_defaults = config_mod.Slideshow(), config_mod.Source()
-        extra.update(mix_rows=_mix_rows(c, cfg, current, new_sources if errors else None),
+        extra.update(mix_rows=_mix_rows(c, cfg, current, new_sources if errors else None,
+                                        counts),
                      weights=config_mod.WEIGHTS,
                      weight_values=config_mod.WEIGHT_VALUES,
                      mix_defaults={
@@ -484,35 +487,47 @@ async def overlay_sample(request: Request) -> Response:
     return JSONResponse({"lines": lines})
 
 
-def _parse_mix(form: Any, sources: list[Source]) -> tuple[list[Source], dict[str, str]]:
-    """Weight and every-N of each source from the slideshow form (ADR 0017)."""
-    out, errors = [], {}
-    for src in sources:
-        weight = str(form.get(f"weight_{src.id}", src.weight))
-        if weight.isdigit() and int(weight) < len(config_mod.WEIGHTS):  # the slider's step
-            weight = config_mod.WEIGHTS[int(weight)]
-        every = str(form.get(f"every_n_{src.id}", src.every_n)).strip() or "0"
-        if weight not in config_mod.WEIGHTS:
-            weight = src.weight
-        if not every.isdigit() or int(every) > 1000:
-            errors["sources"] = "invalid_number"
-            every = str(src.every_n)
-        out.append(replace(src, weight=weight, every_n=int(every)))
-    return out, errors
-
-
-def _mix_rows(c: Any, cfg: Any, show: Any,
-              sources: list[Source] | None = None) -> list[dict[str, Any]]:
-    """The sources with their pictures and share as the slideshow would mix them.
-
-    ``sources``: as sent in a form that had errors, so that the check boxes keep them.
-    """
-    sources = sources or cfg.sources
+def _source_counts(c: Any, cfg: Any, show: Any) -> dict[str, int]:
+    """Pictures the slideshow can show from each source, after rating and word filter."""
     counts: dict[str, int] = {}
     addresses = {s.id for s in cfg.sources if s.on_demand}
     for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources},
                                 show.exclude_terms(), on_demand=addresses):
         counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
+    return counts
+
+
+def _parse_mix(form: Any, sources: list[Source],
+               counts: dict[str, int]) -> tuple[list[Source], dict[str, str]]:
+    """Weight and fetch interval of each source from the slideshow form (ADR 0017, 0040)."""
+    out, errors = [], {}
+    for src in sources:
+        weight = str(form.get(f"weight_{src.id}", src.weight))
+        if weight.isdigit() and int(weight) < len(config_mod.WEIGHTS):  # the slider's step
+            weight = config_mod.WEIGHTS[int(weight)]
+        if counts.get(src.id, 0) > 1:  # no fetch interval for sources with several pictures
+            every = "0"
+        else:
+            every = str(form.get(f"every_n_{src.id}", src.every_n)).strip() or "0"
+        if weight not in config_mod.WEIGHTS:
+            weight = src.weight
+        if not every.isdigit() or int(every) > 1000:
+            errors["sources"] = "invalid_number"
+            every = "0" if counts.get(src.id, 0) > 1 else str(src.every_n)
+        out.append(replace(src, weight=weight, every_n=int(every)))
+    return out, errors
+
+
+def _mix_rows(c: Any, cfg: Any, show: Any,
+              sources: list[Source] | None = None,
+              counts: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """The sources with their pictures and share as the slideshow would mix them.
+
+    ``sources``: as sent in a form that had errors, so that the check boxes keep them.
+    """
+    sources = sources or cfg.sources
+    if counts is None:
+        counts = _source_counts(c, cfg, show)
     active = {s.id: counts.get(s.id, 0) for s in sources if s.enabled}
     share = shares(active, {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in sources},
                    {s.id: s.every_n for s in sources},

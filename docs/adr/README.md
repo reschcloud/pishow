@@ -45,3 +45,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0037](0037-settings-backup.md) | Settings backup as a plain or encrypted file in Settings › System | accepted |
 | [0038](0038-picture-addresses-are-not-hidden.md) | Picture addresses are exempt from hiding and the word filter | accepted |
 | [0039](0039-root-owned-service-environment.md) | Keep the service environment in root-owned `/etc/pishow.env` | accepted, amends 0003 |
+| [0040](0040-fetch-interval-for-single-picture-sources.md) | Fetch interval only for picture sources with one picture | accepted |
