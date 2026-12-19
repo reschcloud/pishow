@@ -2,7 +2,7 @@
 {% set d = status.display %}
 {# screen off: the live view shows no picture either #}
 {% set current = current if d.display_on else none %}
-<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}|{{ d.adhoc or '' }}" data-shown-at="{{ d.shown_at or '' }}" data-key="{{ live_key }}">
+<section class="now card"{% if next_url and d.display_on %} data-next="{{ next_url }}"{% endif %}{% if previous_url and d.display_on %} data-previous="{{ previous_url }}"{% endif %} data-state="{{ d.image_id }}|{{ d.paused }}|{{ d.display_on }}|{{ d.adhoc or '' }}" data-shown-at="{{ d.shown_at or '' }}" data-key="{{ live_key }}">
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">
   {% if current %}
@@ -14,6 +14,9 @@
     <form {{ no_pm }} method="post" action="/control/on" data-fetch data-expect="state"><button type="submit" class="primary" {% if wake_wait or d.power_pending %}disabled data-wait="{{ wake_wait }}" data-wait-of="{{ d.power_settle_s or 8 }}"{% endif %}>{{ icon('display_on') }}<span>{{ t('display_on') }}</span></button></form>
     {% else %}{{ icon('display_off' if d.ok and not d.display_on else 'image') }}{% endif %}
   </div>
+  {% endif %}
+  {% if d.ok and d.display_on and not d.paused and d.seconds_left is not none %}
+  <div class="progress" data-progress data-left="{{ d.seconds_left }}" data-total="{{ d.interval_s }}" role="progressbar" aria-label="{{ t('next_in') }}" aria-valuemin="0" aria-valuemax="{{ d.interval_s }}" aria-valuenow="{{ d.seconds_left | round(0, 'ceil') | int }}" aria-valuetext="{{ d.seconds_left | round(0, 'ceil') | int }} s"><span></span></div>
   {% endif %}
   </div>
   <div class="now-side">
@@ -37,7 +40,7 @@
     {% if can_control and d.ok and d.display_on %}
     {% set power_wait = d.power_ready_in or 0 %}
     <div class="controls">
-      <form {{ no_pm }} method="post" action="/control/previous" data-fetch data-expect="image"><button type="submit" title="{{ t('previous') }}" aria-label="{{ t('previous') }}" {% if not d.can_go_back or not d.display_on %}disabled{% endif %}>{{ icon('previous') }}</button></form>
+      <form {{ no_pm }} method="post" action="/control/previous" data-fetch data-expect="image" data-optimistic="previous"><button type="submit" title="{{ t('previous') }}" aria-label="{{ t('previous') }}" {% if not d.can_go_back or not d.display_on %}disabled{% endif %}>{{ icon('previous') }}</button></form>
       {% if d.paused %}
       <form {{ no_pm }} method="post" action="/control/toggle" data-fetch data-expect="state"><button type="submit" class="primary" title="{{ t('resume') }}" aria-label="{{ t('resume') }}">{{ icon('play') }}</button></form>
       {% else %}

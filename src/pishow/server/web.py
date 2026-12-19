@@ -105,12 +105,14 @@ async def home(request: Request) -> Response:
     if cfg.display.rotation in (90, 270):
         portrait = not portrait
     next_id = display.get("next_image_id")
+    previous_id = display.get("previous_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
     return render(request, template, status=status, recent=recent, portrait=portrait,
                   live_key=live_key(c, display),
                   modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
-                  next_url=f"/api/v1/images/{next_id}/medium" if next_id else "")
+                  next_url=f"/api/v1/images/{next_id}/medium" if next_id else "",
+                  previous_url=f"/api/v1/images/{previous_id}/medium" if previous_id else "")
 
 
 def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:

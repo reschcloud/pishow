@@ -69,6 +69,7 @@
   // is no empty frame in between; the frame's next picture is loaded ahead of time.
   var live = document.querySelector("[data-live]");
   var ahead = null;  // keeps the preloaded next picture in the browser's memory
+  var behind = null;  // the same for the picture that "previous" brings back
   var generation = 0;
   var waiting = null;  // {kind, state, timer} after a button press, until the frame reacts
   function loaded(url) {
@@ -88,6 +89,36 @@
       ahead = new Image();
       ahead.src = url;
     }
+    holder = live.querySelector("[data-previous]");
+    url = holder && holder.getAttribute("data-previous");
+    if (url && (!behind || behind.getAttribute("src") !== url)) {
+      behind = new Image();
+      behind.src = url;
+    }
+  }
+  // the line under the picture fills until the next picture comes
+  var progressTimer = null;
+  function startProgress() {
+    clearInterval(progressTimer);
+    var bar = live.querySelector("[data-progress]");
+    if (!bar) return;
+    var total = +bar.getAttribute("data-total") || 1;
+    var end = Date.now() + (+bar.getAttribute("data-left") || 0) * 1000;
+    var fill = bar.querySelector("span");
+    var said = null;
+    var tick = function () {
+      var left = Math.max(0, (end - Date.now()) / 1000);
+      // transform: no layout work four times a second
+      fill.style.transform = "scaleX(" + (1 - left / total).toFixed(4) + ")";
+      var whole = Math.ceil(left);  // the value is the time left, as the label says
+      if (whole !== said) {
+        said = whole;
+        bar.setAttribute("aria-valuenow", whole);
+        bar.setAttribute("aria-valuetext", whole + " s");
+      }
+    };
+    tick();
+    progressTimer = setInterval(tick, 250);
   }
   // a button that waits for the end of the screen's dead time fills up from left to
   // right (and counts down, if it has room for it), then comes back
@@ -246,12 +277,13 @@
             if (again) again.focus({ preventScroll: true });
           }
           preloadNext();
+          startProgress();
           startWait();
         });
       })
       .catch(function () {});
   }
-  if (live) { preloadNext(); startWait(); }
+  if (live) { preloadNext(); startProgress(); startWait(); }
   var dot = document.querySelector("[data-live-dot]");
   if ((live || dot) && window.EventSource) {
     var source = null, retry = 2000, retryTimer = null, lostTimer = null;
@@ -417,11 +449,13 @@
       ++generation;  // a refresh that started before this press must not end its wait
       var frame = live.querySelector(".frame");
       var img = live.querySelector(".frame img");
-      if (form.hasAttribute("data-optimistic") && img && ahead && ahead.complete &&
-          ahead.naturalWidth) {
+      // the frame shows this picture next: show it at once
+      var guess = form.getAttribute("data-optimistic") === "previous" ? behind : ahead;
+      if (form.hasAttribute("data-optimistic") && img && guess && guess.complete &&
+          guess.naturalWidth) {
         shownImg = img;
         shownSrc = img.src;
-        img.src = ahead.src;  // the frame shows this picture next: show it at once
+        img.src = guess.src;
         var side = live.querySelector(".now-side");
         if (side) side.classList.add("changing");
       } else if (frame && !frame.contains(button)) {  // a button in the frame spins itself

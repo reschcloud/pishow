@@ -770,15 +770,18 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     assert wifi.move_up(["a", "b"], "a") == ["a", "b"]
 
 
-def test_live_view_has_no_progress_bar_and_locks_the_screen_button(client, monkeypatch):
+def test_live_view_progress_bar_and_screen_button_lock(client, monkeypatch):
     from pishow.server.core import Core
 
     status = {"ok": True, "image_id": None, "paused": False, "display_on": True,
               "seconds_left": 12, "interval_s": 30, "image_count": 3, "can_go_back": False,
-              "power_ready_in": 5, "power_pending": False, "offline_sources": ["cloud"]}
+              "power_ready_in": 5, "power_pending": False, "offline_sources": ["cloud"],
+              "previous_image_id": 7}
     monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
     r = client.get("/?part=live")
-    assert "data-progress" not in r.text and "progress" not in r.text
+    assert 'data-previous="/api/v1/images/7/medium"' in r.text
+    assert 'data-optimistic="previous"' in r.text
+    assert 'data-progress data-left="12" data-total="30"' in r.text  # back in 0.15.8
     assert "Slideshow running" not in r.text
     assert 'disabled data-wait="5" data-wait-of="8"' in r.text  # the screen is still switching
     assert "data-expect" in r.text and "data-optimistic" in r.text
@@ -798,7 +801,9 @@ def test_live_view_has_no_progress_bar_and_locks_the_screen_button(client, monke
     assert "formatLocalTimes(live)" in js and "formatLocalTimes(document)" in js
     assert 'fetch(form.getAttribute("action"),' in js
     assert "fetch(form.action" not in js
-    assert "startProgress" not in js and "data-progress" not in js
+    assert "startProgress();" in js and "[data-progress]" in js
+    status.update(display_on=True, paused=True)
+    assert "data-progress" not in client.get("/?part=live").text  # paused: no bar
 
 
 def test_edge_preview_goes_to_the_frame(client, monkeypatch):

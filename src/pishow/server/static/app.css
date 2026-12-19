@@ -488,6 +488,9 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
   border-radius: 50%; border: 3px solid rgba(255, 255, 255, .35); border-top-color: #fff;
   animation: spin .8s linear infinite;
 }
+/* the line under the picture fills until the next picture comes */
+.progress { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.progress span { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .25s linear; }
 button.busy { position: relative; color: transparent !important; }
 button.busy > * { visibility: hidden; }
 button.busy::after {
@@ -514,6 +517,7 @@ button.primary.busy::after { border-color: var(--on-accent); border-top-color: t
 .saved .actions { flex-wrap: nowrap; gap: 4px; }
 @media (prefers-reduced-motion: reduce) {
   .frame-wrap:has(.frame.changing)::after, button.busy::after { animation: none; }
+  .progress span { transition: none; }
 }
 
 /* screen button in the live view: shows the state; during the dead time a countdown */

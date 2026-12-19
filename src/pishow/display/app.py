@@ -36,6 +36,7 @@ from .render import overlay_box
 log = logging.getLogger(__name__)
 
 PREPARE_TIMEOUT_S = 60
+QUICK_S = 0.5  # a move waits this long for its picture before the loop goes on
 HOTPLUG_EVERY_S = 5
 SCHEDULE_EVERY_S = 15
 INDEX_EVERY_S = 30
@@ -71,6 +72,9 @@ class DisplayApp:
         self.commands: queue.Queue[dict[str, Any]] = queue.Queue()
         self.screen = screen_mod.Screen()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare")
+        # previous/show from the live view: not queued behind a slow download (ADR 0055)
+        self.urgent = ThreadPoolExecutor(max_workers=1, thread_name_prefix="urgent")
+        self._nav: tuple[int, Future[Prepared], float, int] | None = None  # move loading
         # loads pictures from the network into the cache, beside the preparing thread
         self.warmer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cache")
         self._warm_conn: Any = None  # the warmer thread's own connection
@@ -234,6 +238,9 @@ class DisplayApp:
             "web_url": self._web_url(),  # what the QR code holds by default
             # prepared already: the web interface loads its preview ahead of the change
             "next_image_id": next(iter(self.prefetched), None),
+            # where "previous" goes: the live view shows it at once when pressed
+            "previous_image_id": self.playlist.history[self.playlist.cursor - 1]
+            if self.playlist.cursor > 0 else None,
             "screen": {
                 "width": self.screen.size[0], "height": self.screen.size[1],
                 "driver": self.screen.driver,
@@ -244,6 +251,7 @@ class DisplayApp:
         # what the live view shows; a change wakes the server's waiting status request
         live = (status["image_id"], status["shown_at"], status["paused"], status["display_on"],
                 status["can_go_back"], status["image_count"], status["next_image_id"],
+                status["previous_image_id"],
                 bool(status["power_ready_in"]), status["power_pending"],
                 tuple(status["offline_sources"]), status["adhoc"], status["adhoc_seq"])
         with self._status_changed:
@@ -355,6 +363,7 @@ class DisplayApp:
         self.adhoc_session_id = self._open_session(mode)
         self.playlist.set_adhoc(mode)
         self._drop_prefetch()
+        self._nav = None
         log.info("temporary mode %s for %d s", mode, seconds)
         logbook.record(self.conn, "mode_started", "info", mode=mode,
                        minutes=max(1, round(seconds / 60)))
@@ -488,12 +497,6 @@ class DisplayApp:
                                 (image_id,)).fetchone()
         return row is not None and bool(row["remote"]) and self._on_demand(row)
 
-    def _future(self, image_id: int) -> Future[Prepared]:
-        future = self.prefetched.pop(image_id, None)
-        if future is None:
-            future = self.executor.submit(self._prepare, image_id, self._logical_size())
-        return future
-
     def _prefetch_next(self) -> None:
         self._address_pending = None
         ahead = self.playlist.peek_ahead(AHEAD)
@@ -554,8 +557,11 @@ class DisplayApp:
         return None
 
     # ------------------------------------------------------------------ slideshow
-    def _advance(self, how: str, image_id: int | None = None) -> None:
+    def _advance(self, how: str, image_id: int | None = None, attempts: int = 20) -> None:
+        """Move in the slideshow. It does not block the loop: a picture that is not ready
+        within ``QUICK_S`` shows when it is (``_step_nav``); a newer move replaces it."""
         self._pending_adhoc = None
+        self._nav = None
         if not self.is_on or not self.screen.is_open:
             # remember the move; it shows when the display is back
             if how == "next":
@@ -566,43 +572,67 @@ class DisplayApp:
                 self.playlist.show(image_id)
             return
         self.info_until = 0
-        for _attempt in range(20):
-            if how == "next" and self.adhoc_mode is not None \
-                    and self.playlist.adhoc_remaining() == 0:
+        if how == "next" and self.adhoc_mode is not None \
+                and self.playlist.adhoc_remaining() == 0:
+            self._finish_adhoc("exhausted")
+        if how == "next":
+            target = self.playlist.next()
+        elif how == "previous":
+            target = self.playlist.previous()
+            if self.current and target == self.current.image_id:
+                return  # already at the start of the history
+        else:
+            target = self.playlist.show(image_id) if image_id is not None else None
+        if target is None:
+            return
+        future = self.prefetched.pop(target, None)
+        if future is None:
+            # going back or to a chosen picture must not wait behind the download of the
+            # next picture in the prepare thread
+            pool = self.executor if how == "next" else self.urgent
+            future = pool.submit(self._prepare, target, self._logical_size())
+        with contextlib.suppress(Exception):
+            future.result(timeout=QUICK_S)  # most pictures: shown in this step
+        self._nav = (target, future, time.monotonic() + PREPARE_TIMEOUT_S, attempts)
+        self._step_nav()
+
+    def _step_nav(self) -> bool:
+        """Show the picture of the last move once it is ready. True while it loads."""
+        if self._nav is None:
+            return False
+        target, future, deadline, attempts = self._nav
+        if not future.done():
+            if time.monotonic() < deadline:
+                return True
+            # a slow source: keep the current picture and try again at the next turn
+            log.warning("image %s not ready after %d s", target, PREPARE_TIMEOUT_S)
+            self._nav = None
+            self.next_change = time.monotonic() + self.cfg.slideshow.interval_s
+            return False
+        self._nav = None
+        try:
+            prepared = future.result()
+        except Exception as exc:  # a bug in _prepare must not stop the slideshow
+            log.exception("preparing image %s failed", target)
+            prepared = Prepared(target, None, error=f"internal: {exc}")
+        if prepared.picture is not None:
+            self._show(prepared)
+            if self.adhoc_mode is not None and self.playlist.adhoc_remaining() == 0:
+                # the last picture of the session is on screen: end it now and use the
+                # rest of its time to load the next picture of the normal order
                 self._finish_adhoc("exhausted")
-            if how == "next":
-                target = self.playlist.next()
-            elif how == "previous":
-                target = self.playlist.previous()
-                if self.current and target == self.current.image_id:
-                    return  # already at the start of the history
-            else:
-                target = self.playlist.show(image_id) if image_id is not None else None
-            if target is None:
-                return
-            prepared = self._wait(self._future(target))
-            if prepared and prepared.picture is not None:
-                self._show(prepared)
-                if self.adhoc_mode is not None and self.playlist.adhoc_remaining() == 0:
-                    # the last picture of the session is on screen: end it now and use the
-                    # rest of its time to load the next picture of the normal order
-                    self._finish_adhoc("exhausted")
-                self._prefetch_next()
-                return
-            if prepared is None:
-                # a slow source: keep the current picture and try again at the next turn,
-                # instead of queueing more pictures behind the same hanging download
-                log.warning("image %s not ready after %d s", target, PREPARE_TIMEOUT_S)
-                return
-            reason = prepared.error
-            log.warning("image %s skipped: %s", target, reason)
-            if not prepared.error.startswith(("gone", "internal", "offline")):
-                self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
-            self.playlist.drop(target)
-            how = "next"
-            if prepared.error.startswith("offline") and (
-                    self._offline_sources() != self._offline_seen):
-                self.playlist.refresh()  # from now on only its cached pictures
+            self._prefetch_next()
+            return False
+        log.warning("image %s skipped: %s", target, prepared.error)
+        if not prepared.error.startswith(("gone", "internal", "offline")):
+            self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
+        self.playlist.drop(target)
+        if prepared.error.startswith("offline") and (
+                self._offline_sources() != self._offline_seen):
+            self.playlist.refresh()  # from now on only its cached pictures
+        if attempts > 1:
+            self._advance("next", attempts=attempts - 1)
+        return self._nav is not None
 
     def _frames(self, prepared: Prepared) -> None:
         from .render import oriented, to_surface
@@ -1100,7 +1130,8 @@ class DisplayApp:
             return
         # while the first picture of a mode loads, the screen still updates (picture info,
         # dimming, badge), but the slideshow does not advance
-        loading = self._step_pending_adhoc()
+        loading = self._step_nav()
+        loading = self._step_pending_adhoc() or loading
         if not loading and (
                 self.current is None or (not self.paused and now >= self.next_change)):
             self._advance("next")
@@ -1134,6 +1165,7 @@ class DisplayApp:
             self.paths.display_socket.unlink(missing_ok=True)
             self.screen.close()
             self.executor.shutdown(wait=False, cancel_futures=True)
+            self.urgent.shutdown(wait=False, cancel_futures=True)
             self.warmer.shutdown(wait=False, cancel_futures=True)
 
 

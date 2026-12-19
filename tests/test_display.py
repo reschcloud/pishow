@@ -36,6 +36,7 @@ def app(paths, tmp_path, monkeypatch):
     yield a
     a.screen.close()
     a.executor.shutdown(wait=False, cancel_futures=True)
+    a.urgent.shutdown(wait=False, cancel_futures=True)
 
 
 def run(app, n=3):
@@ -492,4 +493,60 @@ def test_screen_updates_while_the_first_adhoc_picture_loads(app, monkeypatch):
     run(app, 1)
     assert app._pending_adhoc == fav
     assert not app.overlay_visible and not app.needs_redraw
+    gate.set()
+
+
+def test_previous_does_not_wait_for_the_download_of_the_next_picture(app, monkeypatch):
+    import threading
+
+    run(app)
+    app.next_change = time.monotonic() - 1
+    run(app)
+    first_two = list(app.playlist.history)
+    assert len(first_two) >= 2
+    gate = threading.Event()
+    real = app._prepare
+    upcoming = app.playlist.peek_ahead(1)[0]
+
+    def slow(image_id, size):
+        if image_id == upcoming:
+            gate.wait(5)  # the next picture hangs in its download
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    app._drop_prefetch()
+    app._prefetch_next()  # the prepare thread is now busy with the hanging download
+    before = app.playlist.history[app.playlist.cursor - 1]
+    started = time.monotonic()
+    app.handle({"cmd": "previous"})
+    assert wait_for(app, lambda: app.current.image_id == before, timeout=2)
+    assert time.monotonic() - started < 2
+    gate.set()
+
+
+def test_a_slow_move_does_not_block_the_loop_and_a_newer_move_replaces_it(app, monkeypatch):
+    import threading
+
+    run(app)
+    app.next_change = time.monotonic() - 1
+    run(app)
+    shown = app.current.image_id
+    gate = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        gate.wait(5)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    app._drop_prefetch()
+    started = time.monotonic()
+    app.handle({"cmd": "next"})
+    run(app, 1)
+    assert time.monotonic() - started < 2  # the loop goes on while the picture loads
+    assert app._nav is not None and app.current.image_id == shown
+    monkeypatch.setattr(app, "_prepare", real)
+    app.handle({"cmd": "previous"})  # the newer move wins
+    assert wait_for(app, lambda: app._nav is None)
+    assert app.current.image_id == app.playlist.current
     gate.set()
