@@ -566,7 +566,9 @@ class DisplayApp:
         """Move in the slideshow. It does not block the loop: a picture that is not ready
         within ``QUICK_S`` shows when it is (``_step_nav``); a newer move replaces it."""
         self._pending_adhoc = None
-        self._nav = None
+        if self._nav is not None:  # a newer move wins; the loading picture may come later
+            self.prefetched.setdefault(self._nav[0], self._nav[1])
+            self._nav = None
         if not self.is_on or not self.screen.is_open:
             # remember the move; it shows when the display is back
             if how == "next":
@@ -585,7 +587,10 @@ class DisplayApp:
         elif how == "previous":
             target = self.playlist.previous()
             if self.current and target == self.current.image_id:
-                return  # already at the start of the history
+                # back from a picture that was still loading, or at the start of the
+                # history: the picture on screen stays a full turn
+                self.next_change = time.monotonic() + self.cfg.slideshow.interval_s
+                return
         else:
             target = self.playlist.show(image_id) if image_id is not None else None
         if target is None:

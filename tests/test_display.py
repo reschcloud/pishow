@@ -594,3 +594,29 @@ def test_a_slow_download_skips_the_picture_but_keeps_its_source(app, monkeypatch
     assert not app.offline
     status = app.conn.execute("SELECT status FROM images WHERE id = ?", (target,)).fetchone()
     assert status[0] == "ok"
+
+
+def test_previous_while_the_next_picture_loads_keeps_the_current_one_a_full_turn(app, monkeypatch):
+    import threading
+
+    run(app)
+    shown = app.current.image_id
+    gate = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        gate.wait(5)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    app._drop_prefetch()
+    app.next_change = time.monotonic() - 1  # the next picture is due and starts loading
+    run(app, 1, settle=False)
+    loading = app._nav[0]
+    assert app.current.image_id == shown
+    app.handle({"cmd": "previous"})
+    run(app, 1, settle=False)
+    assert app._nav is None and app.current.image_id == shown
+    assert app.next_change > time.monotonic() + app.cfg.slideshow.interval_s - 2
+    assert loading in app.prefetched  # not loaded twice when it comes
+    gate.set()
