@@ -177,6 +177,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   PhotoPrism API access uses only list/download requests (ADR 0046).
 - Listings of remote folders are applied fully, also when they remove most pictures
   (ADR 0022); only a source that does not answer or answers with an error keeps its rows.
+  A source counts as offline only when it sends no data for 45 s; a transfer that is
+  still running after `cache.TRANSFER_LIMIT_S` skips only that picture (ADR 0058).
   Deleting a source always deletes its copy or cached pictures. The cache counts a drive
   folder only if it is on another file system than the data folder (an unmounted stick
   must not fill the card).

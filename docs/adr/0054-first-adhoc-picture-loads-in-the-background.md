@@ -1,6 +1,6 @@
 # 0054 – The first picture of an ad-hoc mode loads in the background
 
-- Status: accepted
+- Status: accepted, in part superseded by 0058 (the wait)
 - Date: 2026-12-19
 
 ## Context

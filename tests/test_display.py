@@ -569,3 +569,28 @@ def test_a_slow_move_does_not_block_the_loop_and_a_newer_move_replaces_it(app, m
     assert wait_for(app, lambda: app._nav is None)
     assert app.current.image_id == app.playlist.current
     gate.set()
+
+
+def test_a_slow_download_skips_the_picture_but_keeps_its_source(app, monkeypatch):
+    """ADR 0058: a picture whose transfer takes too long is skipped; it is not broken, and
+    the other pictures of its source still come."""
+    from pishow import cache
+
+    run(app)
+    shown = app.current.image_id
+    target = next(i for i in app.playlist._cands if i != shown)
+    real = cache.fetch
+
+    def fetch(conn, paths, cfg, row, **kw):
+        if row["id"] == target:
+            raise cache.FetchError("12 KiB in 180 s", slow=True)
+        return real(conn, paths, cfg, row, **kw)
+
+    monkeypatch.setattr(cache, "fetch", fetch)
+    app._drop_prefetch()
+    app.handle({"cmd": "show", "id": target})
+    assert wait_for(app, lambda: target not in app.playlist._cands and app._nav is None)
+    assert app.current.image_id != target
+    assert not app.offline
+    status = app.conn.execute("SELECT status FROM images WHERE id = ?", (target,)).fetchone()
+    assert status[0] == "ok"

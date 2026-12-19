@@ -35,7 +35,8 @@ from .render import overlay_box
 
 log = logging.getLogger(__name__)
 
-PREPARE_TIMEOUT_S = 60
+# a slow download may take cache.TRANSFER_LIMIT_S, then the picture is scaled (ADR 0058)
+PREPARE_TIMEOUT_S = cache.TRANSFER_LIMIT_S + 30
 QUICK_S = 0.5  # a move waits this long for its picture before the loop goes on
 HOTPLUG_EVERY_S = 5
 SCHEDULE_EVERY_S = 15
@@ -68,7 +69,7 @@ class DisplayApp:
         uploads.seed(paths)
         self.cfg = config_mod.load(paths.config_file)
         self.conn = db.open_db(paths.database)
-        self.reader = db.connect(paths.database)  # for the worker thread
+        self._readers = threading.local()  # one connection per preparing thread
         self.commands: queue.Queue[dict[str, Any]] = queue.Queue()
         self.screen = screen_mod.Screen()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="prepare")
@@ -422,7 +423,10 @@ class DisplayApp:
         """Worker thread: decode, lay out, format the overlay text."""
         from .render import framed, inner_area
 
-        row = self.reader.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
+        reader = getattr(self._readers, "conn", None)
+        if reader is None:
+            reader = self._readers.conn = db.connect(self.paths.database)
+        row = reader.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
         if row is None:
             return Prepared(image_id, None, error="gone")
         if row["remote"] and (row["cached_at"] is None or self._on_demand(row)) and (
@@ -431,8 +435,10 @@ class DisplayApp:
         full, offset = size, (0, 0)
         size, offset = inner_area(full, self.cfg.display.edges())
         try:
-            path = cache.fetch(self.reader, self.paths, self.cfg, row, screen=full)
+            path = cache.fetch(reader, self.paths, self.cfg, row, screen=full)
         except cache.FetchError as exc:
+            if exc.slow:  # the source answers, the source stays on: skip only this picture
+                return Prepared(image_id, None, error=f"slow: {exc}")
             if exc.offline:  # leave the source alone for a while; cached pictures still come
                 self.offline[row["source_id"]] = time.monotonic() + OFFLINE_S
                 log.warning("source %s does not answer: %s", row["source_id"], exc)
@@ -623,7 +629,7 @@ class DisplayApp:
             self._prefetch_next()
             return False
         log.warning("image %s skipped: %s", target, prepared.error)
-        if not prepared.error.startswith(("gone", "internal", "offline")):
+        if not prepared.error.startswith(("gone", "internal", "offline", "slow")):
             self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
         self.playlist.drop(target)
         if prepared.error.startswith("offline") and (
@@ -1062,7 +1068,7 @@ class DisplayApp:
             self._prefetch_next()
             return False
         log.warning("image %s skipped: %s", target, prepared.error)
-        if not prepared.error.startswith(("gone", "internal", "offline")):
+        if not prepared.error.startswith(("gone", "internal", "offline", "slow")):
             self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
         self.playlist.drop(target)
         if prepared.error.startswith("offline") and (

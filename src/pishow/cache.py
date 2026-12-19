@@ -49,7 +49,8 @@ from pishow.paths import Paths
 log = logging.getLogger(__name__)
 
 CACHED_TYPES = ("nextcloud_share", "webdav", "sftp", "smb", *GALLERY_TYPES)  # remote lists
-FETCH_TIMEOUT_S = 45  # below the display's PREPARE_TIMEOUT_S (60 s)
+FETCH_TIMEOUT_S = 45  # no data for this long: the source does not answer (ADR 0058)
+TRANSFER_LIMIT_S = 180  # a transfer that still runs after this is given up, source online
 FRESH_S = 120  # a file loaded or written this recently is in use: eviction and clean-up wait
 PROBE_EVERY_S = 60
 AUTO_SHARE = 0.5  # automatic limit: at most half of the card …
@@ -63,12 +64,15 @@ URL_TIMEOUT_S = 20  # a camera that does not answer must not hold up the slidesh
 
 class FetchError(Exception):
     """The picture could not be loaded. ``offline``: the source did not answer;
-    ``gone``: the source answered that the file is not there (any more)."""
+    ``gone``: the source answered that the file is not there (any more); ``slow``: data
+    came, but the whole file did not within ``TRANSFER_LIMIT_S``."""
 
-    def __init__(self, message: str, offline: bool = True, gone: bool = False) -> None:
+    def __init__(self, message: str, offline: bool = True, gone: bool = False,
+                 slow: bool = False) -> None:
         super().__init__(message)
-        self.offline = offline and not gone
+        self.offline = offline and not gone and not slow
         self.gone = gone
+        self.slow = slow
 
 
 class ListingError(Exception):
@@ -568,9 +572,11 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
 
 def stream_original(paths: Paths, src: Source, relpath: str,
                     chunk: int = 256 * 1024, *, max_bytes: int = 100 * 1024**2,
-                    timeout: float = 60) -> Iterator[bytes]:
+                    timeout: float = 60, limit: float = TRANSFER_LIMIT_S) -> Iterator[bytes]:
     """The original file from its source, piece by piece (``rclone cat`` or the gallery
-    API; read only). It is not stored: the cache keeps the copy in screen size."""
+    API; read only). It is not stored: the cache keeps the copy in screen size.
+    ``timeout``: the longest time without data (then the source counts as offline);
+    ``limit``: the longest whole transfer (ADR 0058)."""
     if src.type in GALLERY_TYPES:
         from pishow.sources import gallery
 
@@ -590,14 +596,21 @@ def stream_original(paths: Paths, src: Source, relpath: str,
         raise FetchError(str(exc), offline=False) from exc
     with proc, selectors.DefaultSelector() as selector:
         assert proc.stdout is not None and proc.stderr is not None
-        size, stderr, deadline = 0, b"", time.monotonic() + timeout
+        began = time.monotonic()
+        size, stderr, idle_until = 0, b"", began + timeout
         try:
             selector.register(proc.stdout, selectors.EVENT_READ)
             selector.register(proc.stderr, selectors.EVENT_READ)
             while selector.get_map():
-                delay = deadline - time.monotonic()
+                now = time.monotonic()
+                if size and now - began > limit:  # it answers, only slowly
+                    raise FetchError(f"{size // 1024} KiB in {limit:.0f} s", slow=True)
+                delay = min(idle_until, began + limit) - now
                 if delay <= 0 or not (events := selector.select(delay)):
+                    if size and time.monotonic() < idle_until:
+                        continue  # the limit, checked above
                     raise FetchError("timeout")
+                idle_until = time.monotonic() + timeout
                 for key, _ in events:
                     data = os.read(key.fd, chunk)
                     if not data:
@@ -609,7 +622,7 @@ def stream_original(paths: Paths, src: Source, relpath: str,
                         if size > max_bytes:
                             raise FetchError("larger than the limit", offline=False)
                         yield data
-            code = proc.wait(timeout=max(0, deadline - time.monotonic()))
+            code = proc.wait(timeout=max(0, idle_until - time.monotonic()))
             if code:
                 lines = stderr.decode(errors="replace").strip().splitlines()
                 text = lines[-1] if lines else f"rclone exit {code}"

@@ -34,6 +34,12 @@ if args[0] == "cat":
         sys.stderr.write("ERROR : connection refused\\n"); sys.exit(1)
     if not p.exists():
         sys.stderr.write("ERROR : object not found\\n"); sys.exit(3)
+    import time
+    if (pathlib.Path({str(folder)!r}) / "SILENT").exists():
+        time.sleep(5)
+    if (pathlib.Path({str(folder)!r}) / "SLOW").exists():  # data, but in small pieces
+        for b in p.read_bytes():
+            sys.stdout.buffer.write(bytes([b])); sys.stdout.buffer.flush(); time.sleep(0.05)
     sys.stdout.buffer.write(p.read_bytes())
 """)
     script.chmod(0o755)
@@ -393,6 +399,20 @@ def test_the_server_loads_for_the_screen_the_display_reported(paths):
     cache.remember_screen(paths, (1280, 1024))
     assert cache.screen_size(paths) == (1280, 1024)
     assert cache.fits("1920x1080", (1080, 1920)) and not cache.fits("1280x720", (1920, 1080))
+
+
+def test_a_slow_transfer_is_not_an_offline_source(paths, remote):
+    """ADR 0058: data that comes slowly is not "no answer"; only silence is."""
+    make_jpeg(remote / "a.jpg", size=(64, 64))
+    (remote / "SLOW").touch()
+    with pytest.raises(cache.FetchError) as err:
+        b"".join(cache.stream_original(paths, SRC, "a.jpg", timeout=2, limit=0.5))
+    assert err.value.slow and not err.value.offline and not err.value.gone
+    (remote / "SLOW").unlink()
+    (remote / "SILENT").touch()
+    with pytest.raises(cache.FetchError) as err:
+        b"".join(cache.stream_original(paths, SRC, "a.jpg", timeout=0.5, limit=10))
+    assert err.value.offline and not err.value.slow
 
 
 def test_the_original_comes_from_the_source_piece_by_piece(paths, remote):

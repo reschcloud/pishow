@@ -59,7 +59,8 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0051](0051-activity-log-in-settings.md) | Activity log in Settings › Logs | accepted |
 | [0052](0052-word-filter-on-its-own-page.md) | Word filter on its own searchable page | accepted |
 | [0053](0053-live-view-and-open-api-over-http.md) | Live view and the API without a token also over HTTP | accepted |
-| [0054](0054-first-adhoc-picture-loads-in-the-background.md) | The first picture of an ad-hoc mode loads in the background | accepted |
+| [0054](0054-first-adhoc-picture-loads-in-the-background.md) | The first picture of an ad-hoc mode loads in the background | accepted, in part superseded by 0058 |
 | [0055](0055-moves-do-not-block-the-display-loop.md) | Moves in the slideshow do not block the display loop | accepted |
 | [0056](0056-country-map-and-fixed-overlay-places.md) | Map of the country in the corner, fixed places for text, map and badge | accepted |
 | [0057](0057-buttons-and-actions.md) | One look per kind of action | accepted |
+| [0058](0058-slow-downloads-are-not-an-offline-source.md) | A slow download is not a source that does not answer | accepted |
