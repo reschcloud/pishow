@@ -7,7 +7,7 @@
    stay readable. #}
 {% set v = {} %}{% for f in fields %}{% set _ = v.update({f.name: f.value}) %}{% endfor %}
 {% set W, H = 160, 90 %}
-{% set Q = H * ([[(v.corner_size_pct or 14) | float, 8] | max, 30] | min) / 100 %}
+{% set Q = H * ([[(v.corner_size_pct or 18) | float, 8] | max, 30] | min) / 100 %}
 {% set kind = v.corner or 'map' %}
 {% set label = kind == 'qr' and not (v.qr_text or '').strip() %}{% set LH = (Q * 0.2) if label else 0 %}
 {% set QH = (Q * 0.75) if kind == 'map' else Q + LH %}

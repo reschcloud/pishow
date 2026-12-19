@@ -28,7 +28,7 @@ were long, and the items could cover each other.
   0.3 % of its size by `tools/countries.py` into `geodata/shapes.tsv` (about 450 KB).
 - The country is the one whose outline holds the point; the country of the place names
   (`geo_country`) is tried first. Parts of a country lie in groups: parts nearer to each
-  other than 35 % of the size of its largest part belong together. The map shows the group
+  other than 25 % of the size of its largest part belong together. The map shows the group
   of the picture (Corsica with France, Réunion alone). Longitudes are taken around that
   group, so that Russia or Fiji stay in one piece across 180°.
 - The display draws the map in its prepare thread with Pillow, 3 times larger and

@@ -60,3 +60,13 @@ def test_old_qr_settings_move_to_the_corner(tmp_path):
     config.save(saved, path)
     text = path.read_text(encoding="utf-8")
     assert "qr_position" not in text and "\nposition" not in text
+
+
+def test_a_small_island_does_not_join_far_groups():
+    shapes = geomap.Shapes()
+    bergen = shapes.locate(60.39, 5.32, "NO")
+    svalbard = shapes.locate(78.2, 15.6, "NO")
+    groups = shapes.groups("NO")
+    assert groups[bergen[1]] != groups[svalbard[1]]  # Bear Island lies between them
+    bali, sumatra = shapes.locate(-8.4, 115.2, "ID"), shapes.locate(0.5, 101.4, "ID")
+    assert shapes.groups("ID")[bali[1]] == shapes.groups("ID")[sumatra[1]]  # an archipelago

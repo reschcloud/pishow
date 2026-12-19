@@ -109,7 +109,7 @@ class Overlay:
     corner: str = field(default="map", metadata=_choice(*CORNERS))
     corner_margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
     corner_margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
-    corner_size_pct: int = field(default=14, metadata=_range(8, 30))  # of the shorter side
+    corner_size_pct: int = field(default=18, metadata=_range(8, 30))  # of the shorter side
     corner_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
     qr_text: str = ""  # what the QR code holds; empty: the address of the web interface
     # {place} from the GPS position when the picture names no place (geo.py, ADR 0025)

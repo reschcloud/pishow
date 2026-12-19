@@ -708,7 +708,7 @@
       var enabled = switchEl ? switchEl.checked : true;
       var fs = Math.max(3.6, H * num("size_pct", 1, 10, 3) / 100), fs2 = fs * 0.8;
       var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
-      var Q = H * num("corner_size_pct", 8, 30, 14) / 100;
+      var Q = H * num("corner_size_pct", 8, 30, 18) / 100;
       var label = kind === "qr" && !((field("qr_text") || {}).value || "").trim();  // "Live-Info"
       var LH = label ? Q * 0.2 : 0;
       var QH = kind === "map" ? Q * 0.75 : Q + LH;

@@ -21,7 +21,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from pishow.paths import PACKAGE_DIR
 
-GROUP_GAP = 0.35  # parts nearer than this share of the largest part form one group
+GROUP_GAP = 0.25  # parts nearer than this share of the largest part form one group
+SMALL = 0.05  # parts smaller than this share of the largest part do not link groups
 NEAR_DEG = 0.5  # a point in the sea this near to a coast still belongs to that country
 SUPERSAMPLE = 3
 DOT = (229, 57, 53)  # red, like a pin on a map
@@ -117,10 +118,22 @@ class Shapes:
                     i = group[i]
                 return i
 
-            for i in range(len(parts)):
-                for j in range(i + 1, len(parts)):
+            # large parts link to each other, also in a chain (an archipelago); a small
+            # part (a rock, an island) only joins the group of a large part near it, so
+            # that it cannot bridge two far groups (Bear Island between Norway and
+            # Svalbard)
+            largest = max(_extent(p.box) for p in parts)
+            big = [i for i, p in enumerate(parts) if _extent(p.box) >= SMALL * largest]
+            for n, i in enumerate(big):
+                for j in big[n + 1:]:
                     if find(i) != find(j) and _box_gap(parts[i].box, parts[j].box) <= limit:
                         group[find(j)] = find(i)
+            for i in range(len(parts)):
+                if i in big:
+                    continue
+                near = min(big, key=lambda j: _box_gap(parts[i].box, parts[j].box))
+                if _box_gap(parts[i].box, parts[near].box) <= limit:
+                    group[i] = find(near)
             self._groups[code] = [find(i) for i in range(len(parts))]
         return self._groups[code]
 
