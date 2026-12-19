@@ -284,18 +284,23 @@ def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
     row = app.conn.execute(
         "SELECT adhoc_session FROM history ORDER BY id DESC LIMIT 1").fetchone()
     assert row["adhoc_session"] == session["id"]
-    # the next turn shows the second favorite
+    # the next turn shows the second favorite; it is the last one, so the session ends
+    # at once while its picture stays on the screen and the normal next is loaded
     app.next_change = time.monotonic() - 1
     run(app, 3)
     second = app.current.image_id
     assert second in favs and second != first
-    # no favorite is left: the session ends before its time and the normal order returns
-    app.next_change = time.monotonic() - 1
-    run(app, 3)
-    assert app.adhoc_mode is None and not app.shown_adhoc and app.current is not None
+    assert app.adhoc_mode is None and app.shown_adhoc
     ended = app.conn.execute(
         "SELECT * FROM adhoc_sessions WHERE id = ?", (session["id"],)).fetchone()
     assert ended["ended_at"] and ended["end_reason"] == "exhausted"
+    row = app.conn.execute(
+        "SELECT adhoc_session FROM history ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["adhoc_session"] == session["id"]
+    # the next turn shows a picture of the normal order without the ad-hoc mark
+    app.next_change = time.monotonic() - 1
+    run(app, 3)
+    assert app.adhoc_mode is None and not app.shown_adhoc and app.current is not None
     row = app.conn.execute(
         "SELECT adhoc_session FROM history ORDER BY id DESC LIMIT 1").fetchone()
     assert row["adhoc_session"] is None
@@ -336,3 +341,18 @@ def test_adhoc_badge_is_fixed_in_the_top_left_corner(app):
     app._frames(app.current)
     stamped_frame = app.frame_plain.copy()
     assert plain.get_at((20, 20)) != stamped_frame.get_at((20, 20))
+
+
+def test_adhoc_mode_with_no_pictures_ends_without_blocking_the_slideshow(app):
+    run(app)
+    shown = app.current.image_id
+    rows = app.conn.execute("SELECT COUNT(*) FROM history").fetchone()[0]
+    app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
+    run(app, 2)
+    assert app.adhoc_mode is None and app.shown_adhoc is False
+    assert app.current.image_id == shown  # the current picture stays until its turn ends
+    assert app.conn.execute("SELECT COUNT(*) FROM history").fetchone()[0] == rows
+    ended = app.conn.execute(
+        "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
+    assert ended["mode"] == "favorites" and ended["ended_at"]
+    assert ended["end_reason"] == "exhausted"

@@ -340,9 +340,8 @@ class DisplayApp:
         logbook.record(self.conn, "mode_started", "info", mode=mode,
                        minutes=max(1, round(seconds / 60)))
         if self.playlist.adhoc_remaining() == 0:
+            # no suitable picture: the mode ends at once, the slideshow goes on normally
             self._finish_adhoc("exhausted")
-            if self.is_on and self.screen.is_open:
-                self._advance("next")
             return
         if self.is_on and self.screen.is_open:
             self._advance("next")
@@ -358,6 +357,8 @@ class DisplayApp:
         self._end_session(mode, reason)
         log.info("temporary mode %s ended (%s)", mode, reason)
         self._refresh_frames()
+        if self.is_on and self.screen.is_open:
+            self._prefetch_next()  # the normal next picture can load in the background
 
     def _stop_adhoc(self) -> None:
         self._finish_adhoc("stopped")
@@ -553,6 +554,10 @@ class DisplayApp:
             prepared = self._wait(self._future(target))
             if prepared and prepared.picture is not None:
                 self._show(prepared)
+                if self.adhoc_mode is not None and self.playlist.adhoc_remaining() == 0:
+                    # the last picture of the session is on screen: end it now and use the
+                    # rest of its time to load the next picture of the normal order
+                    self._finish_adhoc("exhausted")
                 self._prefetch_next()
                 return
             if prepared is None:
