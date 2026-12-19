@@ -337,8 +337,10 @@ class Watcher:
                  disk: Callable[[], dict[str, int] | None],
                  display_up: Callable[[], bool],
                  update_state: Callable[[], dict[str, Any]],
-                 update_version: Callable[[], str | None], current: str) -> None:
+                 update_version: Callable[[], str | None], current: str,
+                 on_event: Callable[[str, str, dict[str, Any]], None] | None = None) -> None:
         self.notifier = notifier
+        self.on_event = on_event  # (kind, level, data) for Settings › Logs
         self.state_file = state_file
         self.disk = disk
         self.display_up = display_up
@@ -370,20 +372,24 @@ class Watcher:
         disk = self.disk()
         if disk is not None:
             if system.disk_low(disk):
-                self.notifier.change(
-                    "disk", "warn",
-                    f"SD card almost full: {disk.get('free', 0) // 1024**2} MB free.")
-            else:
-                self.notifier.change("disk", "ok", "SD card has enough free space again.")
+                free_mb = disk.get("free", 0) // 1024**2
+                if self.notifier.change(
+                        "disk", "warn",
+                        f"SD card almost full: {free_mb} MB free."):
+                    self._event("disk_low", "warn", mb=free_mb)
+            elif self.notifier.change("disk", "ok",
+                                      "SD card has enough free space again."):
+                self._event("disk_ok", "ok")
         if self.display_up():
             self._display_misses = 0
-            self.notifier.change("display", "ok", "The display works again.")
+            if self.notifier.change("display", "ok", "The display works again."):
+                self._event("display_ok", "ok")
         else:
             self._display_misses += 1
-            if self._display_misses >= DISPLAY_DOWN_CHECKS:
-                self.notifier.change("display", "error",
-                                     "The display process does not answer. The screen "
-                                     "shows no pictures.")
+            if self._display_misses >= DISPLAY_DOWN_CHECKS and self.notifier.change(
+                    "display", "error",
+                    "The display process does not answer. The screen shows no pictures."):
+                self._event("display_down", "error")
         self._check_update(now)
 
     def _check_update(self, now: datetime) -> None:
@@ -401,12 +407,22 @@ class Watcher:
         version = self.update_version() or "the new version"
         if result == "ok":  # this process runs the new version
             self.notifier.post("ok", f"Updated to pishow {self.current}.")
+            self._event("update_ok", "ok", version=self.current)
         elif result == "rolled back":
             self.notifier.post("warn", f"Update to pishow {version} failed. The previous "
                                        "version runs again.")
+            self._event("update_rolled_back", "warn", version=version)
         else:
             self.notifier.post("error", f"Update to pishow {version} failed. The update "
                                         "log on the System page shows the cause.")
+            self._event("update_failed", "error", version=version)
+
+    def _event(self, kind: str, level: str, **data: Any) -> None:
+        if self.on_event is not None:
+            try:
+                self.on_event(kind, level, data)
+            except Exception:
+                log.exception("notify watcher: event %s", kind)
 
     def start(self) -> threading.Thread:
         def loop() -> None:

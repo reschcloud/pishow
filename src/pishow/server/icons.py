@@ -60,6 +60,8 @@ ICONS = {
     "favorite": "heart",
     "favorite_off": "heart-outline",
     "unhide": "eye-outline",
+    "adhoc": "party-popper",
+    "logs": "format-list-bulleted",
 }
 
 

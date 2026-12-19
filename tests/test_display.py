@@ -266,3 +266,73 @@ def test_picture_address_caption_says_how_long_ago_it_was_fetched(app):
     app.conn.execute("UPDATE images SET cached_at = ? WHERE id = ?",
                      (time_mod.time() - 3 * 86400, image_id))
     assert app._fetched_text(image_id) == "vor 3 Tagen"
+
+
+def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
+    run(app)
+    favs = [r["id"] for r in app.conn.execute(
+        "SELECT id FROM images WHERE status = 'ok' ORDER BY id LIMIT 2")]
+    app.conn.execute("UPDATE images SET favorite = 1 WHERE id IN (?, ?)", favs)
+    app.playlist.refresh()
+    app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
+    run(app, 2)
+    first = app.current.image_id
+    assert first in favs and app.adhoc_mode == "favorites" and app.shown_adhoc
+    session = app.conn.execute(
+        "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
+    assert session["mode"] == "favorites" and session["ended_at"] is None
+    row = app.conn.execute(
+        "SELECT adhoc_session FROM history ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["adhoc_session"] == session["id"]
+    # the next turn shows the second favorite
+    app.next_change = time.monotonic() - 1
+    run(app, 3)
+    second = app.current.image_id
+    assert second in favs and second != first
+    # no favorite is left: the session ends before its time and the normal order returns
+    app.next_change = time.monotonic() - 1
+    run(app, 3)
+    assert app.adhoc_mode is None and not app.shown_adhoc and app.current is not None
+    ended = app.conn.execute(
+        "SELECT * FROM adhoc_sessions WHERE id = ?", (session["id"],)).fetchone()
+    assert ended["ended_at"] and ended["end_reason"] == "exhausted"
+    row = app.conn.execute(
+        "SELECT adhoc_session FROM history ORDER BY id DESC LIMIT 1").fetchone()
+    assert row["adhoc_session"] is None
+    events = [r["kind"] for r in app.conn.execute("SELECT kind FROM events ORDER BY id")]
+    assert events.count("mode_started") == 1 and events.count("mode_ended") == 1
+    # ending a mode that is already over is not an error and adds no event
+    app.handle({"cmd": "adhoc", "mode": ""})
+    run(app)
+    assert app.conn.execute(
+        "SELECT COUNT(*) FROM events WHERE kind = 'mode_ended'").fetchone()[0] == 1
+    # a mode ended by hand is noted as such
+    app.handle({"cmd": "adhoc", "mode": "oldest", "seconds": 600})
+    run(app, 2)
+    assert app.adhoc_mode == "oldest"
+    app.handle({"cmd": "adhoc", "mode": ""})
+    run(app)
+    assert app.adhoc_mode is None
+    last = app.conn.execute(
+        "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
+    assert last["ended_at"] and last["end_reason"] == "stopped"
+
+
+def test_adhoc_badge_is_fixed_in_the_top_left_corner(app):
+    from PIL import Image
+
+    from pishow.display.render import adhoc_badge
+
+    img = Image.new("RGB", (320, 180), (10, 20, 30))
+    stamped = adhoc_badge(img)
+    assert stamped.size == img.size
+    assert stamped.getpixel((0, 0)) == (10, 20, 30)
+    assert stamped.getpixel((20, 20)) != (10, 20, 30)
+    run(app)
+    app.shown_adhoc = False
+    app._frames(app.current)
+    plain = app.frame_plain.copy()
+    app.shown_adhoc = True
+    app._frames(app.current)
+    stamped_frame = app.frame_plain.copy()
+    assert plain.get_at((20, 20)) != stamped_frame.get_at((20, 20))

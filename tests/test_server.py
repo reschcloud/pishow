@@ -756,7 +756,7 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     assert wifi.move_up(["a", "b"], "a") == ["a", "b"]
 
 
-def test_live_view_shows_progress_and_locks_the_screen_button(client, monkeypatch):
+def test_live_view_has_no_progress_bar_and_locks_the_screen_button(client, monkeypatch):
     from pishow.server.core import Core
 
     status = {"ok": True, "image_id": None, "paused": False, "display_on": True,
@@ -764,7 +764,8 @@ def test_live_view_shows_progress_and_locks_the_screen_button(client, monkeypatc
               "power_ready_in": 5, "power_pending": False, "offline_sources": ["cloud"]}
     monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
     r = client.get("/?part=live")
-    assert 'data-progress data-left="12" data-total="30"' in r.text
+    assert "data-progress" not in r.text and "progress" not in r.text
+    assert "Slideshow running" not in r.text
     assert 'disabled data-wait="5" data-wait-of="8"' in r.text  # the screen is still switching
     assert "data-expect" in r.text and "data-optimistic" in r.text
     # screen off: only the big button in the empty frame is left during the dead time
@@ -774,6 +775,13 @@ def test_live_view_shows_progress_and_locks_the_screen_button(client, monkeypatc
     assert r.text.count('action="/control/on"') == 1
     page = client.get("/").text
     assert ">Live</a>" in page.replace('<span class="live-dot" data-live-dot hidden></span>', "")
+    assert '<span class="live-dot" data-live-dot hidden></span>' in page
+    login(client)
+    assert '<span class="live-dot" data-live-dot hidden></span>' in client.get("/settings").text
+    js = client.get("/static/app.js").text
+    assert "if ((live || dot) && window.EventSource)" in js
+    assert "snapshotForms" in js and "restoreForms" in js
+    assert "startProgress" not in js and "data-progress" not in js
 
 
 def test_edge_preview_goes_to_the_frame(client, monkeypatch):
@@ -1687,3 +1695,72 @@ def test_overlay_font_and_bold_are_settings(client, paths):
         "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0",
         "font": "papyrus"})
     assert r.status_code == 422
+
+
+def test_recent_list_shows_adhoc_sessions_and_marks_their_pictures(client):
+    c = client.app.state.core
+    image_id = c.conn.execute("SELECT id FROM images").fetchone()[0]
+    started = "2026-12-18T10:00:00.000000+00:00"
+    ended = "2026-12-18T10:05:00.000000+00:00"
+    session_id = c.conn.execute(
+        "INSERT INTO adhoc_sessions (mode, started_at, ended_at, end_reason) "
+        "VALUES ('favorites', ?, ?, 'exhausted')", (started, ended)).lastrowid
+    c.conn.execute(
+        "INSERT INTO history (image_id, shown_at, adhoc_session) VALUES (?, ?, ?)",
+        (image_id, started, session_id))
+    page = client.get("/", headers={"accept-language": "en"}).text
+    recent = page[page.index('<ul class="history card">'):]
+    assert "Ad-hoc mode started: Favorites" in recent
+    assert "Ad-hoc mode ended: Favorites" in recent and "all pictures shown" in recent
+    assert 'class="adhoc-mark"' in recent and "From an ad-hoc session" in recent
+    data = client.get("/api/v1/images/recent").json()["images"]
+    assert data[0]["id"] == image_id and data[0]["adhoc"] is True
+
+
+def test_logs_page_lists_events_of_the_last_30_days(client):
+    from datetime import UTC, datetime, timedelta
+
+    from pishow import logbook
+
+    login(client)
+    page = client.get("/settings").text
+    assert 'href="/settings/logs"' in page
+    c = client.app.state.core
+    page = client.get("/settings/logs").text
+    assert "Signed in from testclient." in page
+    old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
+    logbook.record(c.conn, "login_failed", "warn", at=old, ip="10.0.0.9")
+    logbook.record(c.conn, "source_error", "error", name="Fotos", message="offline")
+    page = client.get("/settings/logs").text
+    assert "10.0.0.9" not in page  # older than 30 days is not shown
+    assert "Connection to picture source “Fotos” failed." in page and "offline" in page
+    client.post("/logout", headers=ORIGIN)
+    assert client.get("/settings/logs", follow_redirects=False).status_code == 303
+    login(client)
+    assert "Signed out from" in client.get("/settings/logs").text
+
+
+def test_source_and_order_changes_are_logged(client, paths):
+    from pishow import config
+
+    login(client)
+    c = client.app.state.core
+    src = c.config().sources[0]
+    c._sync_finished(src, "error", "timeout")
+    c._sync_finished(src, "error", "timeout")
+    c._sync_finished(src, "ok", "")
+    rows = c.conn.execute(
+        "SELECT kind, level FROM events WHERE kind LIKE 'source_%' ORDER BY id").fetchall()
+    assert [(r["kind"], r["level"]) for r in rows] == [
+        ("source_error", "error"), ("source_ok", "ok")]
+    r = client.post("/settings/slideshow", headers=ORIGIN, data={
+        "interval_s": "45", "order": "newest", "transition": "none", "transition_s": "1",
+        "fit": "contain", "sources": ["local"]})
+    assert r.status_code == 200
+    assert config.load(paths.config_file).slideshow.order == "newest"
+    row = c.conn.execute(
+        "SELECT * FROM events WHERE kind = 'order_changed' ORDER BY id DESC LIMIT 1").fetchone()
+    assert row is not None and "newest" in row["data"]
+    page = client.get("/settings/logs").text
+    assert "Picture source “Fotos” works again." in page
+    assert "Slideshow order set to “Newest first”." in page

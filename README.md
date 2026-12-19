@@ -99,9 +99,11 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
 - Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "on this day", "long unseen"; temporary ad-hoc modes in the live view (newest,
-  long unseen, oldest, favorites, on this day, 4 stars and up) for 30 minutes to 6 hours;
-  similar pictures shown only once; sources mixed
+  folder, "around this time of year" (same day, then one and two weeks before and after),
+  "long unseen"; temporary ad-hoc modes in the live view (newest, long unseen, oldest,
+  favorites, around this time of year, 4 stars and up) for 30 minutes to 6 hours, ending
+  early when all their pictures were shown, with a party icon on their pictures; similar
+  pictures shown only once; sources mixed
   by weight with a slider and a bar of the shares;
   a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 2 or 4
   times as often; hide single pictures from the live view; cross-fade; whole picture with a blurred background, black bars
@@ -112,9 +114,10 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   fonts, bold if you like; position and distance from the edges set by dragging. Without a place in the picture, the nearest town to its GPS
   position, looked up offline. Optionally a QR code with the address of the web interface.
 - Live view for the phone: the current picture with date, place, camera and source,
-  previous / pause / next / screen off, and the recently shown pictures as a list. It
-  follows the frame in real time and shows at once that a button works. Installable as
-  an app.
+  previous / pause / next / screen off, and the recently shown pictures as a list with
+  the start and end of ad-hoc sessions. It follows the frame in real time and shows at
+  once that a button works. The dot beside “Live” shows on every page, including the
+  settings, that the slideshow is running. Installable as an app.
 - Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
   schedule with separate windows for weekdays and weekends and several windows per day;
   can dim the picture at night. On a Raspberry Pi 5 it can also put the whole Pi to sleep
@@ -140,6 +143,9 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   shows no pictures, an automatic update starts or an update ended (Settings › System ›
   Notifications; off until you set it up). Photos sent to the bot from the configured
   chats go to “Uploaded pictures”.
+- Settings › Logs shows the important events of the last 30 days: source connection
+  errors and recoveries, updates, sign-ins, ad-hoc modes, order changes and system
+  warnings.
 - Settings › System shows the use of SD card, memory, cache, CPU and temperature as bars,
   and charts of the last 24 hours or 30 days: loading time from picture sources, data
   written to the SD card, CPU, memory and temperature.

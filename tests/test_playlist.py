@@ -49,6 +49,24 @@ def test_on_this_day_first():
     assert {pl.next(), pl.next()} == {4, 7}
 
 
+def test_around_this_time_of_year_grows_from_days_to_weeks():
+    dates = {
+        1: "2019-03-15T10:00:00",  # exact day
+        2: "2020-03-08T10:00:00",  # one week before
+        3: "2021-03-22T10:00:00",  # one week after
+        4: "2018-03-01T10:00:00",  # two weeks before
+        5: "2017-03-29T10:00:00",  # two weeks after
+        6: "2016-01-01T10:00:00",  # far away
+    }
+    items = [Candidate(i, taken, str(i)) for i, taken in dates.items()]
+    pl = Playlist(lambda: items, "on_this_day", today=lambda: date(2026, 3, 15),
+                  rng=random.Random(4))
+    assert pl.next() == 1
+    assert {pl.next(), pl.next()} == {2, 3}
+    assert {pl.next(), pl.next()} == {4, 5}
+    assert pl.next() == 6
+
+
 def test_refresh_keeps_place_and_drops_removed():
     items = cands(5)
     pl = Playlist(lambda: items, "folder")
@@ -178,6 +196,45 @@ def test_adhoc_modes_filter_and_override_order():
     pl = fresh("newest")
     pl.set_adhoc(None)
     assert sorted(pl.next() for _ in range(3)) == [1, 2, 3]
+
+
+def test_adhoc_session_shows_each_picture_once_then_ends():
+    items = [
+        Candidate(1, "2020-01-01T00:00:00", "a/1.jpg", "local", favorite=True),
+        Candidate(2, "2021-01-01T00:00:00", "a/2.jpg", "local", favorite=True),
+        Candidate(3, "2022-01-01T00:00:00", "a/3.jpg", "local"),
+    ]
+    for mode, expected in (("favorites", {1, 2}), ("newest", {1, 2, 3}),
+                           ("oldest", {1, 2, 3})):
+        pl = Playlist(lambda: items, "shuffle", rng=random.Random(4))
+        pl.set_adhoc(mode)
+        assert pl.adhoc_remaining() == len(expected)
+        shown = []
+        for _ in range(len(expected)):
+            image_id = pl.next()
+            assert image_id is not None and image_id not in shown
+            shown.append(image_id)
+        assert set(shown) == expected
+        assert pl.adhoc_remaining() == 0
+        assert pl.next() is None  # the session is exhausted
+        pl.set_adhoc(None)
+        assert pl.adhoc_remaining() == 0
+        assert pl.next() in {1, 2, 3}
+
+
+def test_weighted_adhoc_session_does_not_repeat_planned_pictures():
+    items = [Candidate(i, None, f"s/{i}", "a" if i <= 3 else "b") for i in range(1, 7)]
+    pl = Playlist(lambda: items, "shuffle", rng=random.Random(5), mix="weights",
+                  weights={"a": 9.0, "b": 3.0})
+    pl.set_adhoc("favorites")  # no favorites: empty
+    assert pl.adhoc_remaining() == 0 and pl.next() is None
+    pl.set_adhoc("top_rated")
+    assert pl.adhoc_remaining() == 0 and pl.next() is None
+    pl.set_adhoc(None)
+    pl.set_adhoc("newest")
+    shown = [pl.next() for _ in range(6)]
+    assert len([i for i in shown if i is not None]) == 6 and len(set(shown)) == 6
+    assert pl.adhoc_remaining() == 6 - len(set(shown))
 
 
 def test_shares():

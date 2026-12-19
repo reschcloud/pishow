@@ -112,3 +112,28 @@ def test_watcher_reports_disk_display_and_update_once(tmp_path):
     sent.clear()
     w2.check(now + timedelta(days=1))
     assert sent == []
+
+
+def test_watcher_reports_changes_for_the_logs(tmp_path):
+    n, _ = notifier()
+    disk = {"total": 100 * 1024**3, "free": 10 * 1024**2}
+    now = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
+    state = {"running": False, "last_result": "rolled back",
+             "last_run": (now - timedelta(minutes=5)).isoformat()}
+    events = []
+    w = notify.Watcher(
+        n, tmp_path / "notify.json", disk=lambda: disk, display_up=lambda: False,
+        update_state=lambda: state, update_version=lambda: "0.3.0", current="0.2.2",
+        on_event=lambda kind, level, data: events.append((kind, level, data)))
+    for _ in range(notify.DISPLAY_DOWN_CHECKS):
+        w.check(now)
+    assert events == [
+        ("disk_low", "warn", {"mb": 10}),
+        ("update_rolled_back", "warn", {"version": "0.3.0"}),
+        ("display_down", "error", {}),
+    ]
+    events.clear()
+    disk["free"] = 50 * 1024**3
+    w.display_up = lambda: True
+    w.check(now)
+    assert events == [("disk_ok", "ok", {}), ("display_ok", "ok", {})]

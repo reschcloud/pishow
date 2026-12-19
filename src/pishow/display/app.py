@@ -25,7 +25,7 @@ from typing import Any
 
 from PIL import Image
 
-from pishow import cache, db, i18n, imaging, ipc, overlay, schedule, system, uploads, wifi
+from pishow import cache, db, i18n, imaging, ipc, logbook, overlay, schedule, system, uploads, wifi
 from pishow import config as config_mod
 from pishow.paths import Paths
 from pishow.playlist import Playlist, load_candidates
@@ -87,6 +87,9 @@ class DisplayApp:
         self.schedule_wanted: bool | None = None
         self.adhoc_mode: str | None = None
         self.adhoc_until = 0.0  # monotonic
+        self.adhoc_session_id: int | None = None
+        self.shown_adhoc = False  # the current picture was selected by an ad-hoc mode
+        self._close_stale_sessions()
         self.dimmed = False
         self.is_on = True
         self.current: Prepared | None = None
@@ -293,22 +296,71 @@ class DisplayApp:
             if seconds > 0:
                 self._start_adhoc(mode, seconds)
 
+    def _close_stale_sessions(self) -> None:
+        """A display restart ends an ad-hoc session that was still open."""
+        rows = self.conn.execute(
+            "SELECT id, mode FROM adhoc_sessions WHERE ended_at IS NULL").fetchall()
+        now = logbook.now_iso()
+        for row in rows:
+            self.conn.execute(
+                "UPDATE adhoc_sessions SET ended_at = ?, end_reason = 'restart' WHERE id = ?",
+                (now, row["id"]))
+            logbook.record(self.conn, "mode_ended", "info", mode=row["mode"], reason="restart")
+
+    def _open_session(self, mode: str) -> int:
+        now = logbook.now_iso()
+        return self.conn.execute(
+            "INSERT INTO adhoc_sessions (mode, started_at) VALUES (?, ?)",
+            (mode, now)).lastrowid
+
+    def _end_session(self, mode: str, reason: str) -> None:
+        now = logbook.now_iso()
+        if self.adhoc_session_id is not None:
+            self.conn.execute(
+                "UPDATE adhoc_sessions SET ended_at = ?, end_reason = ? WHERE id = ?",
+                (now, reason, self.adhoc_session_id))
+        self.adhoc_session_id = None
+        logbook.record(self.conn, "mode_ended", "info", mode=mode, reason=reason)
+
+    def _refresh_frames(self) -> None:
+        """Rebuild the current picture after the ad-hoc badge state changed."""
+        if self.current is not None and self.current.picture is not None:
+            self._frames(self.current)
+            self.needs_redraw = True
+
     def _start_adhoc(self, mode: str, seconds: int) -> None:
+        if self.adhoc_mode is not None:
+            self._finish_adhoc("replaced")
         self.adhoc_mode = mode
         self.adhoc_until = time.monotonic() + seconds
+        self.adhoc_session_id = self._open_session(mode)
         self.playlist.set_adhoc(mode)
         self._drop_prefetch()
         log.info("temporary mode %s for %d s", mode, seconds)
+        logbook.record(self.conn, "mode_started", "info", mode=mode,
+                       minutes=max(1, round(seconds / 60)))
+        if self.playlist.adhoc_remaining() == 0:
+            self._finish_adhoc("exhausted")
+            if self.is_on and self.screen.is_open:
+                self._advance("next")
+            return
         if self.is_on and self.screen.is_open:
             self._advance("next")
 
-    def _stop_adhoc(self) -> None:
+    def _finish_adhoc(self, reason: str) -> None:
         if self.adhoc_mode is None:
             return
+        mode = self.adhoc_mode
         self.adhoc_mode = None
         self.adhoc_until = 0.0
         self.playlist.set_adhoc(None)
         self._drop_prefetch()
+        self._end_session(mode, reason)
+        log.info("temporary mode %s ended (%s)", mode, reason)
+        self._refresh_frames()
+
+    def _stop_adhoc(self) -> None:
+        self._finish_adhoc("stopped")
 
     def _reload(self) -> None:
         old = self.cfg
@@ -485,6 +537,9 @@ class DisplayApp:
             return
         self.info_until = 0
         for _attempt in range(20):
+            if how == "next" and self.adhoc_mode is not None \
+                    and self.playlist.adhoc_remaining() == 0:
+                self._finish_adhoc("exhausted")
             if how == "next":
                 target = self.playlist.next()
             elif how == "previous":
@@ -520,7 +575,12 @@ class DisplayApp:
 
         assert prepared.picture is not None
         rotation = self.cfg.display.rotation
-        base = to_surface(prepared.picture)
+        picture = prepared.picture
+        if self.shown_adhoc:
+            from .render import adhoc_badge
+
+            picture = adhoc_badge(picture)
+        base = to_surface(picture)
         self.frame_plain = oriented(base, rotation)
         if prepared.overlay:
             box, position = prepared.overlay
@@ -533,6 +593,7 @@ class DisplayApp:
     def _show(self, prepared: Prepared) -> None:
         old = self._visible_frame(copy=True)
         self.current = prepared
+        self.shown_adhoc = self.adhoc_mode is not None
         self._frames(prepared)
         now = time.monotonic()
         self.shown_at = now
@@ -616,8 +677,10 @@ class DisplayApp:
         new.set_alpha(None)
 
     def _record(self, image_id: int) -> None:
-        self.conn.execute("INSERT INTO history (image_id, shown_at) VALUES (?, ?)",
-                          (image_id, self.shown_wall))
+        session = self.adhoc_session_id if self.adhoc_mode is not None else None
+        self.conn.execute(
+            "INSERT INTO history (image_id, shown_at, adhoc_session) VALUES (?, ?, ?)",
+            (image_id, self.shown_wall, session))
         self.history_inserts += 1
         if self.history_inserts % 200 == 0:
             self.conn.execute("DELETE FROM history WHERE id < (SELECT MAX(id) FROM history) - ?",
@@ -890,8 +953,7 @@ class DisplayApp:
                 break
         self._check_resume()
         if self.adhoc_mode is not None and time.monotonic() >= self.adhoc_until:
-            log.info("temporary mode %s ended", self.adhoc_mode)
-            self._stop_adhoc()
+            self._finish_adhoc("time")
         if self._every("hotplug", HOTPLUG_EVERY_S):
             self._check_outputs()
         if self._every("schedule", SCHEDULE_EVERY_S) or self._power_target() != self.is_on:

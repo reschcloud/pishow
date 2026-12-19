@@ -28,6 +28,7 @@ from pishow import (
     cache,
     db,
     i18n,
+    logbook,
     notify,
     overlay,
     selfupdate,
@@ -92,8 +93,12 @@ async def home(request: Request) -> Response:
     c = core(request)
     cfg = c.config()
     status = await status_data(request)
-    recent = [{**_summary(request, row), "not_shown": _not_shown(cfg, row)}
-              for row in c.recent(cfg.companion.recent_count)]
+    recent = c.recent_entries(cfg.companion.recent_count)
+    for entry in recent:
+        if entry["kind"] == "image":
+            row = entry["image"]
+            entry["image"] = {**_summary(request, row), "not_shown": _not_shown(cfg, row),
+                              "adhoc": bool(row["adhoc_session"])}
     display = status["display"]
     screen = display.get("screen") or {}
     portrait = (screen.get("width") or 16) < (screen.get("height") or 9)
@@ -357,6 +362,7 @@ async def login(request: Request) -> Response:
         if len(recent) >= LOGIN_MAX_FAILURES or (
                 not recent and len(c.login_failures) >= LOGIN_TRACKED_CLIENTS):
             error = "login_locked"
+            logbook.record(c.conn, "login_locked", "warn", ip=ip)
         else:
             recent.append(now)
             c.login_failures[ip] = recent
@@ -368,7 +374,9 @@ async def login(request: Request) -> Response:
                 c.login_failures.pop(ip, None)
                 request.session.clear()
                 request.session["admin"] = creds.admin_session
+                logbook.record(c.conn, "login_ok", "ok", ip=ip)
                 return _redirect(nxt)
+            logbook.record(c.conn, "login_failed", "warn", ip=ip)
             await asyncio.sleep(1)
             error = "login_failed"
     return render(request, "login.html", error=error, next=nxt,
@@ -376,6 +384,8 @@ async def login(request: Request) -> Response:
 
 
 async def logout(request: Request) -> Response:
+    if request.session.get("admin"):
+        logbook.record(core(request).conn, "logout", "info", ip=_client(request))
     request.session.clear()
     return _redirect("/")
 
@@ -401,6 +411,7 @@ async def setup(request: Request) -> Response:
             if changed is None:
                 return _redirect("/login")
             request.session["admin"] = changed.admin_session
+            logbook.record(c.conn, "password_changed", "info")
             return _redirect("/")  # the start pictures play; the live view shows what next
     return render(request, "setup.html", error=error)
 
@@ -858,6 +869,7 @@ async def system_page(request: Request) -> Response:
                 if changed is None:
                     return _redirect("/login")
                 request.session["admin"] = changed.admin_session
+                logbook.record(c.conn, "password_changed", "info")
                 message = "password_changed"
         elif what == "certificate" and request.app.state.https_port:
             cert_file, key_file = form.get("cert"), form.get("key")
@@ -1080,6 +1092,7 @@ async def system_backup(request: Request) -> Response:
             session = await run_in_threadpool(_restore_backup, c, cfg, secrets)
             if session and request.session.get("admin"):
                 request.session["admin"] = session
+            logbook.record(c.conn, "backup_restored", "info")
             return _redirect("/settings/system?msg=backup_restored&at=backup#backup")
     return _redirect(f"/settings/system?backup_error={error}&at=backup#backup")
 
@@ -1268,6 +1281,7 @@ async def api_page(request: Request) -> Response:
         if form.get("form") != "token":
             raise HTTPException(400)
         await run_in_threadpool(c.credentials.update, api_token=new_token())
+        logbook.record(c.conn, "token_renewed", "info")
         return _redirect("/settings/api?msg=token_renewed")
     cfg = c.config()
     host = request.url.hostname or "pishow.local"
@@ -1295,6 +1309,91 @@ async def api_page(request: Request) -> Response:
                   token=c.credentials.load().api_token, message=message)
 
 
+EVENT_ICONS = {
+    "source_error": "folder", "source_ok": "folder",
+    "update_started": "download", "update_ok": "download",
+    "update_rolled_back": "download", "update_failed": "download",
+    "login_ok": "login", "login_failed": "login", "login_locked": "login",
+    "logout": "logout",
+    "mode_started": "adhoc", "mode_ended": "adhoc",
+    "order_changed": "slideshow",
+    "disk_low": "server", "disk_ok": "server",
+    "display_down": "display_on", "display_ok": "display_on",
+    "password_changed": "lock", "token_renewed": "key",
+    "backup_restored": "storage",
+}
+
+
+def _event_text(lang: str, event: dict[str, Any]) -> tuple[str, str]:
+    kind, data = event["kind"], event["data"]
+
+    def tr(key: str, **kw: Any) -> str:
+        return i18n.t(lang, key, **kw)
+
+    detail = ""
+    if kind == "source_error":
+        detail = str(data.get("message") or "")
+        text = tr("event_source_error", name=data.get("name", ""))
+    elif kind == "source_ok":
+        text = tr("event_source_ok", name=data.get("name", ""))
+    elif kind == "update_started":
+        text = tr("event_update_started", version=data.get("version", ""))
+    elif kind == "update_ok":
+        text = tr("event_update_ok", version=data.get("version", ""))
+    elif kind == "update_rolled_back":
+        text = tr("event_update_rolled_back", version=data.get("version", ""))
+    elif kind == "update_failed":
+        text = tr("event_update_failed", version=data.get("version", ""))
+    elif kind == "login_ok":
+        text = tr("event_login_ok", ip=data.get("ip", ""))
+    elif kind == "login_failed":
+        text = tr("event_login_failed", ip=data.get("ip", ""))
+    elif kind == "login_locked":
+        text = tr("event_login_locked", ip=data.get("ip", ""))
+    elif kind == "logout":
+        text = tr("event_logout", ip=data.get("ip", ""))
+    elif kind == "mode_started":
+        mode = tr("mode_" + str(data.get("mode", "")))
+        text = tr("event_mode_started", mode=mode, minutes=data.get("minutes", 0))
+    elif kind == "mode_ended":
+        mode = tr("mode_" + str(data.get("mode", "")))
+        reason = tr("event_reason_" + str(data.get("reason", "")))
+        text = tr("event_mode_ended", mode=mode, reason=reason)
+    elif kind == "order_changed":
+        order = tr("o_order_" + str(data.get("order", "")))
+        text = tr("event_order_changed", order=order)
+    elif kind == "disk_low":
+        text = tr("event_disk_low", mb=data.get("mb", 0))
+    elif kind == "disk_ok":
+        text = tr("event_disk_ok")
+    elif kind == "display_down":
+        text = tr("event_display_down")
+    elif kind == "display_ok":
+        text = tr("event_display_ok")
+    elif kind == "password_changed":
+        text = tr("event_password_changed")
+    elif kind == "token_renewed":
+        text = tr("event_token_renewed")
+    elif kind == "backup_restored":
+        text = tr("event_backup_restored")
+    else:
+        text = kind
+    return text, detail
+
+
+async def logs_page(request: Request) -> Response:
+    if (r := _need(request, "admin")) is not None:
+        return r
+    c = core(request)
+    lang = language(request)
+    events = []
+    for event in logbook.recent(c.conn):
+        text, detail = _event_text(lang, event)
+        events.append({**event, "text": text, "detail": detail,
+                       "icon": EVENT_ICONS.get(event["kind"], "info")})
+    return render(request, "logs.html", events=events)
+
+
 routes = [
     Route("/", home),
     Route("/image/{image_id}", image_page),
@@ -1315,6 +1414,7 @@ routes = [
     Route("/settings/system", system_page, methods=["GET", "POST"]),
     Route("/settings/system/backup", system_backup, methods=["POST"]),
     Route("/settings/api", api_page, methods=["GET", "POST"]),
+    Route("/settings/logs", logs_page),
     Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
     Route("/settings/overlay/sample", overlay_sample),
     Route("/settings/{section}", section, methods=["GET", "POST"]),

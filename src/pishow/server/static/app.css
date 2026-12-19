@@ -277,6 +277,23 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 .history li + li { border-top: 1px solid var(--line); }
 .history img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; background: var(--surface-2); }
 .history-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.history-title { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.adhoc-mark { display: inline-flex; color: var(--accent-text); flex: none; }
+.adhoc-mark .icon { width: 1.15em; height: 1.15em; }
+.history-event-icon { flex: none; width: 72px; height: 72px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--accent-soft); color: var(--accent-text); }
+.history-event-icon .icon { width: 32px; height: 32px; }
+.history-event.end .history-event-icon { background: var(--surface-2); color: var(--muted); }
+.event-list { list-style: none; padding: .35rem; margin: 0 0 14px; }
+.event { display: flex; align-items: flex-start; gap: .8rem; padding: .65rem .7rem; }
+.event + .event { border-top: 1px solid var(--line); }
+.event-icon { flex: none; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface-2); color: var(--muted); }
+.event-icon .icon { width: 18px; height: 18px; }
+.event.ok .event-icon { background: var(--ok-soft); color: var(--ok-text); }
+.event.warn .event-icon { background: var(--warn-soft); color: var(--warn-text); }
+.event.error .event-icon { background: var(--err-soft); color: var(--err-text); }
+.event-body { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.event-detail { color: var(--muted); font-size: .93em; overflow-wrap: anywhere; }
+.event time { font-size: .9em; }
 /* buttons of a picture in the list: show now, favorite, hide, more (the picture page) */
 .history-actions { display: flex; gap: 4px; flex: none; margin-left: auto; }
 .history-actions form { display: contents; }
@@ -286,6 +303,8 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
   .history li { display: grid; grid-template-columns: 60px minmax(0, 1fr);
     grid-template-areas: "img text" "img actions"; gap: 2px 10px; padding: .4rem .5rem; align-items: center; }
   .history img { grid-area: img; width: 60px; height: 60px; }
+  .history-event { grid-template-areas: "icon text"; }
+  .history-event-icon { grid-area: icon; width: 60px; height: 60px; }
   .history-text { grid-area: text; align-self: end; }
   .history-actions { grid-area: actions; width: auto; justify-content: flex-end; justify-self: end; margin: 0; align-self: start; }
 }
@@ -469,8 +488,6 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
   border-radius: 50%; border: 3px solid rgba(255, 255, 255, .35); border-top-color: #fff;
   animation: spin .8s linear infinite;
 }
-.progress { height: 3px; margin-top: 6px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
-.progress span { display: block; height: 100%; width: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform .25s linear; }
 button.busy { position: relative; color: transparent !important; }
 button.busy > * { visibility: hidden; }
 button.busy::after {

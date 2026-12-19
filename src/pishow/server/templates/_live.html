@@ -15,9 +15,6 @@
     {% else %}{{ icon('display_off' if d.ok and not d.display_on else 'image') }}{% endif %}
   </div>
   {% endif %}
-  {% if d.ok and d.display_on and not d.paused and d.seconds_left is not none %}
-  <div class="progress" data-progress data-left="{{ d.seconds_left }}" data-total="{{ d.interval_s }}" role="progressbar" aria-label="{{ t('next_in') }}" aria-valuemin="0" aria-valuemax="{{ d.interval_s }}" aria-valuenow="{{ d.seconds_left | round(0, 'ceil') | int }}" aria-valuetext="{{ d.seconds_left | round(0, 'ceil') | int }} s"><span></span></div>
-  {% endif %}
   </div>
   <div class="now-side">
     <p class="state">
@@ -25,7 +22,7 @@
     {% elif not d.display_on %}{{ m.badge('idle', t('state_off')) }}
     {% elif d.paused %}{{ m.badge('idle', t('state_paused')) }}
     {% elif d.image_count == 0 %}{{ m.badge('warn', t('state_no_images')) }}
-    {% else %}{{ m.badge('ok', t('state_running')) }}{% endif %}
+    {% endif %}
     {% if d.ok and d.power_pending %}{{ m.badge('accent', t('state_switching')) }}{% endif %}
     {% if status.sync.running %}{{ m.badge('accent', t('state_syncing')) }}{% endif %}
     {% if d.offline_sources %}{{ m.badge('warn', t('state_offline', n=d.offline_sources | length)) }}{% endif %}
@@ -78,11 +75,13 @@
   <h2>{{ t('recent') }}</h2>
   {% if recent %}
   <ul class="history card">
-    {% for img in recent %}
+    {% for entry in recent %}
+    {% if entry.kind == 'image' %}
+    {% set img = entry.image %}
     <li>
       <img loading="lazy" src="/api/v1/images/{{ img.id }}/small" width="72" height="72" alt="">
       <span class="history-text">
-        {% if img.title %}<strong>{{ img.title }}</strong>{% endif %}
+        <span class="history-title">{% if img.adhoc %}<span class="adhoc-mark" title="{{ t('adhoc_picture') }}">{{ icon('adhoc', t('adhoc_picture')) }}</span>{% endif %}{% if img.title %}<strong>{{ img.title }}</strong>{% endif %}</span>
         {% if img.recent_facts %}<span class="muted">{{ img.recent_facts | join(' · ') }}</span>{% endif %}</span>
       <span class="history-actions">
         {% if can_control %}
@@ -99,6 +98,16 @@
         <a class="button icon-only" href="/image/{{ img.id }}" data-focus-key="picture:recent:{{ img.id }}:info" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.name }}">{{ icon('open') }}</a>
       </span>
     </li>
+    {% else %}
+    <li class="history-event{% if entry.kind == 'adhoc_start' %} start{% else %} end{% endif %}">
+      <span class="history-event-icon" aria-hidden="true">{{ icon('adhoc') }}</span>
+      <span class="history-text">
+        <strong>{% if entry.kind == 'adhoc_start' %}{{ t('adhoc_session_started', mode=t('mode_' ~ entry.mode)) }}{% else %}{{ t('adhoc_session_ended', mode=t('mode_' ~ entry.mode)) }}{% endif %}</strong>
+        {% if entry.kind == 'adhoc_end' and entry.reason %}<span class="muted">{{ t('event_reason_' ~ entry.reason) }}</span>{% endif %}
+        <span class="muted"><time data-local="{{ entry.at }}">{{ entry.at }}</time></span>
+      </span>
+    </li>
+    {% endif %}
     {% endfor %}
   </ul>
   {% else %}

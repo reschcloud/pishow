@@ -51,6 +51,8 @@ def image_json(row: sqlite3.Row, cfg: Any) -> dict[str, Any]:
     data["keywords"] = [k.strip() for k in (row["keywords"] or "").split(",") if k.strip()]
     if "shown_at" in row.keys():  # noqa: SIM118 – sqlite3.Row has no __contains__ for keys
         data["shown_at"] = row["shown_at"]
+    if "adhoc_session" in row.keys():  # noqa: SIM118
+        data["adhoc"] = bool(row["adhoc_session"])
     base = f"/api/v1/images/{row['id']}"
     data["urls"] = {"thumb": f"{base}/thumb", "preview": f"{base}/preview",
                     "original": f"{base}/original"}

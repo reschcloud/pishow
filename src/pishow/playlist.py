@@ -181,6 +181,21 @@ def collapse_duplicates(candidates: list[Candidate]) -> list[Candidate]:
     return kept
 
 
+def _season_distance(taken_at: str | None, today: date) -> int | None:
+    """Days between the picture's month and day and today's month and day, across the
+    year (0: same day). A leap year makes 29 February a normal day for the comparison."""
+    if not taken_at:
+        return None
+    try:
+        taken = date.fromisoformat(str(taken_at)[:10])
+        base = date(2000, today.month, today.day)
+        target = date(2000, taken.month, taken.day)
+    except ValueError:
+        return None
+    diff = abs((target - base).days)
+    return min(diff, 366 - diff)
+
+
 def _ordered(cands: list[Candidate], order: str) -> list[Candidate]:
     if order == "long_unseen":
         return sorted(cands, key=lambda c: (c.last_shown is not None, c.last_shown or "",
@@ -205,6 +220,7 @@ class Playlist:
         self._loader = loader
         self.order = order
         self.adhoc = adhoc
+        self._adhoc_seen: set[int] = set()  # shown in the current ad-hoc session
         self._today = today
         self._rng = rng or random.Random()
         self.mix = mix
@@ -247,9 +263,12 @@ class Playlist:
             self._sources.setdefault(c.source_id, []).append(c.id)
         self._active_every = {s: n for s, n in self.every.items()
                               if n > 0 and len(self._sources.get(s, ())) == 1}
+        if self.adhoc:  # an ad-hoc session shows every eligible picture once
+            self._active_every = {}
         self._pool = [i for i, c in self._cands.items() if c.source_id not in self._active_every]
         if not self._pool:  # only every-N sources: show them like any other
             self._active_every, self._pool = {}, list(self._cands)
+        self._adhoc_seen &= set(self._cands)
         self.history = [i for i in self.history if i in self._cands]
         self.cursor = min(self.cursor, len(self.history) - 1)
         if any(i not in self._cands for i in self._planned):
@@ -266,7 +285,7 @@ class Playlist:
 
     def _boosts(self) -> dict[int, float]:
         favorite, new, days = self.boost
-        if self._order_now() != "shuffle" or (favorite <= 1 and new <= 1):
+        if self.adhoc or self._order_now() != "shuffle" or (favorite <= 1 and new <= 1):
             return {}
         since = (datetime.combine(self._today(), datetime.min.time(), UTC)
                  - timedelta(days=days)).isoformat()
@@ -300,11 +319,19 @@ class Playlist:
         if mode == self.adhoc:
             return
         self.adhoc = mode
+        self._adhoc_seen = set()
+        self._seq_last = None
         self._discard_planned()
         self._round.clear()
         self._bag.clear()
         self._source_bags.clear()
         self.refresh()
+
+    def adhoc_remaining(self) -> int:
+        """Pictures of the running ad-hoc mode that were not shown in its session yet."""
+        if not self.adhoc:
+            return 0
+        return sum(1 for image_id in self._cands if image_id not in self._adhoc_seen)
 
     def set_mix(self, mix: str, weights: Mapping[str, float], every: Mapping[str, int]) -> None:
         if (mix, dict(weights), dict(every)) != (self.mix, self.weights, self.every):
@@ -322,17 +349,28 @@ class Playlist:
         return len(self._cands)
 
     def _fill_bag(self) -> None:
-        remaining = [i for i in self._pool if i not in self._round]
-        if not remaining:  # round complete: start a new one
-            self._round.clear()
+        remaining = [i for i in self._pool if i not in self._round
+                     and (not self.adhoc or i not in self._adhoc_seen)]
+        if not remaining:
+            if self.adhoc:  # every eligible picture was shown in this session
+                self._bag = []
+                return
+            self._round.clear()  # round complete: start a new one
             remaining = list(self._pool)
-        self._rng.shuffle(remaining)
         if self._order_now() == "on_this_day":
-            md = self._today().strftime("-%m-%d")
-            today = [i for i in remaining if (self._cands[i].taken_at or "")[4:10] == md]
-            today_set = set(today)
-            rest = [i for i in remaining if i not in today_set]
-            remaining = rest + today  # popped from the end: today's first
+            # same day first, then one week around it, then two weeks, then the rest
+            today = self._today()
+            groups: list[list[int]] = [[], [], [], []]
+            for image_id in remaining:
+                distance = _season_distance(self._cands[image_id].taken_at, today)
+                tier = 3 if distance is None or distance > 14 else (
+                    2 if distance > 7 else 1 if distance > 0 else 0)
+                groups[tier].append(image_id)
+            for group in groups:
+                self._rng.shuffle(group)
+            remaining = groups[3] + groups[2] + groups[1] + groups[0]  # popped from end
+        else:
+            self._rng.shuffle(remaining)
         current = self._last()
         if len(remaining) > 1 and remaining[-1] == current:  # never the same image twice
             remaining[0], remaining[-1] = remaining[-1], remaining[0]
@@ -348,6 +386,8 @@ class Playlist:
     def _choose(self) -> int | None:
         if not self._cands:
             return None
+        if self.adhoc:
+            return self._pick_normal()
         for source_id, n in sorted(self._active_every.items()):
             if self._since.get(source_id, 0) >= n:
                 self._since[source_id] = 0
@@ -386,6 +426,8 @@ class Playlist:
             while True:
                 if not self._bag:
                     self._fill_bag()
+                    if not self._bag:
+                        return None
                 image_id = self._bag.pop()
                 if image_id == self._last() and self._bag:  # after an extra pick of it
                     self._bag.insert(0, image_id)
@@ -395,15 +437,43 @@ class Playlist:
                     return image_id
         if not self._sequence:
             return None
+        count = len(self._sequence)
         try:
-            pos = self._sequence.index(self._seq_last) + 1 if self._seq_last is not None else 0
+            start = self._sequence.index(self._seq_last) + 1 if self._seq_last is not None else 0
         except ValueError:
-            pos = 0
-        self._seq_last = self._sequence[pos % len(self._sequence)]
-        return self._seq_last
+            start = 0
+        for step in range(count):
+            image_id = self._sequence[(start + step) % count]
+            if self.adhoc and image_id in self._adhoc_seen:
+                continue
+            self._seq_last = image_id
+            return image_id
+        return None
 
     def _pick_weighted(self) -> int | None:
         """A source by weight, then the next picture of its own round."""
+        if self.adhoc:
+            def unused(image_id: int) -> bool:
+                return (image_id in self._cands and image_id not in self._adhoc_seen
+                        and image_id not in self._planned)
+
+            sources = [s for s, ids in self._sources.items() if any(unused(i) for i in ids)]
+            if not sources:
+                return None
+            current = self._last()
+            choice = sources
+            for _ in range(3):
+                source_id = self._rng.choices(
+                    choice, [self.weights.get(s, 3.0) for s in choice])[0]
+                bag = [i for i in self._sources[source_id] if unused(i)]
+                if current in bag and len(bag) > 1:
+                    bag.remove(current)
+                if bag:
+                    return self._rng.choice(bag)
+                choice = [s for s in choice if s != source_id]
+                if not choice:
+                    break
+            return None
         pool = set(self._pool)
         sources = [s for s, ids in self._sources.items() if s not in self._active_every
                    and any(i in pool for i in ids)]
@@ -448,6 +518,8 @@ class Playlist:
         image_id = self._pick_new()
         if image_id is not None:
             self._push(image_id)
+            if self.adhoc:
+                self._adhoc_seen.add(image_id)
         return image_id
 
     def previous(self) -> int | None:
@@ -462,6 +534,8 @@ class Playlist:
         if image_id in self._sequence:
             self._seq_last = image_id  # the sequence goes on from here
         self._push(image_id)
+        if self.adhoc:
+            self._adhoc_seen.add(image_id)
         return image_id
 
     def drop(self, image_id: int) -> None:
@@ -477,6 +551,7 @@ class Playlist:
         if image_id in self._pool:
             self._pool.remove(image_id)
         self._boosted.pop(image_id, None)
+        self._adhoc_seen.discard(image_id)
         self._boost_bag = [i for i in self._boost_bag if i != image_id]
         self.history = [i for i in self.history if i != image_id]
         self.cursor = min(self.cursor, len(self.history) - 1)

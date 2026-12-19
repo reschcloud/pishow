@@ -52,5 +52,8 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0044](0044-extended-schedule-and-dimming.md) | Weekday/weekend schedule, several windows per day and night dimming | accepted |
 | [0045](0045-telegram-photo-uploads.md) | Photos sent to the Telegram bot become uploads | accepted |
 | [0046](0046-immich-and-photoprism-sources.md) | Immich and PhotoPrism picture sources | accepted |
-| [0047](0047-adhoc-modes-in-live-view.md) | Temporary ad-hoc modes in the live view | accepted |
+| [0047](0047-adhoc-modes-in-live-view.md) | Temporary ad-hoc modes in the live view | accepted, extended by 0049 and 0050 |
 | [0048](0048-optional-tls-check-for-picture-addresses.md) | Optional TLS certificate check for picture addresses | accepted |
+| [0049](0049-adhoc-sessions-in-history-and-early-end.md) | Ad-hoc sessions in the history, on screen and ending early | accepted |
+| [0050](0050-around-this-time-of-year.md) | “Around this time of year” widens from days to weeks | accepted |
+| [0051](0051-activity-log-in-settings.md) | Activity log in Settings › Logs | accepted |

@@ -4,7 +4,7 @@
    else path.split('/')[2] %}
 <nav class="side" aria-label="{{ t('nav_settings') }}">
   <ul>
-  {% for key, ic in (('slideshow', 'slideshow'), ('overlay', 'text'), ('display', 'display_on'), ('sources', 'folder'), ('wifi', 'wifi'), ('api', 'code'), ('system', 'server')) %}
+  {% for key, ic in (('slideshow', 'slideshow'), ('overlay', 'text'), ('display', 'display_on'), ('sources', 'folder'), ('wifi', 'wifi'), ('api', 'code'), ('system', 'server'), ('logs', 'logs')) %}
     <li><a href="/settings/{{ key }}"{% if key == here %} aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ t('s_' ~ key) }}</span></a></li>
   {% endfor %}
   </ul>

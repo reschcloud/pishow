@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('s_logs') }} · pishow{% endblock %}
+{% block content %}
+{{ m.back('/settings', t('nav_settings')) }}
+<h1>{{ t('s_logs') }}</h1>
+{% if events %}
+<ol class="event-list card">
+  {% for e in events %}
+  <li class="event {{ e.level }}">
+    <span class="event-icon" aria-hidden="true">{{ icon(e.icon) }}</span>
+    <span class="event-body">
+      <span>{{ e.text }}</span>
+      {% if e.detail %}<span class="event-detail">{{ e.detail }}</span>{% endif %}
+      <time class="muted" data-local="{{ e.at }}">{{ e.at }}</time>
+    </span>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p class="card muted">{{ t('logs_empty') }}</p>
+{% endif %}
+<p class="help">{{ t('logs_help', days=30) }}</p>
+{% endblock %}

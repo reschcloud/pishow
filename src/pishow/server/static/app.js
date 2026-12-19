@@ -51,6 +51,9 @@
   }
   function markDirty(event) {
     if (counts(event.target) && dirty.indexOf(event.target.form) < 0) dirty.push(event.target.form);
+    // keep what the user picked in a form of the live view across a picture change
+    var form = event.target && event.target.closest ? event.target.closest("form") : null;
+    if (form && live && live.contains(form)) form.setAttribute("data-edited", "1");
   }
   document.addEventListener("input", markDirty, true);
   document.addEventListener("change", markDirty, true);
@@ -85,30 +88,6 @@
       ahead = new Image();
       ahead.src = url;
     }
-  }
-  // the line under the picture fills until the next picture comes
-  var progressTimer = null;
-  function startProgress() {
-    clearInterval(progressTimer);
-    var bar = live.querySelector("[data-progress]");
-    if (!bar) return;
-    var total = +bar.getAttribute("data-total") || 1;
-    var end = Date.now() + (+bar.getAttribute("data-left") || 0) * 1000;
-    var fill = bar.querySelector("span");
-    var said = null;
-    var tick = function () {
-      var left = Math.max(0, (end - Date.now()) / 1000);
-      // transform: no layout work four times a second
-      fill.style.transform = "scaleX(" + (1 - left / total).toFixed(4) + ")";
-      var whole = Math.ceil(left);  // the value is the time left, as the label says
-      if (whole !== said) {
-        said = whole;
-        bar.setAttribute("aria-valuenow", whole);
-        bar.setAttribute("aria-valuetext", whole + " s");
-      }
-    };
-    tick();
-    progressTimer = setInterval(tick, 250);
   }
   // a button that waits for the end of the screen's dead time fills up from left to
   // right (and counts down, if it has room for it), then comes back
@@ -177,6 +156,57 @@
     clearTimeout(waiting.timer);
     waiting = null;
   }
+  // a refresh replaces the live part, but not what the user chose in a form there (for
+  // example the duration of an ad-hoc mode): values of edited forms are put back
+  function snapshotForms() {
+    var saved = [];
+    live.querySelectorAll("form[data-edited]").forEach(function (form) {
+      var values = [];
+      form.querySelectorAll("input, select, textarea").forEach(function (el) {
+        if (!el.name || el.type === "hidden") return;
+        if (el.type === "radio" || el.type === "checkbox") {
+          if (el.checked) values.push([el.name, el.value]);
+        } else {
+          values.push([el.name, el.value]);
+        }
+      });
+      saved.push({ action: form.getAttribute("action"), values: values });
+    });
+    return saved;
+  }
+  function restoreForms(saved) {
+    saved.forEach(function (item) {
+      var form = null;
+      Array.prototype.some.call(live.querySelectorAll("form[data-fetch]"), function (f) {
+        if (f.getAttribute("action") === item.action) { form = f; return true; }
+        return false;
+      });
+      if (!form) return;
+      form.setAttribute("data-edited", "1");
+      var names = [];
+      item.values.forEach(function (v) {
+        if (names.indexOf(v[0]) < 0) names.push(v[0]);
+      });
+      names.forEach(function (name) {
+        form.querySelectorAll("[name='" + name + "']").forEach(function (el) {
+          if (el.type === "radio" || el.type === "checkbox") el.checked = false;
+        });
+      });
+      item.values.forEach(function (v) {
+        var els = form.querySelectorAll("[name='" + v[0] + "']");
+        for (var i = 0; i < els.length; i++) {
+          var el = els[i];
+          if (el.type === "radio" || el.type === "checkbox") {
+            if (el.value === v[1]) el.checked = true;
+          } else {
+            el.value = v[1];
+            break;
+          }
+        }
+      });
+      if (dirty.indexOf(form) < 0) dirty.push(form);
+    });
+  }
   function refresh() {
     var mine = ++generation;
     return fetch(live.getAttribute("data-live"),
@@ -205,29 +235,36 @@
           var had = document.activeElement;
           var key = focusKey(had);
           var index = key ? Array.prototype.indexOf.call(live.querySelectorAll(FOCUSABLE), had) : -1;
+          var savedForms = snapshotForms();
           live.replaceChildren(next.content);
+          dirty = dirty.filter(function (f) { return document.contains(f); });
+          restoreForms(savedForms);
           if (key) {
             var again = findFocus(key, index);
             if (again) again.focus({ preventScroll: true });
           }
           preloadNext();
-          startProgress();
           startWait();
         });
       })
       .catch(function () {});
   }
-  if (live) { preloadNext(); startProgress(); startWait(); }
-  if (live && window.EventSource) {
-    var dot = document.querySelector("[data-live-dot]");
+  if (live) { preloadNext(); startWait(); }
+  var dot = document.querySelector("[data-live-dot]");
+  if ((live || dot) && window.EventSource) {
     var source = null, retry = 2000, retryTimer = null, lostTimer = null;
+    var setDot = function (data) {
+      if (!dot) return;
+      var d = data && data.display;
+      // the dot at "Live" alone says that the slideshow is running
+      dot.hidden = !(d && d.ok !== false && d.display_on && !d.paused && (d.image_count || 0) > 0);
+    };
     var connect = function () {
       clearTimeout(retryTimer);
       source = new EventSource("/api/v1/events");
       source.addEventListener("open", function () {
         retry = 2000;
         clearTimeout(lostTimer);
-        if (dot) dot.hidden = false;
         if (toastBox && toastBox.getAttribute("data-lost")) {
           toastBox.removeAttribute("data-lost");
           toast("");
@@ -250,6 +287,10 @@
       // also the first event: the picture may have changed since the page was made. The
       // event id names the state; a page that shows it already needs no new load.
       source.addEventListener("status", function (event) {
+        var data = null;
+        try { data = event.data ? JSON.parse(event.data) : null; } catch (e) { data = null; }
+        setDot(data);
+        if (!live) return;
         var shown = live.querySelector("[data-key]");
         if (!waiting && event.lastEventId && shown &&
             shown.getAttribute("data-key") === event.lastEventId) return;
@@ -401,6 +442,7 @@
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (done) toast(done);
+      form.removeAttribute("data-edited");
       if (live) refresh();
     }).catch(function () {
       settle();

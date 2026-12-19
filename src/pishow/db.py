@@ -123,6 +123,29 @@ MIGRATIONS: list[str] = [
     ALTER TABLE images ADD COLUMN fingerprint TEXT;
     CREATE INDEX images_fingerprint ON images(fingerprint)
     """,
+    # 10: ad-hoc sessions and which history rows were shown by one (ADR 0049)
+    """
+    CREATE TABLE adhoc_sessions (
+        id INTEGER PRIMARY KEY,
+        mode TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        end_reason TEXT
+    );
+    CREATE INDEX adhoc_sessions_started ON adhoc_sessions(started_at);
+    ALTER TABLE history ADD COLUMN adhoc_session INTEGER
+    """,
+    # 11: important events for Settings › Logs, kept for 30 days (ADR 0049)
+    """
+    CREATE TABLE events (
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        level TEXT NOT NULL DEFAULT 'info',
+        data TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE INDEX events_at ON events(at)
+    """,
 ]
 
 

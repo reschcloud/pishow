@@ -145,6 +145,7 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "size": lambda value: i18n.size(lang, int(value)),
         "access": level,
         "is_admin": is_admin,
+        "can_view": LEVELS[level] >= LEVELS["view"],
         "can_control": LEVELS[level] >= LEVELS["control"],
         "update": update,
         "frame_name": frame_name(cfg),

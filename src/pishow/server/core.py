@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from pishow import cache, db, ipc, notify, selfupdate, stats, system, uploads, usb
+from pishow import cache, db, ipc, logbook, notify, selfupdate, stats, system, uploads, usb
 from pishow import config as config_mod
 from pishow.config import Config
 from pishow.credentials import CredentialStore
@@ -47,11 +47,9 @@ class Core:
         self.notifier = notify.Notifier(self._notify_settings)
         self.telegram_uploads = notify.Uploads(
             paths.data_dir / "telegram.json", self._notify_settings, self._store_telegram)
+        self._source_state: dict[str, str] = {}
         self.updater = selfupdate.AutoUpdater(
-            paths.data_dir, self.config, VERSION,
-            on_start=lambda version: self.notifier.send_now(
-                "info", f"Update to pishow {version} starts now. The frame is back "
-                        "in a few minutes."))
+            paths.data_dir, self.config, VERSION, on_start=self._update_started)
         self.sync.on_finish = self._sync_finished
         self.watcher = notify.Watcher(
             self.notifier, paths.data_dir / "notify.json",
@@ -59,7 +57,7 @@ class Core:
             display_up=lambda: self.display("status") is not None,
             update_state=selfupdate.state,
             update_version=lambda: (self.updater.last_attempt() or {}).get("version"),
-            current=VERSION)
+            current=VERSION, on_event=self._watcher_event)
         self.usb_keeper = usb.Keeper(paths.data_dir, lambda: self.config().system.cache_dir)
         self.sampler = stats.Sampler(paths.data_dir, lambda: db.connect(paths.database),
                                      cache_bytes=lambda conn: cache.usage(conn)[1])
@@ -88,11 +86,26 @@ class Core:
         self.display("reload")
         return name, ""
 
+    def _update_started(self, version: str) -> None:
+        logbook.record_path(self.paths.database, "update_started", "info", version=version)
+        self.notifier.send_now("info", f"Update to pishow {version} starts now. The frame "
+                                       "is back in a few minutes.")
+
+    def _watcher_event(self, kind: str, level: str, data: dict[str, Any]) -> None:
+        logbook.record_path(self.paths.database, kind, level, **data)
+
     def _sync_finished(self, src: Any, status: str, message: str) -> None:
+        previous = self._source_state.get(src.id)
+        self._source_state[src.id] = status
         if status == "ok":
+            if previous == "error":
+                logbook.record_path(self.paths.database, "source_ok", "ok", name=src.name)
             self.notifier.change(f"sync:{src.id}", "ok",
                                  f"Picture source '{src.name}' works again.")
         else:  # rclone's text may hold addresses: the details stay on the frame
+            if previous != "error":
+                logbook.record_path(self.paths.database, "source_error", "error",
+                                    name=src.name, message=message[:300])
             self.notifier.change(f"sync:{src.id}", "error",
                                  f"Picture source '{src.name}': sync failed. Details: "
                                  "Settings › Picture sources.")
@@ -122,6 +135,9 @@ class Core:
             config_mod.save(cfg, self.paths.config_file)
             self._cfg = cfg
             self._cfg_mtime = self._mtime()
+            if old.slideshow.order != cfg.slideshow.order:
+                logbook.record_path(self.paths.database, "order_changed", "info",
+                                    order=cfg.slideshow.order)
             if after_write is not None:
                 after_write()
         kept = {s.id for s in cfg.sources}
@@ -204,13 +220,37 @@ class Core:
 
     def recent(self, limit: int) -> list[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT i.*, h.shown_at AS shown_at FROM ("
+            "SELECT i.*, h.shown_at AS shown_at, h.adhoc_session AS adhoc_session FROM ("
             "  SELECT image_id, MAX(id) AS hid FROM history GROUP BY image_id"
             "  ORDER BY hid DESC LIMIT ?"
             ") r JOIN history h ON h.id = r.hid JOIN images i ON i.id = r.image_id "
             "ORDER BY r.hid DESC",
             (limit,),
         ).fetchall()
+
+    def recent_entries(self, limit: int) -> list[dict[str, Any]]:
+        """The recently shown pictures together with the start and end of ad-hoc
+        sessions, newest first (ADR 0049)."""
+        images = self.recent(limit)
+        cutoff = min((r["shown_at"] for r in images), default=None)
+        if cutoff is not None:
+            sessions = self.conn.execute(
+                "SELECT * FROM adhoc_sessions WHERE COALESCE(ended_at, started_at) >= ? "
+                "ORDER BY started_at DESC LIMIT 50", (cutoff,)).fetchall()
+        else:
+            sessions = self.conn.execute(
+                "SELECT * FROM adhoc_sessions ORDER BY started_at DESC LIMIT 10").fetchall()
+        entries: list[dict[str, Any]] = [
+            {"kind": "image", "at": row["shown_at"], "image": row} for row in images]
+        for session in sessions:
+            entries.append({"kind": "adhoc_start", "at": session["started_at"],
+                            "mode": session["mode"], "session": session})
+            if session["ended_at"]:
+                entries.append({"kind": "adhoc_end", "at": session["ended_at"],
+                                "mode": session["mode"], "reason": session["end_reason"],
+                                "session": session})
+        entries.sort(key=lambda e: e["at"], reverse=True)
+        return entries
 
     def counts(self) -> dict[str, int]:
         rows = self.conn.execute(
