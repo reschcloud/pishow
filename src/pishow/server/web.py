@@ -274,8 +274,27 @@ async def image_mark(request: Request) -> Response:
 
 
 async def hidden_page(request: Request) -> Response:
-    """Older address: hidden pictures are now lines of the word filter (ADR 0035)."""
-    return _redirect("/settings/slideshow#f-exclude")
+    """Settings › Slideshow › Hide pictures: the word filter on a page of its own for
+    many entries, with a list that can be searched (ADR 0035)."""
+    if (r := _need(request, "admin")) is not None:
+        return r
+    c = core(request)
+    cfg = c.config()
+    current = cfg.slideshow
+    errors: dict[str, str] = {}
+    message = request.query_params.get("msg", "") if request.method == "GET" else ""
+    message = message if message in ("saved",) else ""
+    if request.method == "POST":
+        form = await request.form()
+        obj, errors = forms.parse(form, config_mod.Slideshow, ["exclude"], current)
+        if not errors:
+            await run_in_threadpool(c.save_config, replace(cfg, slideshow=obj), base=cfg)
+            return _redirect("/settings/hidden?msg=saved")
+        current = obj
+    field = forms.section_fields(current, ["exclude"])[0]
+    field.error = errors.get("exclude", "")
+    return render(request, "hidden.html", field=field, message=message, errors=errors,
+                  status_code=422 if errors else 200)
 
 
 async def control(request: Request) -> Response:
@@ -442,6 +461,8 @@ async def section(request: Request) -> Response:
     names = [f.name for f in fields(SECTIONS[name])]
     if name == "display" and not await run_in_threadpool(system.suspend_available):
         names.remove("sleep")  # only where the Pi can suspend and wake by itself (ADR 0011)
+    if name == "slideshow":
+        names.remove("exclude")  # has a page of its own: /settings/hidden
     qr_default = ""
     counts: dict[str, int] | None = None
     if name == "overlay":  # the QR code's default content, shown in its field
@@ -499,8 +520,9 @@ async def section(request: Request) -> Response:
                          "weight_step": config_mod.WEIGHTS.index(source_defaults.weight),
                          "every_n": source_defaults.every_n})
     return render(request, "section.html", section=name, fields=fields_, saved=saved,
-                  errors=errors, sources=cfg.sources, status_code=422 if errors else 200,
-                  **extra)
+                  errors=errors, sources=cfg.sources,
+                  exclude_count=len(cfg.slideshow.exclude_terms()),
+                  status_code=422 if errors else 200, **extra)
 
 
 async def overlay_sample(request: Request) -> Response:
@@ -1399,7 +1421,7 @@ routes = [
     Route("/image/{image_id}", image_page),
     Route("/image/{image_id}/delete", image_delete, methods=["POST"]),
     Route("/image/{image_id}/mark", image_mark, methods=["POST"]),
-    Route("/settings/hidden", hidden_page),
+    Route("/settings/hidden", hidden_page, methods=["GET", "POST"]),
     Route("/settings/uploads", uploads_page, methods=["GET", "POST"]),
     Route("/control/{action}", control, methods=["POST"]),
     Route("/login", login, methods=["GET", "POST"]),

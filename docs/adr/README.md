@@ -57,3 +57,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0049](0049-adhoc-sessions-in-history-and-early-end.md) | Ad-hoc sessions in the history, on screen and ending early | accepted |
 | [0050](0050-around-this-time-of-year.md) | “Around this time of year” widens from days to weeks | accepted |
 | [0051](0051-activity-log-in-settings.md) | Activity log in Settings › Logs | accepted |
+| [0052](0052-word-filter-on-its-own-page.md) | Word filter on its own searchable page | accepted |

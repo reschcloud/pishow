@@ -3,9 +3,7 @@
 {% block title %}{{ t('s_' ~ section) }} · pishow{% endblock %}
 {% macro one(f) %}
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
-  {% if f.name == 'exclude' and section == 'slideshow' %}</div>{% include '_source_mix.html' %}<div class="card">{% endif %}
   {% if f.name.startswith('edge_') or (section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures')) %}
-  {% elif f.name == 'exclude' and section == 'slideshow' %}{{ m.exclude_field(f) }}
   {% else %}{{ m.field(f, section, sources=sources, show_when=('transition=fade' if section == 'slideshow' and f.name == 'transition_s' else ('order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('schedule_weekdays', 'schedule_weekend', 'sleep') else ('dim_enabled=on' if section == 'display' and f.name in ('dim_from', 'dim_to', 'dim_pct') else ('qr=on' if section == 'overlay' and f.name.startswith('qr_') else '')))))) }}{% endif %}
   {% if f.name == 'order' and section == 'slideshow' %}
   <p class="note" data-show-when="order=newest|oldest|folder|long_unseen">{{ m.info(t('order_start_help'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
@@ -24,7 +22,7 @@
 <h1>{{ t('s_' ~ section) }}</h1>
 {% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
 {{ m.error_summary(errors) }}
-{# the slideshow settings are three cards in one form: general, picture sources, filter #}
+{# the slideshow settings are three cards in one form: general, picture sources, hidden pictures #}
 {% set split = section == 'slideshow' %}
 <form {{ no_pm }} method="post" class="form{% if not split %} card{% endif %}{% if section == 'overlay' %} with-preview{% endif %}">
   {% if split %}<div class="card">{% endif %}
@@ -49,7 +47,16 @@
   {% else %}
   {% for f in fields %}{{ one(f) }}{% endfor %}
   {% endif %}
-  {% if split %}</div>{% endif %}
+  {% if split %}
+  </div>
+  {% include '_source_mix.html' %}
+  <section class="card">
+    <h2>{{ t('s_hidden') }}</h2>
+    <p class="muted">{{ t('exclude_count', n=exclude_count) }}</p>
+    <p class="help">{{ t('hidden_link_help') }}</p>
+    <div class="actions"><a class="button" href="/settings/hidden">{{ icon('hide') }}<span>{{ t('hidden_manage') }}</span></a></div>
+  </section>
+  {% endif %}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   {% if section == 'overlay' %}</div>{% endif %}
 </form>

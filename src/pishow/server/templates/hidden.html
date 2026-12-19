@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('s_hidden') }} · pishow{% endblock %}
+{% block content %}
+{{ m.back('/settings/slideshow', t('s_slideshow')) }}
+<h1>{{ t('s_hidden') }}</h1>
+{% if message %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_' ~ message) }}</span></p>{% endif %}
+{{ m.error_summary(errors) }}
+<form {{ no_pm }} method="post" class="form card">
+  {{ m.exclude_field(field) }}
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% endblock %}

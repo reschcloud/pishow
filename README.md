@@ -128,7 +128,7 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   needs it, by default scaled to the screen, into a cache on the SD card or a USB stick
   with a size you set; scaling and JPEG quality are settings ([Cache](#cache)). Its use
   is shown per source. Each picture shows for at least 15 seconds while the next 3 load.
-- Hide pictures by words in the file name, folder or picture info (Settings › Slideshow).
+- Hide pictures by words in the file name, folder or picture info (Settings › Slideshow › Hide pictures, a searchable list for hundreds of words).
 - Covered screen edges: a black border of its own size at each side, with a test picture
   (Settings › Screen).
 - WLAN in the web interface (Settings › WLAN), up to 3 networks tried in order. When no

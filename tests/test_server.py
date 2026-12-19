@@ -601,7 +601,11 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
     login(client)
     r = client.get("/settings/slideshow")
     assert r.status_code == 200 and 'name="weight_local"' in r.text and "100 %" in r.text
-    assert 'data-exclude' in r.text and 'data-exclude-add' in r.text and 'name="exclude"' in r.text
+    assert 'href="/settings/hidden"' in r.text and "data-exclude" not in r.text
+    hidden = client.get("/settings/hidden")
+    assert hidden.status_code == 200 and 'data-exclude' in hidden.text
+    assert 'data-exclude-add' in hidden.text and 'data-exclude-search' in hidden.text
+    assert 'name="exclude"' in hidden.text
     assert "Fetch every" in r.text and "pictures" in r.text  # one picture in local
     r = client.post("/settings/sources/new?type=image_url", headers=ORIGIN, follow_redirects=False,
                     data={"name": "Webcam", "url": "https://cam.example/a.jpg"})
@@ -820,10 +824,15 @@ def test_cache_settings_and_exclude_list(client, paths):
         "form": "cache", "cache": "on", "cache_gb": "2", "cache_dir": "/media/no-stick"})
     assert config.load(paths.config_file).system.cache_dir == "/media/no-stick"
     assert "Laufwerk nicht gefunden" in r.text or "Drive not found" in r.text
+    r = client.post("/settings/hidden", headers=ORIGIN, data={
+        "exclude": "privat\nScreenshot"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/hidden?msg=saved"
+    assert config.load(paths.config_file).slideshow.exclude_terms() == ["privat", "screenshot"]
     r = client.post("/settings/slideshow", headers=ORIGIN, data={
         "interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
-        "fit": "blur", "mix": "pictures", "exclude": "privat\nScreenshot",
-        "sources": "local"})
+        "fit": "blur", "mix": "pictures", "sources": "local"})
+    assert r.status_code == 200
+    # saving the slideshow page does not touch the word filter of the hidden page
     assert config.load(paths.config_file).slideshow.exclude_terms() == ["privat", "screenshot"]
 
 
@@ -1296,7 +1305,9 @@ def test_favorite_and_hide(client, paths):
     assert client.get(f"/api/v1/images/{image_id}").json()["hidden"] is True
     client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": "unhide"})
     assert row["relpath"] not in config.load(paths.config_file).slideshow.exclude
-    assert client.get("/settings/hidden", follow_redirects=False).status_code == 303
+    login(client)
+    page = client.get("/settings/hidden")
+    assert page.status_code == 200 and "Hide pictures" in page.text
 
 
 def test_picture_addresses_are_not_hidden(client, paths):
@@ -1769,3 +1780,29 @@ def test_source_and_order_changes_are_logged(client, paths):
     page = client.get("/settings/logs").text
     assert "Picture source “Fotos” works again." in page
     assert "Slideshow order set to “Newest first”." in page
+
+
+def test_hidden_pictures_page_handles_many_words(client, paths):
+    login(client)
+    terms = [f"Sonderwort {i:03d}" for i in range(500)]
+    cfg = config.load(paths.config_file)
+    cfg.slideshow.exclude = "\n".join(terms)
+    config.save(cfg, paths.config_file)
+    page = client.get("/settings/hidden").text
+    assert "500 words and phrases" in page
+    assert 'data-exclude-search' in page and 'data-count-many' in page
+    assert page.count('class="exclude-item"') == 0  # the list is built in pages by JS
+    assert "Sonderwort 000" in page  # the textarea still has all lines for saving
+    slideshow = client.get("/settings/slideshow").text
+    assert 'href="/settings/hidden"' in slideshow and "500 words and phrases" in slideshow
+    r = client.post("/settings/hidden", headers=ORIGIN, follow_redirects=False,
+                    data={"exclude": "\n".join([*terms, "Neu"])})
+    assert r.status_code == 303
+    assert config.load(paths.config_file).slideshow.exclude_terms()[-1] == "neu"
+    c = client.app.state.core
+    image_id = c.conn.execute("SELECT id FROM images").fetchone()[0]
+    c.conn.execute("UPDATE images SET title = 'Geheimnis' WHERE id = ?", (image_id,))
+    cfg = c.config()
+    c.save_config(replace(cfg, slideshow=replace(cfg.slideshow, exclude="geheimnis")), base=cfg)
+    page = client.get(f"/image/{image_id}").text
+    assert 'href="/settings/hidden"' in page

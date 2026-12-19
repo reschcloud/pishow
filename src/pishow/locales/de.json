@@ -260,7 +260,7 @@
   "not_shown_broken": "Der Bilderrahmen kann dieses Bild nicht zeigen: Er kann die Datei nicht lesen.",
   "not_shown_hidden": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es ist ausgeblendet, sein Pfad steht in „Bilder mit diesen Wörtern ausblenden“. „{button}“ holt es zurück.",
   "not_shown_rating": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es hat weniger Sterne, als seine Bildquelle verlangt.",
-  "not_shown_excluded": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es enthält ein Wort aus „Bilder mit diesen Wörtern ausblenden“ (Einstellungen › Diashow).",
+  "not_shown_excluded": "Der Bilderrahmen kann dieses Bild nicht zeigen: Es enthält ein Wort aus „Bilder mit diesen Wörtern ausblenden“ (Einstellungen › Diashow › Bilder ausblenden).",
   "to_source_settings": "Zur Bildquelle",
   "source_not_in_slideshow": "Die Diashow zeigt diese Bildquelle nicht, und der Bilderrahmen gleicht sie nicht ab. Die Bildquelle unter Einstellungen › Diashow anhaken.",
   "sync_failed": "Fehler",
@@ -666,13 +666,17 @@
         "Ad-hoc-Modus in der Live-Ansicht: Neueste, Lange nicht gesehen, Älteste, Favoriten, Um diese Jahreszeit oder Ab 4 Sternen für 30 Minuten bis 6 Stunden starten. Eine Sitzung endet früh, wenn alle ihre Bilder gezeigt wurden. Danach gilt wieder die eingestellte Reihenfolge. Ein Party-Symbol kennzeichnet ihre Bilder auf dem Bildschirm und in der Zuletzt-Liste.",
         "Ausblenden: Bilder, deren Dateiname, Ordner oder Bildinfo einen der Ausdrücke enthält, zeigt der Bilderrahmen nicht. Groß- und Kleinschreibung zählt nicht. Bild-Adressen (Webcams) bleiben sichtbar.",
         "Favoriten: Das Herz in der Live-Ansicht oder auf der Bildseite antippen. Einstellungen › Diashow legt fest, wie oft sie kommen.",
-        "Ein Bild ausblenden: „Ausblenden“ in der Live-Ansicht oder auf der Bildseite. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“. Zum Zurückholen die Zeile dort löschen oder auf der Bildseite „Wieder zeigen“ wählen. Bild-Adressen haben kein „Ausblenden“.",
+        "Ein Bild ausblenden: „Ausblenden“ in der Live-Ansicht oder auf der Bildseite. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“. Zum Zurückholen den Eintrag unter Einstellungen › Diashow › Bilder ausblenden löschen oder auf der Bildseite „Wieder zeigen“ wählen. Bild-Adressen haben kein „Ausblenden“.",
         "Neue Bilder öfter zeigen: Einstellungen › Diashow › Neue Bilder."
       ],
       "links": [
         [
           "Diashow",
           "/settings/slideshow"
+        ],
+        [
+          "Bilder ausblenden",
+          "/settings/hidden"
         ]
       ]
     },
@@ -918,7 +922,7 @@
   "favorite_add": "Dieses Bild öfter zeigen",
   "favorite_remove": "Aus den Favoriten entfernen",
   "hide": "Ausblenden",
-  "hide_help": "Der Bilderrahmen zeigt dieses Bild nicht mehr. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“ (Einstellungen › Diashow).",
+  "hide_help": "Der Bilderrahmen zeigt dieses Bild nicht mehr. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“ (Einstellungen › Diashow › Bilder ausblenden).",
   "hidden_show_one": "Wieder zeigen",
   "msg_hidden_shown_1": "1 Bild wird wieder gezeigt.",
   "cpu_use": "CPU",
@@ -1084,5 +1088,15 @@
   "event_display_ok": "Der Bildschirm funktioniert wieder.",
   "event_password_changed": "Admin-Passwort geändert.",
   "event_token_renewed": "API-Token erneuert.",
-  "event_backup_restored": "Einstellungen aus Backup wiederhergestellt."
+  "event_backup_restored": "Einstellungen aus Backup wiederhergestellt.",
+  "s_hidden": "Bilder ausblenden",
+  "hidden_link_help": "Wörter und Ausdrücke, die Bilder ausblenden. Für viele Einträge gibt es eine eigene Liste mit Suche.",
+  "hidden_manage": "Liste bearbeiten",
+  "to_hidden_settings": "Zu den ausgeblendeten Bildern",
+  "exclude_count": "{n} Ausdrücke",
+  "exclude_count_1": "1 Ausdruck",
+  "exclude_search": "Liste durchsuchen",
+  "exclude_no_match": "Keine Einträge passen.",
+  "exclude_show_more": "Mehr anzeigen",
+  "exclude_shown": "{shown} von {n}"
 }
