@@ -1,6 +1,6 @@
 # 0058 – A slow download is not a source that does not answer
 
-- Status: accepted
+- Status: accepted; when a source counts as offline: superseded by 0060
 - Date: 2026-12-19
 
 ## Context

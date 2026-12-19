@@ -4,8 +4,6 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_sources') }}</h1>
-{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_uploaded', n=saved | length) }}</span></p>{% endif %}
-{% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error, mb=upload_mb) }}<br>{% endfor %}</span></div>{% endif %}
 {% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam', 'immich': 'images', 'photoprism': 'images'} %}
 {% if rows %}
 <ul class="menu card">
@@ -25,11 +23,6 @@
 {% else %}
 <p class="card muted">{{ t('no_sources') }}</p>
 {% endif %}
-<form {{ no_pm }} method="post" action="/settings/sources" enctype="multipart/form-data" class="card form" id="upload" data-dropzone>
-  <h2>{{ t('upload') }} {{ m.info(t('upload_help', n=max_files, mb=upload_mb), 'sources') }}</h2>
-  <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required {{ no_pm_input }}></div>
-  <div class="actions"><button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('upload_button') }}</span></button>{% if uploaded %}<a class="button" href="/settings/uploads">{{ icon('images') }}<span>{{ t('uploads_manage', n=uploaded) }}</span></a>{% endif %}</div>
-</form>
 <form {{ no_pm }} method="post" action="/settings/sources#limits" class="card form" id="limits">
   <h2>{{ t('sources_limits') }}</h2>
   {% if limit_saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
@@ -40,6 +33,7 @@
   <h2>{{ t('add_source') }}</h2>
   {% set main = ['local', 'nextcloud_share', 'dropbox_link', 'smb'] %}
   <ul class="menu">
+    <li><a href="/settings/sources/uploads">{{ icon('upload') }}<span><strong>{{ t('upload') }}</strong><span class="muted">{{ t('d_upload') }}</span></span></a></li>
     {% for ty in types if ty in main %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
   </ul>
   <details class="more">

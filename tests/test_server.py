@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
 import json
+import re
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -222,7 +223,7 @@ def test_add_and_delete_source(client, paths, tmp_path):
     assert config.load(paths.config_file).source("usb-stick") is None
 
 
-def test_images(client, paths):
+def test_images(client, paths, monkeypatch):
     core = client.app.state.core
     image_id = core.conn.execute("SELECT id FROM images").fetchone()[0]
     core.conn.execute("INSERT INTO history (image_id, shown_at) VALUES (?, '2026-01-01T00:00:00')",
@@ -238,6 +239,17 @@ def test_images(client, paths):
     small = Image.open(BytesIO(client.get(f"/api/v1/images/{image_id}/small").content))
     assert max(small.size) <= 160
     assert client.get(f"/api/v1/images/{image_id}/huge").status_code == 404
+    from pishow import screenshot
+    from pishow.server import api
+
+    monkeypatch.setattr(api, "SCREEN_WAIT_S", 0)
+    plain = client.get(f"/api/v1/images/{image_id}/screen")  # no copy: the picture
+    assert plain.status_code == 200 and plain.content == client.get(
+        f"/api/v1/images/{image_id}/medium").content
+    screenshot.write(paths.data_dir, image_id, Image.new("RGB", (1920, 1080), "red"),
+                     [(Image.new("RGBA", (200, 100), (0, 0, 255, 255)), (0, 980))])
+    copy = Image.open(BytesIO(client.get(f"/api/v1/images/{image_id}/screen").content))
+    assert copy.size == (960, 540) and copy.getpixel((10, 530))[2] > 200
     css = client.get("/static/app.css")
     assert css.headers["cache-control"] == "public, max-age=604800"
     detail = client.get(f"/image/{image_id}")
@@ -288,8 +300,10 @@ def test_adhoc_modes_in_live_view(client, monkeypatch):
     page = client.get("/").text
     assert "Favorites" in page and "1 h left" in page and 'value="off"' in page
     assert 'data-state="None|False|True|favorites"' in page
-    assert '<option value="60" selected>' in page
-    assert '<option value="30">' in page
+    assert page.count('class="adhoc-tile"') == 6 and 'Only pictures with a heart' in page
+    minutes = re.findall(r'<input type="radio" name="minutes" value="(\d+)"[^>]*?( checked)?>',
+                         page)
+    assert ("60", " checked") in minutes and ("30", "") in minutes
     client.post("/control/mode", headers={**ORIGIN, "X-Requested-With": "fetch"},
                 data={"action": "off", "mode": "favorites", "minutes": "30"})
     assert sent[-1] == ("adhoc", {"mode": ""})
@@ -1224,11 +1238,11 @@ def test_password_managers_only_see_sign_in_fields(client, tmp_path, monkeypatch
                     networks=[wifi.Network("Cafe", 30, False)], saved=["Heim"])
     monkeypatch.setattr(wifi, "state", lambda: st)
     login(client)
-    client.post("/settings/sources", headers=ORIGIN, files={
+    client.post("/settings/sources/uploads", headers=ORIGIN, files={
         "files": ("up.jpg", make_jpeg(tmp_path / "up" / "up.jpg").read_bytes(), "image/jpeg")})
     pages = ["/", "/settings", "/settings/system", "/settings/sources",
              "/settings/slideshow", "/settings/overlay", "/settings/display",
-             "/settings/sources/local", "/settings/wifi", "/settings/uploads",
+             "/settings/sources/local", "/settings/wifi", "/settings/sources/uploads",
              "/settings/cards", "/settings/cards/new", "/settings/queries/new"]
     pages += [f"/settings/sources/new?type={ty}" for ty in SOURCE_FIELDS]
     form_markers = ('autocomplete="off"', 'data-lpignore="true"', 'data-1p-ignore="true"',
@@ -1582,12 +1596,12 @@ def test_live_view_with_the_screen_off(client, monkeypatch):
               "offline_sources": [], "next_image_id": None}
     monkeypatch.setattr(core, "display", lambda cmd, **kw: status if cmd == "status" else None)
     page = client.get("/").text
-    assert f"/api/v1/images/{image_id}/medium" not in page  # no picture while it is off
+    assert f"/api/v1/images/{image_id}/screen" not in page  # no picture while it is off
     assert page.count('action="/control/on"') == 1  # only the big button in the frame
     assert "<span>Switch the screen on</span>" in page
     status["display_on"] = True
     page = client.get("/").text
-    assert f"/api/v1/images/{image_id}/medium" in page and 'action="/control/on"' not in page
+    assert f"/api/v1/images/{image_id}/screen" in page and 'action="/control/on"' not in page
 
 
 def test_check_update_stays_at_its_card_and_starts_a_due_update(client, paths, monkeypatch):
@@ -1658,7 +1672,7 @@ def test_live_view_names_its_state_like_the_event_stream(client):
 
 def test_bulk_actions_ask_for_a_selection(client):
     login(client)
-    r = client.post("/settings/uploads", data={}, headers=ORIGIN)
+    r = client.post("/settings/sources/uploads/remove", data={}, headers=ORIGIN)
     assert r.status_code == 200 and "Select at least 1 picture first." in r.text
 
 

@@ -1,0 +1,35 @@
+{# The uploads page (/settings/sources/uploads): upload form, Telegram hint and one page
+   of the uploaded pictures, above the settings of the source. #}
+{% if uploaded %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_uploaded', n=uploaded | length) }}</span></p>{% endif %}
+{% if rejected %}<div class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('msg_upload_rejected', n=rejected | length) }}<br>{% for r in rejected %}{% if r.name %}<code>{{ r.name }}</code>: {% endif %}{{ t('upload_err_' ~ r.error, mb=upload_mb) }}<br>{% endfor %}</span></div>{% endif %}
+{% if deleted %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_uploads_deleted', n=deleted) }}</span></p>{% endif %}
+{% if none_selected %}<p class="banner warn" role="alert">{{ icon('alert') }} <span>{{ t('select_pictures_first') }}</span></p>{% endif %}
+<form {{ no_pm }} method="post" action="/settings/sources/uploads" enctype="multipart/form-data" class="card form" id="upload" data-dropzone>
+  <h2>{{ t('upload') }} {{ m.info(t('upload_help', n=max_files, mb=upload_mb), 'sources') }}</h2>
+  <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required {{ no_pm_input }}></div>
+  <div class="actions"><button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('upload_button') }}</span></button></div>
+  <p class="help telegram-hint">{{ icon('send') }} <span>{% if telegram %}{{ t('uploads_telegram_on') }}{% else %}{{ t('uploads_telegram_off') }} <a href="/settings/system#notify">{{ t('notify_title') }}</a>{% endif %}</span></p>
+</form>
+<section class="card" id="gallery">
+  <h2>{{ t('uploads_title') }} ({{ total }}) {{ m.info(t('uploads_help'), 'sources') }}</h2>
+  {% if pictures %}
+  <form {{ no_pm }} method="post" action="/settings/sources/uploads/remove" class="form" data-needs-selection="{{ t('select_pictures_first') }}" data-confirm="{{ t('uploads_delete_confirm') }}">
+    <input type="hidden" name="page" value="{{ page }}">
+    <ul class="pick-grid">
+      {% for p in pictures %}
+      <li><label><input type="checkbox" name="id" value="{{ p.id }}" {{ no_pm_input }}><img loading="lazy" src="/api/v1/images/{{ p.id }}/thumb" alt=""><span title="{{ p.title or p.relpath }}">{{ p.title or p.relpath }}</span></label></li>
+      {% endfor %}
+    </ul>
+    <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('uploads_delete') }}</span></button></div>
+  </form>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="{{ t('pages') }}">
+    {% if page > 1 %}<a class="button ghost" href="?page={{ page - 1 }}#gallery" rel="prev">{{ icon('back') }}<span>{{ t('page_prev') }}</span></a>{% else %}<span></span>{% endif %}
+    <span class="muted">{{ t('page_of', page=page, pages=pages) }}</span>
+    {% if page < pages %}<a class="button ghost" href="?page={{ page + 1 }}#gallery" rel="next"><span>{{ t('page_next') }}</span>{{ icon('forward') }}</a>{% else %}<span></span>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <p class="muted">{{ t('uploads_none') }}</p>
+  {% endif %}
+</section>

@@ -39,8 +39,9 @@ same origin; requests with a token are not checked for that.
 (UTC), `paused`, `display_on`, `manual` (null: follows the schedule; true/false: switched
 by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `next_image_id`,
 `power_pending` (a switch waits for the end of the dead time), `power_ready_in` (seconds
-until the screen can switch again), `power_settle_s` (the whole dead time, 8), `offline_sources` (ids of sources that did
-not answer in the last 5 minutes), `adhoc` (temporary live-mode id or null), `adhoc_left`
+until the screen can switch again), `power_settle_s` (the whole dead time, 8), `offline_sources` (ids of sources that
+failed twice in a row and get no new loads for 5 minutes), `offline_details` (`id`,
+`error`, `since` of each of them, ADR 0060), `adhoc` (temporary live-mode id or null), `adhoc_left`
 (seconds until it ends), `screen` (`width`, `height`, `driver`, `output`, `open`).
 
 ## Control
@@ -68,6 +69,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | GET | `/images/{id}/preview` | view | JPEG, at most 1600 px |
 | GET | `/images/{id}/medium` | view | JPEG, at most 960 px (live view) |
 | GET | `/images/{id}/small` | view | JPEG, at most 160 px (lists) |
+| GET | `/images/{id}/screen` | view | JPEG, at most 960 px: the screen with picture info, map or QR code, badge and info card while it shows this picture; else as `medium` (ADR 0061) |
 | GET | `/images/{id}/original` | view | the original file |
 
 ## Administration

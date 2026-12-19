@@ -10,6 +10,7 @@ import json
 import logging
 import mimetypes
 import sqlite3
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from pishow import cache, db, geo, infocards, selfupdate, system, updatecheck, uploads
+from pishow import cache, db, geo, infocards, screenshot, selfupdate, system, updatecheck, uploads
 from pishow import config as config_mod
 from pishow.indexer import PREVIEW_FROM, preview_path
 from pishow.server.common import core, frame_name, require
@@ -184,11 +185,23 @@ async def image(request: Request) -> Response:
     return JSONResponse(image_json(_row_or_404(request), core(request).config()))
 
 
+SCREEN_WAIT_S = 3.0  # the display writes its copy right after the picture appears
+
+
 async def image_file(request: Request) -> Response:
     require(request, "view")
     row = _row_or_404(request)
     kind = request.path_params["kind"]
     c = core(request)
+    if kind == "screen":  # what the screen shows, with its overlays (ADR 0061)
+        deadline = time.monotonic() + SCREEN_WAIT_S
+        while (found := screenshot.path_for(c.paths.data_dir, row["id"])) is None \
+                and time.monotonic() < deadline:
+            await asyncio.sleep(0.2)
+        if found is not None:
+            return FileResponse(found, media_type="image/jpeg",
+                                headers={"Cache-Control": "private, no-cache"})
+        kind = "medium"  # another picture by now: the picture without them
     headers = {"Cache-Control": "private, max-age=86400"}
     path = Path(row["path"])
     cfg = c.config()

@@ -47,7 +47,8 @@ def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
              ("files", ("Urlaub 1.jpg", jpeg_bytes(tmp_path), "image/jpeg")),
              ("files", ("notes.txt", b"hello", "text/plain")),
              ("files", ("fake.jpg", b"\xff\xd8 not really", "image/jpeg"))]
-    post = client.post("/settings/sources", headers=ORIGIN, files=files, follow_redirects=False)
+    post = client.post("/settings/sources/uploads", headers=ORIGIN, files=files,
+                       follow_redirects=False)
     assert post.status_code == 303
     r = client.get(post.headers["location"])
     assert r.status_code == 200
@@ -66,7 +67,7 @@ def test_upload_keeps_existing_source_off(client, paths, tmp_path):  # noqa: F81
     cfg.sources.append(config.Source(id="uploads", path=str(uploads.folder(paths)), enabled=False))
     config.save(cfg, paths.config_file)
     login(client)
-    r = client.post("/settings/sources", headers=ORIGIN,
+    r = client.post("/settings/sources/uploads", headers=ORIGIN,
                     files={"files": ("ok.jpg", jpeg_bytes(tmp_path), "image/jpeg")})
     assert r.status_code == 200 and (uploads.folder(paths) / "ok.jpg").is_file()
     assert not config.load(paths.config_file).source("uploads").enabled
@@ -126,14 +127,18 @@ def test_delete_single_uploaded_pictures(client, paths, tmp_path):  # noqa: F811
     login(client)
     files = [("files", (f"{n}.jpg", jpeg_bytes(tmp_path, f"{n}.jpg"), "image/jpeg"))
              for n in ("a", "b", "c")]
-    client.post("/settings/sources", headers=ORIGIN, files=files)
+    client.post("/settings/sources/uploads", headers=ORIGIN, files=files)
     core = client.app.state.core
     rows = {r["relpath"]: r["id"] for r in core.conn.execute(
         "SELECT id, relpath FROM images WHERE source_id = 'uploads'")}
-    assert "Uploaded pictures (3)" in client.get("/settings/sources").text
-    page = client.get("/settings/uploads").text
-    assert page.count('name="id"') == 3
-    r = client.post("/settings/uploads", headers=ORIGIN, data={"id": [rows["a.jpg"], "x"]})
+    assert 'href="/settings/sources/uploads"' in client.get("/settings/sources").text
+    old = client.get("/settings/uploads", follow_redirects=False)
+    assert old.status_code == 308 and old.headers["location"] == "/settings/sources/uploads"
+    page = client.get("/settings/sources/uploads").text
+    assert page.count('name="id"') == 3 and "Uploaded pictures (3)" in page
+    assert 'enctype="multipart/form-data"' in page and "Telegram" in page
+    r = client.post("/settings/sources/uploads/remove", headers=ORIGIN,
+                    data={"id": [rows["a.jpg"], "x"]})
     assert "1 picture deleted." in r.text
     assert sorted(p.name for p in uploads.folder(paths).iterdir()) == ["b.jpg", "c.jpg"]
     b = rows["b.jpg"]
@@ -148,3 +153,31 @@ def test_delete_single_uploaded_pictures(client, paths, tmp_path):  # noqa: F811
     if other is not None:
         assert client.delete(f"/api/v1/images/{other[0]}", headers=headers).status_code == 409
         assert uploads.delete(paths, core.conn, [other[0]]) == 0
+
+
+def test_uploads_gallery_has_pages(client, paths, tmp_path, monkeypatch):  # noqa: F811
+    from pishow.server import web
+
+    monkeypatch.setattr(web, "UPLOADS_PER_PAGE", 2)
+    login(client)
+    files = [("files", (f"{n}.jpg", jpeg_bytes(tmp_path, f"{n}.jpg"), "image/jpeg"))
+             for n in ("a", "b", "c", "d", "e")]
+    client.post("/settings/sources/uploads", headers=ORIGIN, files=files)
+    first = client.get("/settings/sources/uploads").text
+    assert first.count('name="id"') == 2 and "Page 1 of 3" in first
+    assert 'href="?page=2#gallery"' in first and 'rel="prev"' not in first
+    last = client.get("/settings/sources/uploads?page=9").text
+    assert last.count('name="id"') == 1 and "Page 3 of 3" in last and 'rel="next"' not in last
+
+
+def test_uploads_page_without_the_source(client, paths, tmp_path):  # noqa: F811
+    cfg = config.load(paths.config_file)
+    cfg.sources = [s for s in cfg.sources if s.id != "uploads"]
+    config.save(cfg, paths.config_file)
+    login(client)
+    page = client.get("/settings/sources/uploads")
+    assert page.status_code == 200 and 'id="upload"' in page.text
+    assert "/settings/sources/uploads/delete" not in page.text
+    r = client.post("/settings/sources/uploads", headers=ORIGIN,
+                    files={"files": ("ok.jpg", jpeg_bytes(tmp_path), "image/jpeg")})
+    assert r.status_code == 200 and config.load(paths.config_file).source("uploads")

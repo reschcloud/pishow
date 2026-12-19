@@ -35,6 +35,7 @@ from pishow import (
     logbook,
     overlay,
     schedule,
+    screenshot,
     system,
     uploads,
     wifi,
@@ -62,10 +63,60 @@ EDGE_PREVIEW_S = 120  # the test picture for the covered edges stays this long
 AHEAD = 3
 STATUS_WAIT_MAX_S = 25.0  # longest wait of one status request (long polling, ADR 0031)
 OFFLINE_S = 5 * 60  # a source that did not answer: only cached pictures for this long
+FAILURES_OFFLINE = 2  # failed loads in a row before a source counts as offline (ADR 0060)
+FAILURE_WINDOW_S = 10 * 60  # an older failure does not count towards them
 # a picture address is asked this long before its turn, not a whole interval (ADR 0033)
 ADDRESS_LEAD_S = 10
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
+
+
+class SourceHealth:
+    """Which remote sources do not answer (ADR 0060). One failed load only skips its
+    picture; the second in a row within ``FAILURE_WINDOW_S`` takes the source off for
+    ``OFFLINE_S`` (cached pictures still come). A load that works ends it at once.
+    Used from the loop, the preparing threads and the warmer."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._failures: dict[str, tuple[int, float, str, str]] = {}  # n, at, error, since
+        self._until: dict[str, float] = {}  # monotonic
+
+    def failed(self, source_id: str, error: str) -> bool:
+        """Count a failure; True when the source is offline now."""
+        now = time.monotonic()
+        with self._lock:
+            n, at, _error, since = self._failures.get(source_id, (0, 0.0, "", ""))
+            if now - at > FAILURE_WINDOW_S:
+                n, since = 0, datetime.now(UTC).isoformat(timespec="seconds")
+            n += 1
+            self._failures[source_id] = (n, now, error[:200], since)
+            if n >= FAILURES_OFFLINE:
+                self._until[source_id] = now + OFFLINE_S
+                return True
+            return False
+
+    def worked(self, source_id: str) -> None:
+        with self._lock:
+            self._failures.pop(source_id, None)
+            self._until.pop(source_id, None)
+
+    def is_offline(self, source_id: str) -> bool:
+        with self._lock:
+            return self._until.get(source_id, 0) > time.monotonic()
+
+    def active(self) -> dict[str, float]:
+        now = time.monotonic()
+        with self._lock:
+            return {s: until for s, until in self._until.items() if until > now}
+
+    def details(self) -> list[dict[str, str]]:
+        """The sources that are offline now, with the last error and since when."""
+        active = self.active()
+        with self._lock:
+            return [{"id": s, "error": self._failures.get(s, (0, 0, "", ""))[2],
+                     "since": self._failures.get(s, (0, 0, "", ""))[3]}
+                    for s in sorted(active)]
 
 
 @dataclass
@@ -92,11 +143,13 @@ class DisplayApp:
         self._nav: tuple[int, Future[Prepared], float, int] | None = None  # move loading
         # loads pictures from the network into the cache, beside the preparing thread
         self.warmer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cache")
+        # the small copy of the screen for the live view (ADR 0061)
+        self.snapshots = ThreadPoolExecutor(max_workers=1, thread_name_prefix="snapshot")
         self._warm_conn: Any = None  # the warmer thread's own connection
         self._warming: set[int] = set()
         self.prefetched: dict[int, Future[Prepared]] = {}
         self._address_pending: int | None = None  # a picture address waits for its time
-        self.offline: dict[str, float] = {}  # source id -> monotonic time it may answer again
+        self.health = SourceHealth()  # sources that do not answer (ADR 0060)
         self._offline_seen: frozenset[str] = frozenset()
         self.playlist = Playlist(self._candidates, self.cfg.slideshow.order, **self._mix(),
                                  **self._boost())
@@ -173,9 +226,13 @@ class DisplayApp:
                 "new": config_mod.BOOST_VALUES[show.new_pictures],
                 "new_days": config_mod.NEW_DAYS}
 
+    @property
+    def offline(self) -> dict[str, float]:
+        """Source id -> monotonic time until which it counts as offline."""
+        return self.health.active()
+
     def _offline_sources(self) -> frozenset[str]:
-        now = time.monotonic()
-        return frozenset(s for s, until in self.offline.items() if until > now)
+        return frozenset(self.health.active())
 
     def _candidates(self) -> list[Any]:
         self._offline_seen = self._offline_sources()
@@ -255,6 +312,7 @@ class DisplayApp:
             "power_settle_s": POWER_SETTLE_S,  # the whole dead time, for the button
             "power_pending": self._power_target() != self.is_on,
             "offline_sources": sorted(self._offline_sources()),
+            "offline_details": self.health.details(),  # last error and since when
             "can_go_back": self.playlist.cursor > 0,
             "web_url": self._web_url(),  # what the QR code holds by default
             # prepared already: the web interface loads its preview ahead of the change
@@ -450,8 +508,8 @@ class DisplayApp:
         row = reader.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
         if row is None:
             return Prepared(image_id, None, error="gone")
-        if row["remote"] and (row["cached_at"] is None or self._on_demand(row)) and (
-                self.offline.get(row["source_id"], 0) > time.monotonic()):
+        loads = row["remote"] and (row["cached_at"] is None or self._on_demand(row))
+        if loads and self.health.is_offline(row["source_id"]):
             return Prepared(image_id, None, error="offline")
         full, offset = size, (0, 0)
         size, offset = inner_area(full, self.cfg.display.edges())
@@ -460,11 +518,15 @@ class DisplayApp:
         except cache.FetchError as exc:
             if exc.slow:  # the source answers, the source stays on: skip only this picture
                 return Prepared(image_id, None, error=f"slow: {exc}")
-            if exc.offline:  # leave the source alone for a while; cached pictures still come
-                self.offline[row["source_id"]] = time.monotonic() + OFFLINE_S
-                log.warning("source %s does not answer: %s", row["source_id"], exc)
-                return Prepared(image_id, None, error=f"offline: {exc}")
+            if exc.offline:  # the second time: cached pictures only for a while (ADR 0060)
+                log.warning("source %s did not answer for %s: %s", row["source_id"],
+                            image_id, exc)
+                if self.health.failed(row["source_id"], str(exc)):
+                    return Prepared(image_id, None, error=f"offline: {exc}")
+                return Prepared(image_id, None, error=f"gone: {exc}")  # only this picture
             return Prepared(image_id, None, error=f"gone: {exc}")
+        if loads:
+            self.health.worked(row["source_id"])
         try:
             fit = self.cfg.slideshow.fit
             img = imaging.open_image(path, size)
@@ -552,13 +614,16 @@ class DisplayApp:
                 return
             if self._on_demand(row):
                 return  # loaded just before its turn, not ahead (ADR 0033)
-            if self.offline.get(row["source_id"], 0) > time.monotonic():
+            if self.health.is_offline(row["source_id"]):
                 return
             cache.fetch(self._warm_conn, self.paths, self.cfg, row,
                         screen=self._cache_size())
+            self.health.worked(row["source_id"])
         except cache.FetchError as exc:
             if exc.offline:
-                self.offline[row["source_id"]] = time.monotonic() + OFFLINE_S
+                log.warning("source %s did not answer for %s (ahead): %s",
+                            row["source_id"], image_id, exc)
+                self.health.failed(row["source_id"], str(exc))
         except Exception:
             log.exception("loading picture %s ahead failed", image_id)
         finally:
@@ -703,6 +768,7 @@ class DisplayApp:
                 self._fade(old, new)
         self._blit(self._visible_frame(), card=True)
         self._record(prepared.image_id)
+        self._snapshot()
 
     def _rerender_current(self) -> None:
         if self.current is None or not self.screen.is_open:
@@ -715,6 +781,7 @@ class DisplayApp:
             self.overlay_visible = self.frame_overlay is not None and (
                 time.monotonic() < self.overlay_until)
             self.needs_redraw = True
+            self._snapshot()
 
     def _visible_frame(self, copy: bool = False) -> Any:
         """The picture as it is on the screen now; ``copy``: a surface of its own (for
@@ -751,6 +818,28 @@ class DisplayApp:
         pygame.display.flip()
         self.needs_redraw = False
 
+    def _snapshot(self) -> None:
+        """Write the small copy of the screen for the live view in its own thread: the
+        picture with the info, the card and the badge (ADR 0061)."""
+        prepared = self.current
+        if prepared is None or prepared.picture is None:
+            return
+        layers = [x for x in (prepared.overlay, self.card_image) if x is not None]
+        finish = None
+        if self.shown_adhoc:
+            from .render import adhoc_badge
+
+            finish = adhoc_badge
+
+        def write() -> None:
+            try:
+                screenshot.write(self.paths.data_dir, prepared.image_id, prepared.picture,
+                                 layers, finish)
+            except Exception:  # only the live view misses it
+                log.exception("copy of the screen")
+
+        self.snapshots.submit(write)
+
     # ------------------------------------------------------------------ info card
     def _check_card(self, force: bool = False) -> None:
         """Read the card the server wrote (card.json) and draw it again when its text,
@@ -785,6 +874,7 @@ class DisplayApp:
                 box, (x, y) = drawn
                 self.card_image = (box, (x + offset[0], y + offset[1]))
         self.needs_redraw = True
+        self._snapshot()
 
     def _blit_card(self, surface: Any) -> None:
         if self.card_image is None or self.current is None:
@@ -1264,6 +1354,7 @@ class DisplayApp:
             self.executor.shutdown(wait=False, cancel_futures=True)
             self.urgent.shutdown(wait=False, cancel_futures=True)
             self.warmer.shutdown(wait=False, cancel_futures=True)
+            self.snapshots.shutdown(wait=False, cancel_futures=True)
 
 
 def _suspend_offset() -> float:

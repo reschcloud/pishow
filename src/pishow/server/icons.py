@@ -75,6 +75,14 @@ ICONS = {
     "cards": "card-text-outline",
     "query": "api",
     "down": "arrow-down",
+    "forward": "arrow-right",
+    # ad-hoc modes (ADR 0047)
+    "mode_newest": "creation",
+    "mode_long_unseen": "timer-sand",
+    "mode_oldest": "history",
+    "mode_favorites": "heart-outline",
+    "mode_on_this_day": "calendar-heart",
+    "mode_top_rated": "star-outline",
 }
 
 

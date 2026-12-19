@@ -11,6 +11,12 @@
     </div>
     <div class="actions"><button type="submit" class="primary">{{ icon('login') }}<span>{{ t('sign_in') }}</span></button></div>
   </form>
-  <p class="help">{{ t('login_help') }}</p>
+  <details class="howto forgot">
+    <summary>{{ t('login_forgot') }}</summary>
+    <ol>
+      <li>{{ t('login_reset_sd') }}</li>
+      <li>{{ t('login_reset_ssh') }} <code>sudo pishow passwd</code></li>
+    </ol>
+  </details>
 </section>
 {% endblock %}

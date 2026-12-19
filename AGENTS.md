@@ -91,6 +91,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   secrets in `credentials.toml`). The server's thread `queries.Queries` asks them, renders
   the card in Jinja's sandbox and writes `card.json`; the display draws it
   (`render.card_box`). Pages in `server/cards_web.py`.
+- **Live view copy** (`screenshot.py`, ADR 0061): after each picture the display writes a
+  960 px copy of the screen with its overlays (`screen.jpg`); `/api/v1/images/{id}/screen`
+  serves it to the live view.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
   fails/works again, card almost full, display down, automatic update starts, update
   result) in the six-line
@@ -111,7 +114,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   the configuration as a JSON backup, plain without secrets or encrypted with them
   (`backup.py`, ADR 0037); the session key never leaves the frame.
 - **First start / uploads**: `uploads.py` stores uploads in `/var/lib/pishow/uploads`
-  (source `uploads`). At the very first start (no `config.toml` yet) it copies the shipped
+  (source `uploads`); the page `/settings/sources/uploads` uploads, pages through and
+  deletes them and holds the settings of that source. At the very first start (no `config.toml` yet) it copies the shipped
   pictures (`src/pishow/samples/`) there and creates the source `uploads` enabled (both
   processes call `uploads.seed` before reading the config).
 - **Sources** (`sources/`): local folders are indexed in place. Remote folders
@@ -183,8 +187,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   PhotoPrism API access uses only list/download requests (ADR 0046).
 - Listings of remote folders are applied fully, also when they remove most pictures
   (ADR 0022); only a source that does not answer or answers with an error keeps its rows.
-  A source counts as offline only when it sends no data for 45 s; a transfer that is
-  still running after `cache.TRANSFER_LIMIT_S` skips only that picture (ADR 0058).
+  A load fails as offline only when it sends no data for 45 s; a transfer that is
+  still running after `cache.TRANSFER_LIMIT_S` skips only that picture (ADR 0058). The
+  source counts as offline only after two such failures in a row; one success ends it
+  (`SourceHealth`, ADR 0060).
   Deleting a source always deletes its copy or cached pictures. The cache counts a drive
   folder only if it is on another file system than the data folder (an unmounted stick
   must not fill the card).

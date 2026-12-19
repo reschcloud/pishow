@@ -63,5 +63,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0055](0055-moves-do-not-block-the-display-loop.md) | Moves in the slideshow do not block the display loop | accepted |
 | [0056](0056-country-map-and-fixed-overlay-places.md) | Map of the country in the corner, fixed places for text, map and badge | accepted |
 | [0057](0057-buttons-and-actions.md) | One look per kind of action | accepted |
-| [0058](0058-slow-downloads-are-not-an-offline-source.md) | A slow download is not a source that does not answer | accepted |
+| [0058](0058-slow-downloads-are-not-an-offline-source.md) | A slow download is not a source that does not answer | accepted, partly superseded by 0060 |
 | [0059](0059-info-cards-with-queries.md) | Info cards with values from queries, like REST sensors of Home Assistant | accepted |
+| [0060](0060-a-source-is-offline-after-two-failures.md) | A source counts as offline only after two failed loads in a row | accepted |
+| [0061](0061-live-view-shows-a-copy-of-the-screen.md) | The live view shows a small copy of the screen | accepted |

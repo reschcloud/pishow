@@ -154,8 +154,15 @@ def delete(paths: Paths, conn: sqlite3.Connection, image_ids: list[int]) -> int:
     return deleted
 
 
-def pictures(conn: sqlite3.Connection, limit: int = 500) -> list[sqlite3.Row]:
+def pictures(conn: sqlite3.Connection, limit: int = 500,
+             offset: int = 0) -> list[sqlite3.Row]:
     """The uploaded pictures, newest upload first."""
     return conn.execute(
         "SELECT id, relpath, title, taken_at, mtime FROM images WHERE source_id = ? "
-        "ORDER BY mtime DESC, id DESC LIMIT ?", (SOURCE_ID, limit)).fetchall()
+        "ORDER BY mtime DESC, id DESC LIMIT ? OFFSET ?", (SOURCE_ID, limit, offset)).fetchall()
+
+
+def count(conn: sqlite3.Connection) -> int:
+    """How many uploaded pictures the index has."""
+    return int(conn.execute("SELECT COUNT(*) FROM images WHERE source_id = ?",
+                            (SOURCE_ID,)).fetchone()[0])

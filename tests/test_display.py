@@ -37,6 +37,7 @@ def app(paths, tmp_path, monkeypatch):
     a.screen.close()
     a.executor.shutdown(wait=False, cancel_futures=True)
     a.urgent.shutdown(wait=False, cancel_futures=True)
+    a.snapshots.shutdown(wait=False, cancel_futures=True)
 
 
 def run(app, n=3, settle=True):
@@ -652,3 +653,36 @@ def test_the_info_card_shows_top_right_while_its_time_is_on(app, paths):
     app.handle({"cmd": "reload"})
     run(app)
     assert app.card_image is not None
+
+
+def test_the_live_view_gets_a_copy_of_the_screen_with_the_overlays(app, paths):
+    """ADR 0061: after each picture the display writes a small copy of the screen."""
+    from PIL import Image
+
+    from pishow import screenshot
+
+    app.cfg.overlay.enabled = True
+    run(app)
+    shown = app.current.image_id
+    assert app.current.overlay is not None
+    app.snapshots.submit(lambda: None).result(timeout=5)  # the copy is written
+    path = screenshot.path_for(paths.data_dir, shown)
+    assert path is not None and screenshot.path_for(paths.data_dir, shown + 1000) is None
+    with Image.open(path) as img:
+        assert img.size == (320, 180)
+
+
+def test_one_failed_load_does_not_take_a_source_offline():
+    """ADR 0060: the second failure in a row within 10 minutes does; a success resets."""
+    from pishow.display.app import SourceHealth
+
+    health = SourceHealth()
+    assert not health.failed("nc", "timeout") and not health.is_offline("nc")
+    health.worked("nc")
+    assert not health.failed("nc", "timeout")
+    assert health.failed("nc", "timeout again") and health.is_offline("nc")
+    details = health.details()
+    assert details[0]["id"] == "nc" and details[0]["error"] == "timeout again"
+    assert details[0]["since"]
+    health.worked("nc")
+    assert not health.is_offline("nc") and health.active() == {}

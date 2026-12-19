@@ -6,7 +6,7 @@
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">
   {% if current %}
-  <a class="frame {{ shape }}" href="/image/{{ current.id }}" data-focus-key="picture:main"><img src="/api/v1/images/{{ current.id }}/medium" alt="{{ current.name }}" decoding="sync"></a>
+  <a class="frame {{ shape }}" href="/image/{{ current.id }}" data-focus-key="picture:main"><img src="/api/v1/images/{{ current.id }}/screen?at={{ d.shown_at or 0 }}" alt="{{ current.name }}" decoding="sync"></a>
   {% else %}
   <div class="frame {{ shape }} empty">
     {% if d.ok and not d.display_on and can_control %}
@@ -28,8 +28,9 @@
     {% endif %}
     {% if d.ok and d.power_pending %}{{ m.badge('accent', t('state_switching')) }}{% endif %}
     {% if status.sync.running %}{{ m.badge('accent', t('state_syncing')) }}{% endif %}
-    {% if d.offline_sources %}{{ m.badge('warn', t('state_offline', n=d.offline_sources | length)) }}{% endif %}
+    {% for o in offline %}{{ m.badge('warn', t('state_offline_source', name=o.name)) }}{% endfor %}
     </p>
+    {% for o in offline if o.error or o.since %}<p class="muted offline-detail">{{ o.name }}: {% if o.since %}{{ t('offline_since') }} <time data-local="{{ o.since }}">{{ o.since }}</time>{% endif %}{% if o.error %} · <code>{{ o.error }}</code>{% endif %}</p>{% endfor %}
     {% if current and current.title %}<h2 class="now-title">{{ current.title }}</h2>{% endif %}
     {% if current and current.facts %}
     <div class="now-facts">{% for fact in current.facts %}<span>{{ fact }}</span>{% endfor %}</div>
@@ -60,15 +61,15 @@
 <section class="modes card" aria-labelledby="modes-title">
   <h2 id="modes-title">{{ t('adhoc_title') }}{% if d.adhoc %} {{ m.badge('accent', t('mode_' ~ d.adhoc)) }} {% set left_min = ((d.adhoc_left or 0) / 60) | round(0, 'ceil') | int %}{% if left_min >= 60 %}<span class="muted">{{ t('adhoc_left_h', n=((left_min + 59) // 60)) }}</span>{% else %}<span class="muted">{{ t('adhoc_left_min', n=left_min) }}</span>{% endif %}{% endif %}</h2>
   <form {{ no_pm }} method="post" action="/control/mode" class="form adhoc-form" data-fetch data-expect="state">
-    <fieldset class="segmented adhoc-modes">
+    <fieldset class="adhoc-tiles">
       <legend class="visually-hidden">{{ t('adhoc_mode') }}</legend>
-      <div class="segmented-track">
-        {% for mode in modes %}<label><input type="radio" name="mode" value="{{ mode }}" {{ no_pm_input }}{% if d.adhoc == mode or (not d.adhoc and loop.first) %} checked{% endif %}><span>{{ t('mode_' ~ mode) }}</span></label>{% endfor %}
-      </div>
+      {% for mode in modes %}<label class="adhoc-tile"><input type="radio" name="mode" value="{{ mode }}" {{ no_pm_input }}{% if d.adhoc == mode or (not d.adhoc and loop.first) %} checked{% endif %}>{{ icon('mode_' ~ mode) }}<strong>{{ t('mode_' ~ mode) }}</strong><span class="muted">{{ t('d_mode_' ~ mode) }}</span></label>{% endfor %}
     </fieldset>
     <div class="adhoc-actions">
-      <label for="adhoc-minutes">{{ t('adhoc_duration') }}</label>
-      <select id="adhoc-minutes" name="minutes" {{ no_pm_input }}>{% for m in durations %}<option value="{{ m }}"{% if d.adhoc_minutes == m %} selected{% endif %}>{{ t('adhoc_duration_' ~ m) }}</option>{% endfor %}</select>
+      <fieldset class="adhoc-chips">
+        <legend>{{ t('adhoc_duration') }}</legend>
+        {% for mm in durations %}<label class="chip"><input type="radio" name="minutes" value="{{ mm }}" {{ no_pm_input }}{% if d.adhoc_minutes == mm or (not d.adhoc_minutes and mm == 60) %} checked{% endif %}><span>{{ t('adhoc_chip_' ~ mm) }}</span></label>{% endfor %}
+      </fieldset>
       <button type="submit" class="primary" data-focus-key="adhoc:start">{{ icon('play') }}<span>{{ t('adhoc_start') }}</span></button>
       {% if d.adhoc %}<button type="submit" name="action" value="off" formnovalidate data-focus-key="adhoc:stop">{{ icon('stop') }}<span>{{ t('adhoc_stop') }}</span></button>{% endif %}
     </div>

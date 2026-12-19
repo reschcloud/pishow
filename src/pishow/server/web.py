@@ -108,10 +108,17 @@ async def home(request: Request) -> Response:
     next_id = display.get("next_image_id")
     previous_id = display.get("previous_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
+    # sources the frame cannot reach now, by name, with the last error (ADR 0060)
+    names = {src.id: src.name for src in cfg.sources}
+    details = {o.get("id"): o for o in display.get("offline_details") or []
+               if isinstance(o, dict)}
+    offline = [{"name": names.get(sid, sid), "error": str(details.get(sid, {}).get("error", "")),
+                "since": str(details.get(sid, {}).get("since", ""))}
+               for sid in display.get("offline_sources") or []]
     # the info card the frame shows now (ADR 0059)
     card_html = infocards.to_html(infocards.shown_text(cfg, infocards.read(c.paths.data_dir)))
     return render(request, template, status=status, recent=recent, portrait=portrait,
-                  card_html=card_html,
+                  card_html=card_html, offline=offline,
                   live_key=live_key(c, display),
                   modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
@@ -216,25 +223,78 @@ def _not_shown(cfg: Any, row: Any) -> str:
     return ""
 
 
-async def uploads_page(request: Request) -> Response:
-    """The uploaded pictures, to delete single ones."""
+UPLOADS_URL = "/settings/sources/uploads"
+UPLOADS_PER_PAGE = 24
+
+
+async def uploads_remove(request: Request) -> Response:
+    """Delete the uploaded pictures selected in the gallery of the uploads page."""
     if (r := _need(request, "admin")) is not None:
         return r
     c = core(request)
-    deleted = 0
-    none_selected = False
-    if request.method == "POST":
-        form = await request.form()
-        ids = [int(v) for v in form.getlist("id") if str(v).isdigit()]
-        none_selected = not ids
-        deleted = await run_in_threadpool(uploads.delete, c.paths, c.conn, ids)
-        if deleted:
-            await run_in_threadpool(c.display, "reload")
-            return _redirect(f"/settings/uploads?deleted={deleted}")
-    elif request.query_params.get("deleted", "").isdigit():
-        deleted = int(request.query_params["deleted"])
-    return render(request, "uploads.html", deleted=deleted, none_selected=none_selected,
-                  pictures=await run_in_threadpool(uploads.pictures, c.conn))
+    form = await request.form()
+    ids = [int(v) for v in form.getlist("id") if str(v).isdigit()]
+    page = str(form.get("page", "1"))
+    page = page if page.isdigit() and len(page) <= 5 else "1"
+    deleted = await run_in_threadpool(uploads.delete, c.paths, c.conn, ids)
+    if deleted:
+        await run_in_threadpool(c.display, "reload")
+        return _redirect(f"{UPLOADS_URL}?deleted={deleted}&page={page}#gallery")
+    return _redirect(f"{UPLOADS_URL}?none=1&page={page}#gallery")
+
+
+async def uploads_moved(request: Request) -> Response:
+    """The former address of the uploaded pictures."""
+    return RedirectResponse(UPLOADS_URL, status_code=308)
+
+
+async def _receive_uploads(request: Request) -> Response | list[dict[str, str]]:
+    """Store an upload form and redirect to the result (no new upload on reload), or
+    return the rejected files when nothing was stored."""
+    c = core(request)
+    saved, rejected = await receive_uploads(request)
+    if not saved:
+        return rejected
+    url = f"{UPLOADS_URL}?uploaded={len(saved)}"
+    if rejected:
+        key = new_token()
+        if len(c.upload_feedback) >= 32:
+            c.upload_feedback.pop(next(iter(c.upload_feedback)))
+        c.upload_feedback[key] = [dict(r, name=r["name"][:200]) for r in rejected]
+        request.session["upload_feedback"] = key
+        url += f"&feedback={key}"
+    return _redirect(url)
+
+
+def _uploads_context(request: Request, rejected: list[dict[str, str]]) -> dict[str, Any]:
+    """What the uploads page shows above the settings of the source: the upload form
+    and its result, the Telegram hint and one page of the gallery."""
+    c = core(request)
+    q = request.query_params
+    count = q.get("uploaded", "")
+    saved = [""] * min(int(count), MAX_UPLOAD_FILES) if count.isascii() \
+        and count.isdigit() and len(count) <= 3 else []
+    key = q.get("feedback")
+    if key and key == request.session.get("upload_feedback"):
+        request.session.pop("upload_feedback", None)
+        rejected = c.upload_feedback.pop(key, [])
+    total = uploads.count(c.conn)
+    pages = max(1, -(-total // UPLOADS_PER_PAGE))
+    page = q.get("page", "1")
+    page_no = min(int(page), pages) if page.isascii() and page.isdigit() \
+        and len(page) <= 5 and int(page) >= 1 else 1
+    cfg = c.config()
+    telegram = cfg.notify.telegram and bool(cfg.notify.chat_id_list()) \
+        and bool(c.credentials.load().telegram_token)
+    deleted = q.get("deleted", "")
+    return {
+        "uploaded": saved, "rejected": rejected, "max_files": MAX_UPLOAD_FILES,
+        "upload_mb": min(uploads.MAX_FILE_BYTES // 1024**2, cfg.system.max_file_mb),
+        "pictures": uploads.pictures(c.conn, UPLOADS_PER_PAGE,
+                                     (page_no - 1) * UPLOADS_PER_PAGE),
+        "total": total, "page": page_no, "pages": pages, "telegram": telegram,
+        "deleted": int(deleted) if deleted.isdigit() and len(deleted) <= 5 else 0,
+        "none_selected": q.get("none") == "1"}
 
 
 async def image_delete(request: Request) -> Response:
@@ -247,7 +307,7 @@ async def image_delete(request: Request) -> Response:
     if not await run_in_threadpool(uploads.delete, c.paths, c.conn, [image_id]):
         raise HTTPException(404)
     await run_in_threadpool(c.display, "reload")
-    return _redirect("/settings/uploads?deleted=1")
+    return _redirect(f"{UPLOADS_URL}?deleted=1#gallery")
 
 
 MARKS = {"favorite": {"favorite": True}, "unfavorite": {"favorite": False},
@@ -615,52 +675,28 @@ async def sources(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
     c = core(request)
-    saved: list[str] = []
-    rejected: list[dict[str, str]] = []
     limit_saved, limit_errors = False, {}
-    if request.method == "POST" and request.headers.get("content-type", "").startswith(
-            "application/x-www-form-urlencoded"):  # the limit for all sources (ADR 0033)
+    if request.method == "POST":  # the limit for all sources (ADR 0033)
         cfg = c.config()
         system, limit_errors = forms.parse(await request.form(), config_mod.System,
                                            ["max_file_mb"], cfg.system)
         if not limit_errors:
             await run_in_threadpool(c.save_config, replace(cfg, system=system), base=cfg)
             return _redirect("/settings/sources?limit=saved#limits")
-    elif request.method == "POST":
-        saved, rejected = await receive_uploads(request)
-        if saved:  # even partial success must not be submitted again on reload
-            url = f"/settings/sources?uploaded={len(saved)}"
-            if rejected:
-                key = new_token()
-                if len(c.upload_feedback) >= 32:
-                    c.upload_feedback.pop(next(iter(c.upload_feedback)))
-                c.upload_feedback[key] = [dict(r, name=r["name"][:200]) for r in rejected]
-                request.session["upload_feedback"] = key
-                url += f"&feedback={key}"
-            return _redirect(url)
     else:
         limit_saved = request.query_params.get("limit") == "saved"
-        count = request.query_params.get("uploaded", "")
-        saved = [""] * min(int(count), MAX_UPLOAD_FILES) if count.isascii() \
-            and count.isdigit() and len(count) <= 3 else []
-        key = request.query_params.get("feedback")
-        if key and key == request.session.get("upload_feedback"):
-            request.session.pop("upload_feedback", None)
-            rejected = c.upload_feedback.pop(key, [])
     limit_field = forms.section_fields(c.config().system, ["max_file_mb"])[0]
     limit_field.error = limit_errors.get("max_file_mb", "")
     counts = c.counts()
     rows = []
+    cfg_has_uploads = c.config().source(uploads.SOURCE_ID) is not None
     for src in config_mod.sorted_sources(c.config().sources):
         rows.append({"src": src, "images": counts.get(src.id, 0),
                      "broken": counts.get(f"{src.id}:broken", 0),
                      "last": c.sync.last_run(src.id), "syncing": c.sync.current == src.id})
     return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
-                   saved=saved, rejected=rejected, max_files=MAX_UPLOAD_FILES,
-                   upload_mb=min(uploads.MAX_FILE_BYTES // 1024**2, limit_field.value),
-                   uploaded=counts.get(uploads.SOURCE_ID, 0), limit_field=limit_field,
-                  limit_saved=limit_saved,
-                  status_code=422 if (rejected and not saved) or limit_errors else 200)
+                  has_uploads=cfg_has_uploads, limit_field=limit_field,
+                  limit_saved=limit_saved, status_code=422 if limit_errors else 200)
 
 
 # where the pictures of a source come from; a change makes the local copy obsolete
@@ -673,8 +709,24 @@ async def source_edit(request: Request) -> Response:
     c = core(request)
     cfg = c.config()
     source_id = request.path_params.get("source_id")
+    is_uploads = source_id == uploads.SOURCE_ID
+    rejected: list[dict[str, str]] = []
+    upload_post = is_uploads and request.method == "POST" and request.headers.get(
+        "content-type", "").startswith("multipart/form-data")
+    if upload_post:
+        result = await _receive_uploads(request)
+        if isinstance(result, Response):
+            return result
+        rejected = result or [{"name": "", "error": "none"}]
+        cfg = c.config()
     if source_id:
         existing = cfg.source(source_id)
+        if existing is None and is_uploads:  # deleted, or nothing uploaded yet
+            return render(request, "source.html", uploads_only=True, src=Source(
+                id=uploads.SOURCE_ID, name=i18n.t(language(request), "uploads_title")),
+                is_new=False, fields=[], **await run_in_threadpool(
+                    _uploads_context, request, rejected),
+                status_code=422 if rejected else 200)
         if existing is None:
             raise HTTPException(404)
         src = existing
@@ -688,7 +740,7 @@ async def source_edit(request: Request) -> Response:
     names = forms.SOURCE_FIELDS[src.type]
     errors: dict[str, str] = {}
     message = ""
-    if request.method == "POST":
+    if request.method == "POST" and not upload_post:
         form = await request.form()
         updated, errors = forms.parse(form, Source, names, src)
         if not updated.name:
@@ -740,7 +792,10 @@ async def source_edit(request: Request) -> Response:
                   cleared=request.query_params.get("cleared") == "1", test=test,
                   cached=_source_cache(c, src) if source_id else None, runs=runs,
                   message=message, log=c.sync.log_text(src.id) if source_id else "",
-                  syncing=c.sync.current == src.id, status_code=422 if errors else 200)
+                  syncing=c.sync.current == src.id,
+                  **(await run_in_threadpool(_uploads_context, request, rejected)
+                     if is_uploads else {}),
+                  status_code=422 if errors or rejected else 200)
 
 
 def _source_cache(c: Any, src: Any) -> dict[str, int] | None:
@@ -1436,7 +1491,7 @@ routes = [
     Route("/image/{image_id}/delete", image_delete, methods=["POST"]),
     Route("/image/{image_id}/mark", image_mark, methods=["POST"]),
     Route("/settings/hidden", hidden_page, methods=["GET", "POST"]),
-    Route("/settings/uploads", uploads_page, methods=["GET", "POST"]),
+    Route("/settings/uploads", uploads_moved),
     Route("/control/{action}", control, methods=["POST"]),
     Route("/login", login, methods=["GET", "POST"]),
     Route("/logout", logout, methods=["POST"]),
@@ -1445,6 +1500,7 @@ routes = [
     Route("/help", help_page),
     Route("/settings/sources", sources, methods=["GET", "POST"]),
     Route("/settings/sources/new", source_edit, methods=["GET", "POST"]),
+    Route("/settings/sources/uploads/remove", uploads_remove, methods=["POST"]),
     Route("/settings/sources/{source_id}", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),

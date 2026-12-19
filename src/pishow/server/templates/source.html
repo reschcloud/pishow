@@ -2,7 +2,7 @@
 {% import "_macros.html" as m with context %}
 {% block title %}{{ (t('add_source') ~ ': ' ~ t('o_type_' ~ src.type)) if is_new else src.name }} · pishow{% endblock %}
 {% block content %}
-{% set uploads_source = not is_new and src.id == 'uploads' %}
+{% set uploads_source = uploads_only or (not is_new and src.id == 'uploads') %}
 {{ m.back('/settings/sources', t('s_sources')) }}
 <h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}</h1>
 {% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
@@ -12,6 +12,8 @@
   {% if test[0] %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('test_ok') }}{% if test[1] %} ({{ t('test_found', folders=t('n_folders', n=test[1].split('/')[0] | int), images=t('n_images', n=test[1].split('/')[1] | int)) }}){% endif %}</span></p>
   {% else %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('test_failed') }}{% if test[1] %}: {% set tk = 'err_' ~ test[1] %}{{ t(tk) if t(tk) != tk else test[1] }}{% endif %}</span></p>{% endif %}
 {% endif %}
+{% if uploads_source %}{% include "_uploads.html" %}{% endif %}
+{% if not uploads_only %}
 {{ m.error_summary(fields | selectattr('error') | list) }}
 <form {{ no_pm }} method="post" action="{{ '/settings/sources/new?type=' ~ src.type if is_new else '/settings/sources/' ~ src.id }}" class="card form">
   {% if src.type == 'webdav' %}
@@ -31,7 +33,7 @@
 </form>
 {% if not is_new %}
 <section class="card">
-  <h2>{{ t('uploads_title') if uploads_source else (t('address_title') if src.on_demand else (t('sync_title') if src.remote else t('scan_title'))) }}</h2>
+  <h2>{{ t('address_title') if src.on_demand else (t('sync_title') if src.remote else t('scan_title')) }}</h2>
   <div class="actions">
     <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/test"><button type="submit">{{ icon('test') }}<span>{{ t('test_uploads') if uploads_source else (t('test_connection') if src.remote else t('test_folder')) }}</span></button></form>
     {% if not src.on_demand %}<form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/sync"><button type="submit" {% if syncing or not src.enabled %}disabled{% endif %}>{{ icon('sync') }}<span>{{ t('uploads_scan_now') if uploads_source else (t('sync_now') if src.remote else t('scan_now')) }}</span></button></form>{% endif %}
@@ -66,5 +68,6 @@
     <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></div>
   </form>
 </section>
+{% endif %}
 {% endif %}
 {% endblock %}
