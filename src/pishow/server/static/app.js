@@ -1010,7 +1010,9 @@
           remove.className = "pill-btn";
           remove.title = removeLabel;
           remove.setAttribute("aria-label", removeLabel + ": " + term);
-          remove.textContent = "×";
+          var removeIcon = root.querySelector("template[data-remove-icon]");
+          if (removeIcon) remove.appendChild(removeIcon.content.cloneNode(true));
+          else remove.textContent = "×";
           remove.addEventListener("click", function () {
             terms.splice(index, 1);
             reindex();

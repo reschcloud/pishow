@@ -661,8 +661,10 @@ details.more[open] > summary::after { content: "–"; }
 .chart-svg .area { fill: var(--accent-soft); stroke: none; }
 .chart-svg .bar { fill: var(--accent); }
 .chart-svg .hit { fill: transparent; }
-.chart-svg circle.hit:hover { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
-.chart-svg rect.hit:hover { fill: var(--accent-soft); }
+@media (hover: hover) {
+  .chart-svg circle.hit:hover { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+  .chart-svg rect.hit:hover { fill: var(--accent-soft); }
+}
 .chart-empty { min-height: 60px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -705,6 +707,14 @@ dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-
 .pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .pill form { display: contents; }
 button.pill-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; background: transparent; color: var(--muted); }
+button.pill-btn .icon { width: 18px; height: 18px; }
+/* touch screens: every tap target at least 44 px (DESIGN.md section 6, ADR 0057) */
+@media (pointer: coarse) {
+  button.pill-btn { min-height: 44px; width: 44px; }
+  a.info { min-width: 44px; min-height: 44px; }
+  .exclude-suggestion, .mix .check, .segmented-links a, .side a { min-height: 44px; }
+  input[type=file]::file-selector-button { min-height: 44px; }
+}
 @media (hover: hover) { button.pill-btn:hover:not(:disabled) { background: var(--surface-3); color: var(--text); } }
 /* picture info settings: the fields of the text or of the QR code */
 fieldset.group { border: 0; margin: 0; padding: 0; min-width: 0; }

@@ -62,6 +62,16 @@ ICONS = {
     "unhide": "eye-outline",
     "adhoc": "party-popper",
     "logs": "format-list-bulleted",
+    # one icon per action (ADR 0057)
+    "test": "test-tube",
+    "send": "send",
+    "more": "chevron-down",
+    "eject": "eject",
+    "update": "update",
+    "scan": "wifi-refresh",
+    "stop": "stop",
+    "switch_on": "toggle-switch-outline",
+    "switch_off": "toggle-switch-off-outline",
 }
 
 

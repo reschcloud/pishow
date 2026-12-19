@@ -69,6 +69,7 @@
   <div class="label-row"><label for="f-exclude" data-exclude-label>{{ t('f_slideshow_exclude') }}</label>{{ info(t('h_slideshow_exclude'), 'slideshow', 'h-exclude') }}</div>
   <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}" data-edit-label="{{ t('exclude_edit') }}" data-count-one="{{ t('exclude_count_1') }}" data-count-many="{{ t('exclude_count') }}" data-shown-text="{{ t('exclude_shown') }}">
     <div data-exclude-ui hidden>
+      <template data-remove-icon>{{ icon('close') }}</template>
       <div class="exclude-add">
         <input id="f-exclude-add" type="text" spellcheck="false" placeholder="{{ t('exclude_placeholder') }}" {{ no_pm_input }}>
         <button type="button" class="primary" data-exclude-add disabled>{{ icon('add') }}<span>{{ t('exclude_add') }}</span></button>
@@ -79,13 +80,13 @@
       </div>
       <p class="help exclude-duplicate" data-exclude-hint role="status" hidden></p>
       <div class="exclude-toolbar">
-        <p class="muted" data-exclude-count>{{ t('exclude_count_1') if terms | length == 1 else t('exclude_count', n=terms | length) }}</p>
+        <p class="muted" data-exclude-count>{{ t('exclude_count', n=terms | length) }}</p>
         <input id="f-exclude-search" type="search" spellcheck="false" data-exclude-search placeholder="{{ t('exclude_search') }}" aria-label="{{ t('exclude_search') }}" {{ no_pm_input }}>
       </div>
       <ul class="exclude-list" data-exclude-list></ul>
       <p class="muted" data-exclude-no-match hidden>{{ t('exclude_no_match') }}</p>
       <div class="exclude-more" data-exclude-more-wrap hidden>
-        <button type="button" class="ghost" data-exclude-more>{{ icon('add') }}<span>{{ t('exclude_show_more') }}</span></button>
+        <button type="button" class="ghost" data-exclude-more>{{ icon('more') }}<span>{{ t('exclude_show_more') }}</span></button>
         <span class="muted" data-exclude-shown></span>
       </div>
       <p class="help exclude-duplicate" data-exclude-edit-hint role="status" hidden></p>
@@ -97,18 +98,18 @@
 </div>
 {% endmacro %}
 
-{% macro marks(image, back='', hidden=none, hideable=true, icon_only=false) %}
+{% macro marks(image, back='', hidden=none, hideable=true, icon_only=false, focus='main') %}
 {% set hidden = image.hidden if hidden is none else hidden %}
 {% set hideable = image.hideable if image.hideable is defined else hideable %}
 {% set name = image.name if image.name is defined and image.name else (image.title or image.relpath) %}
 {% set cls = 'icon-only' if icon_only else '' %}
 {% set fcls = 'icon-only favorite' if icon_only else 'favorite' %}
 {# favorite and hide buttons of a picture (ADR 0027); picture addresses are not hideable (ADR 0038) #}
-<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark"{% if icon_only %} data-focus-key="picture:main:{{ image.id }}:favorite" data-fetch{% endif %}>{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark"{% if icon_only %} data-focus-key="picture:{{ focus }}:{{ image.id }}:favorite" data-fetch{% endif %}>{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
   {% if image.favorite %}<button type="submit" name="mark" value="unfavorite" class="{{ fcls }}" aria-pressed="true" title="{{ t('favorite_remove') }}"{% if icon_only %} aria-label="{{ t('favorite') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_favorite_removed') }}">{{ icon('favorite') }}{% if not icon_only %}<span>{{ t('favorite_remove') if image.favorite else t('favorite') }}</span>{% endif %}</button>
   {% else %}<button type="submit" name="mark" value="favorite" class="{{ cls }}" aria-pressed="false" title="{{ t('favorite_add') }}"{% if icon_only %} aria-label="{{ t('favorite') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_favorite_added') }}">{{ icon('favorite_off') }}{% if not icon_only %}<span>{{ t('favorite_remove') if image.favorite else t('favorite') }}</span>{% endif %}</button>{% endif %}
 </form>
-{% if hideable %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark"{% if icon_only %} data-focus-key="picture:main:{{ image.id }}:hide" data-fetch{% endif %}>{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+{% if hideable %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/mark"{% if icon_only %} data-focus-key="picture:{{ focus }}:{{ image.id }}:hide" data-fetch{% endif %}>{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
   {% if hidden %}<button type="submit" name="mark" value="unhide" class="{{ cls }}" title="{{ t('hidden_show_one') }}"{% if icon_only %} aria-label="{{ t('hidden_show_one') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_shown_again') }}">{{ icon('unhide') }}{% if not icon_only %}<span>{{ t('hidden_show_one') }}</span>{% endif %}</button>
   {% else %}<button type="submit" name="mark" value="hide" class="{{ cls }}" title="{{ t('hide_help') }}"{% if icon_only %} aria-label="{{ t('hide') }}: {{ name }}"{% endif %} data-toast="{{ t('msg_picture_hidden') }}">{{ icon('hide') }}{% if not icon_only %}<span>{{ t('hide') }}</span>{% endif %}</button>{% endif %}
 </form>{% endif %}

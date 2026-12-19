@@ -237,8 +237,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `_macros.html`: tooltip, link to the topic of `/help`), not a paragraph. A save button
   has `data-save` (app.js turns it on only with a change); a success message has
   `data-flash` (app.js shows it as a toast and keeps the scroll position). Actions that
-  cannot be undone at once (restart, shut down, self-update) count down 10 s with a cancel
-  (`data-countdown`) instead of asking.
+  change the device state (restart, shut down, self-update) count down 10 s with a cancel
+  (`data-countdown`); actions that destroy data are `danger` and ask, naming the object.
+  Button emphasis, words and one icon per action follow ADR 0057.
 - The language is one setting (`system.language`) for the web interface and the screen;
   the color scheme stays in each browser (`localStorage`).
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links

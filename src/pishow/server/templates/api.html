@@ -9,18 +9,17 @@
   <h2>{{ t('api_token') }} {{ m.info(t('api_token_help'), 'api') }}</h2>
   <p>{{ t('api_intro') }}</p>
   <p><code class="token" data-secret tabindex="0" title="{{ t('token_show') }}">{{ token }}</code></p>
-  <form {{ no_pm }} method="post" action="/settings/api" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
+  <form {{ no_pm }} method="post" action="/settings/api" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit" class="danger">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
   <p class="help">{{ t('api_open_' ~ level) }} <a href="/settings/system">{{ t('s_system') }}</a></p>
 </section>
 <section class="card">
-  <h2>{{ t('api_commands') }}</h2>
+  <h2>{{ t('api_commands') }}{% if has_https %} {{ m.info(t('api_k_help'), 'api') }}{% endif %}</h2>
   <dl class="api">
     {% for key, cmd, anonymous in rows %}
     <dt>{{ t(key) }}{% if not anonymous %} {{ m.badge('idle', t('api_needs_token')) }}{% endif %}</dt>
     <dd><code>{{ cmd }}</code></dd>
     {% endfor %}
   </dl>
-  {% if has_https %}<p class="help">{{ t('api_k_help') }}</p>{% endif %}
   <p class="help">{{ t('api_more') }} <a href="https://github.com/reschcloud/pishow/blob/main/docs/api.md" target="_blank" rel="noopener">docs/api.md</a></p>
 </section>
 {% endblock %}

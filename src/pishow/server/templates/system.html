@@ -64,7 +64,7 @@
           {% for v, label in (('', t('o_language_')), ('de', 'Deutsch'), ('en', 'English')) %}<label><input type="radio" name="language" value="{{ v }}" {{ no_pm_input }} data-autosubmit {% if system_language == v %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
         </div>
       </fieldset>
-      <div class="actions lang-save"><button type="submit">{{ t('save') }}</button></div>
+      <div class="actions lang-save"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
     </form>
     <fieldset class="segmented" data-theme-select hidden>
       <legend>{{ t('theme') }} {{ m.info(t('theme_help'), 'display') }}</legend>
@@ -94,10 +94,10 @@
   {% set updating = self_update.running or message == 'self_update_started' %}
   {% if self_update.log or updating %}<details class="howto"{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
   <div class="actions">
-    <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('sync') }}<span>{{ t('check_update') }}</span></button></form>
     {% if update_available and self_update.available and not self_update.running %}
     <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"{% if message == 'self_update_due' %} data-countdown-auto{% endif %}><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
     {% endif %}
+    <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('update') }}<span>{{ t('check_update') }}</span></button></form>
   </div>
   {% if update_available and self_update.available and not self_update.running %}<p class="help" id="update-countdown" aria-live="polite" hidden>{{ t('self_update_countdown', version=update_available.version) }}</p>{% endif %}
   {% if not self_update.available %}<p>{{ m.badge('warn', t('self_update_unavailable')) }}{% if update_available %} <code>{{ update_command }}</code>{% endif %}</p>{% endif %}
@@ -117,9 +117,9 @@
   <form {{ no_pm }} method="post" action="#update" class="actions">
     <input type="hidden" name="form" value="auto_updates">
     {% if auto_updates.enabled %}
-    <input type="hidden" name="state" value="off"><button type="submit">{{ icon('close') }}<span>{{ t('auto_updates_switch_off') }}</span></button>
+    <input type="hidden" name="state" value="off"><button type="submit">{{ icon('switch_off') }}<span>{{ t('auto_updates_switch_off') }}</span></button>
     {% else %}
-    <input type="hidden" name="state" value="on"><button type="submit" class="primary">{{ icon('check') }}<span>{{ t('auto_updates_switch_on') }}</span></button>
+    <input type="hidden" name="state" value="on"><button type="submit">{{ icon('switch_on') }}<span>{{ t('auto_updates_switch_on') }}</span></button>
     {% endif %}
   </form>
   {% else %}
@@ -181,10 +181,10 @@
     <p><strong>{{ d.title or t('usb_drive') }}</strong> · {{ d.size_gb }} GB ·
       {% if d.is_cache and d.mounted %}{{ m.badge('ok', t('usb_state_cache')) }}{% elif d.is_cache %}{{ m.badge('warn', t('usb_state_cache_off')) }}{% elif d.used_at %}{{ m.badge('idle', t('usb_state_used')) }}{% else %}{{ m.badge('idle', t('usb_state_other')) }}{% endif %}</p>
     {% if d.is_cache and not d.mounted %}
-    <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_mount"><button type="submit" class="primary">{{ icon('usb') }}<span>{{ t('usb_mount') }}</span></button></form>
-    <p class="help">{{ t('usb_replug_help') }}</p>
+    <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_mount"><button type="submit">{{ icon('usb') }}<span>{{ t('usb_mount') }}</span></button></form>
+    {{ m.info(t('usb_replug_help'), 'sources') }}
     {% elif d.is_cache and d.mounted %}
-    <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_eject"><button type="submit">{{ icon('usb') }}<span>{{ t('usb_eject') }}</span></button></form>
+    <form {{ no_pm }} method="post" action="#usb" class="actions"><input type="hidden" name="form" value="usb_eject"><button type="submit">{{ icon('eject') }}<span>{{ t('usb_eject') }}</span></button></form>
     {% elif not d.used_at %}
     <details class="more">
     <summary>{{ t('usb_format') }}</summary>
@@ -194,7 +194,7 @@
       <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('usb_format_confirm') }}</span></button></div>
     </form>
     </details>
-    {% else %}<p class="help">{{ t('usb_used_help') }}</p>{% endif %}
+    {% else %}<p class="muted">{{ t('usb_used_help') }}</p>{% endif %}
   </div>
   {% else %}
   <p class="muted">{{ t('usb_none') }}</p>
@@ -220,7 +220,7 @@
   </details>
   <div class="actions">
     <button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button>
-    <button type="submit" name="form" value="notify_test" formnovalidate>{{ icon('info') }}<span>{{ t('notify_test') }}</span></button>
+    <button type="submit" name="form" value="notify_test" formnovalidate>{{ icon('send') }}<span>{{ t('notify_test') }}</span></button>
   </div>
 </form>
 <section class="card" id="backup">
@@ -229,24 +229,21 @@
   {% if backup_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('backup_err_' ~ backup_error) }}</span></p>{% endif %}
   <form {{ no_pm }} method="post" action="/settings/system/backup" class="form" data-download>
     <input type="hidden" name="action" value="export_plain">
-    <p class="help">{{ t('backup_plain_help') }}</p>
-    <div class="actions"><button type="submit">{{ icon('download') }}<span>{{ t('backup_download') }}</span></button></div>
+    <div class="actions"><button type="submit">{{ icon('download') }}<span>{{ t('backup_download') }}</span></button> {{ m.info(t('backup_plain_help'), 'updates') }}</div>
   </form>
   <form {{ no_pm }} method="post" action="/settings/system/backup" class="form sub" data-download>
-    <h3>{{ t('backup_secrets_title') }}</h3>
+    <h3>{{ t('backup_secrets_title') }} {{ m.info(t('backup_secrets_help'), 'updates') }}</h3>
     <input type="hidden" name="action" value="export_secrets">
     <div class="field"><label for="backup-password">{{ t('f_backup_password') }}</label><input id="backup-password" name="password" type="text" class="secret keeper-ignore" minlength="8" required {{ secret_input }}></div>
     <div class="field"><label for="backup-password2">{{ t('f_backup_password2') }}</label><input id="backup-password2" name="password2" type="text" class="secret keeper-ignore" minlength="8" required {{ secret_input }}></div>
-    <p class="help">{{ t('backup_secrets_help') }}</p>
-    <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('backup_download_secrets') }}</span></button></div>
+    <div class="actions"><button type="submit">{{ icon('download') }}<span>{{ t('backup_download_secrets') }}</span></button></div>
   </form>
   <form {{ no_pm }} method="post" action="/settings/system/backup" enctype="multipart/form-data" class="form sub">
-    <h3>{{ t('backup_restore_title') }}</h3>
+    <h3>{{ t('backup_restore_title') }} {{ m.info(t('backup_restore_help'), 'updates') }}</h3>
     <input type="hidden" name="action" value="restore">
     <div class="field"><label for="backup-file">{{ t('f_backup_file') }}</label><input id="backup-file" name="file" type="file" accept=".json,application/json" required {{ no_pm_input }}></div>
     <div class="field"><label for="backup-restore-password">{{ t('f_backup_restore_password') }}</label><input id="backup-restore-password" name="password" type="text" class="secret keeper-ignore" {{ secret_input }}></div>
-    <p class="help">{{ t('backup_restore_help') }}</p>
-    <div class="actions"><button type="submit" data-confirm-button="{{ t('backup_restore_confirm') }}">{{ icon('upload') }}<span>{{ t('backup_restore') }}</span></button></div>
+    <div class="actions"><button type="submit" class="danger" data-confirm-button="{{ t('backup_restore_confirm') }}">{{ icon('upload') }}<span>{{ t('backup_restore') }}</span></button></div>
   </form>
 </section>
 <section class="card">
@@ -280,7 +277,7 @@
   </dl>
   <form {{ no_pm }} method="post" enctype="multipart/form-data" class="form">
     <input type="hidden" name="form" value="certificate">
-    <p class="help">{{ m.info(t('cert_upload_help'), 'security') }} {{ t('cert_formats') }}</p>
+    <p class="muted">{{ m.info(t('cert_upload_help'), 'security') }} {{ t('cert_formats') }}</p>
     <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required {{ no_pm_input }}>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
     <div class="field"><div class="label-row"><label for="key">{{ t('cert_key_file') }}</label>{{ m.info(t('cert_key_help'), 'security', 'h-key') }}</div><input id="key" name="key" type="file" accept=".pem,.key" aria-describedby="h-key" {{ no_pm_input }}></div>
     <div class="actions">
@@ -288,7 +285,7 @@
     </div>
   </form>
   {% if tls_info.custom %}
-  <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('cert_reset_confirm') }}"><input type="hidden" name="form" value="certificate_reset"><button type="submit">{{ icon('reboot') }}<span>{{ t('cert_reset') }}</span></button></form>
+  <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('cert_reset_confirm') }}"><input type="hidden" name="form" value="certificate_reset"><button type="submit" class="danger">{{ icon('reset') }}<span>{{ t('cert_reset') }}</span></button></form>
   {% endif %}
 </section>
 </details>

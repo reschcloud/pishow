@@ -14,7 +14,7 @@
     {% if can_control %}{{ m.marks(image, hidden=not_shown == 'hidden', hideable=hideable) }}{% endif %}
     <a class="button" href="/api/v1/images/{{ image.id }}/original" download>{{ icon('download') }}<span>{{ t('original') }}</span></a>
     {% if osm %}<a class="button" href="{{ osm }}" target="_blank" rel="noopener noreferrer">{{ icon('map') }}<span>{{ t('show_on_map') }}</span></a>{% endif %}
-    {% if is_admin and uploaded %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/delete" data-confirm="{{ t('upload_delete_confirm') }}"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></form>{% endif %}
+    {% if is_admin and uploaded %}<form {{ no_pm }} method="post" action="/image/{{ image.id }}/delete" data-confirm="{{ t('upload_delete_confirm') }}"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('upload_delete') }}</span></button></form>{% endif %}
   </div>
   {% if can_control and not_shown %}<p class="help" id="not-shown">{{ icon('info') }} {{ t('not_shown_' ~ not_shown, button=t('hidden_show_one')) }}{% if not_shown == 'excluded' and is_admin %} <a href="/settings/hidden">{{ t('to_hidden_settings') }}</a>{% elif not_shown == 'source' and is_admin %} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a>{% elif not_shown == 'rating' and is_admin %} <a href="/settings/sources/{{ image.source_id }}">{{ t('to_source_settings') }}</a>{% endif %}</p>{% endif %}
 </section>

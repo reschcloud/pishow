@@ -3,7 +3,7 @@
 {% block title %}{{ t('s_logs') }} · pishow{% endblock %}
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
-<h1>{{ t('s_logs') }}</h1>
+<h1>{{ t('s_logs') }} {{ m.info(t('logs_help', days=30), 'start') }}</h1>
 {% if events %}
 <ol class="event-list card">
   {% for e in events %}
@@ -20,5 +20,4 @@
 {% else %}
 <p class="card muted">{{ t('logs_empty') }}</p>
 {% endif %}
-<p class="help">{{ t('logs_help', days=30) }}</p>
 {% endblock %}

@@ -375,7 +375,7 @@ def test_settings_pages_are_compact(client, paths, monkeypatch):
         "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0"})
     assert 'role="status" data-flash>' in r.text  # app.js shows it as a toast
     page = client.get("/settings/system").text
-    assert ">Hostname</dt>" in page and 'id="appearance"' in page
+    assert ">Host name</dt>" in page and 'id="appearance"' in page
     assert 'data-countdown="poweroff-countdown"' in page and "Cancel shutdown" in page
     assert 'data-confirm="' not in page.split('id="perf"')[0]  # no question before power
 
@@ -766,7 +766,9 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     login(client)
     r = client.get("/settings/wifi")
     assert r.text.index("Heim") < r.text.index("Büro") < r.text.index("Oma")
-    assert '<li class="pill on"><span class="dot"' in r.text  # names only, connected marked
+    # names only; the connected one has a badge with a dot and a word (DESIGN.md, ADR 0057)
+    assert ('<li class="pill on"><span>Heim</span> <span class="badge ok"><span class="dot">'
+            '</span>Connected') in r.text
     assert "netplan-wlan0-Heim</span>" not in r.text and 'value="netplan-wlan0-Heim"' in r.text
     assert 'value="add" disabled' in r.text  # three saved: no room
     assert 'value="connect" class="primary"' in r.text
@@ -1810,12 +1812,12 @@ def test_hidden_pictures_page_handles_many_words(client, paths):
     cfg.slideshow.exclude = "\n".join(terms)
     config.save(cfg, paths.config_file)
     page = client.get("/settings/hidden").text
-    assert "500 words and phrases" in page
+    assert "500 words or phrases" in page
     assert 'data-exclude-search' in page and 'data-count-many' in page
     assert page.count('class="exclude-item"') == 0  # the list is built in pages by JS
     assert "Sonderwort 000" in page  # the textarea still has all lines for saving
     slideshow = client.get("/settings/slideshow").text
-    assert 'href="/settings/hidden"' in slideshow and "500 words and phrases" in slideshow
+    assert 'href="/settings/hidden"' in slideshow and "500 words or phrases" in slideshow
     r = client.post("/settings/hidden", headers=ORIGIN, follow_redirects=False,
                     data={"exclude": "\n".join([*terms, "Neu"])})
     assert r.status_code == 303
