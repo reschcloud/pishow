@@ -41,6 +41,12 @@ SPDX-FileCopyrightText = "GeoNames (https://www.geonames.org/)"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
+path = ["src/pishow/geodata/shapes.tsv", "src/pishow/geodata/NaturalEarth.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = "Natural Earth (https://www.naturalearthdata.com/)"
+SPDX-License-Identifier = "LicenseRef-NaturalEarth"
+
+[[annotations]]
 path = ["src/pishow/geodata/countries.json", "src/pishow/geodata/Unicode-3.0.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = "Unicode, Inc. (Unicode CLDR)"

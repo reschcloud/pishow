@@ -111,8 +111,10 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   rotation for portrait screens (Settings › Display › Rotation).
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
   place, camera, exposure, keywords, folder … with a template you can edit; one of 6
-  fonts, bold if you like; position and distance from the edges set by dragging. Without a place in the picture, the nearest town to its GPS
-  position, looked up offline. Optionally a QR code with the address of the web interface.
+  fonts, bold if you like; always bottom left, the distance from the edges set by dragging.
+  Without a place in the picture, the nearest town to its GPS position, looked up offline.
+- Bottom right a small map of the country with a dot where the picture was taken (from its
+  GPS position, offline), or a QR code with the address of the live view.
 - Live view for the phone: the current picture with date, place, camera and source,
   previous / pause / next / screen off, and the recently shown pictures as a list with
   the start and end of ad-hoc sessions. It follows the frame in real time and shows at

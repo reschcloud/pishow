@@ -225,16 +225,17 @@ def qr_tile(qr: Image.Image, label: str = "") -> Image.Image:
     return tile
 
 
-def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct: float,
+def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
                 background_pct: int, margin_pct: tuple[float, float] = (2.0, 3.0),
-                reserve_x: int = 0, font_name: str = "", bold: bool = False
+                keep_right: int = 0, font_name: str = "", bold: bool = False
                 ) -> tuple[Image.Image, tuple[int, int]] | None:
-    """The overlay as a small RGBA image and where it goes on the picture.
+    """The overlay as a small RGBA image and where it goes on the picture: always in the
+    bottom-left corner (ADR 0056).
 
     ``background_pct``: opacity of the box (0: no box, 100: black).
-    ``margin_pct``: distance from the side edges in % of the width, from the top or
-    bottom edge in % of the height. ``reserve_x``: room kept free at the side edge (the
-    QR code in the same corner).
+    ``margin_pct``: distance from the left edge in % of the width, from the bottom edge
+    in % of the height. ``keep_right``: room kept free at the right edge (the map or the
+    QR code in the bottom-right corner); longer lines are shortened.
     """
     if not lines:
         return None
@@ -242,11 +243,10 @@ def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct
     w, h = size
     px = max(12, round(h * size_pct / 100))
     margin_x, margin_y = margins(size, margin_pct)
-    margin_x += reserve_x
     pad_x, pad_y = round(px * 0.8), round(px * 0.5)
     fonts = [overlay_font(font_name, bold, px)] + [
         overlay_font(font_name, bold, max(10, round(px * 0.8)))] * (len(lines) - 1)
-    max_text_w = max(px, w - 2 * margin_x - 2 * pad_x)
+    max_text_w = max(px, w - margin_x - max(margin_x, keep_right) - 2 * pad_x)
     texts = []
     for line, f in zip(lines, fonts, strict=True):
         text = line
@@ -261,17 +261,14 @@ def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct
     if background > 0:
         draw.rounded_rectangle((0, 0, box_w - 1, box_h - 1), radius=round(px * 0.6),
                                fill=(0, 0, 0, round(255 * background)))
-    right = position.endswith("right")
     y = pad_y
     for i, (text, f, lh) in enumerate(zip(texts, fonts, heights, strict=True)):
-        x = box_w - pad_x - _width(f, text) if right else pad_x
+        x = pad_x
         if background < 0.3:  # no or faint box: a shadow keeps the text readable
             _text(draw, (x + 2, y + 2), text, f, (0, 0, 0, 200))
         _text(draw, (x, y), text, f, WHITE if i == 0 else MUTED)
         y += lh
-    x = w - margin_x - box_w if right else margin_x
-    y = margin_y if position.startswith("top") else h - margin_y - box_h
-    return box, (x, y)
+    return box, (margin_x, h - margin_y - box_h)
 
 
 @lru_cache(maxsize=8)

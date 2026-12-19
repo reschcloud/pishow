@@ -702,32 +702,31 @@
       if (wanted && document.fonts && !document.fonts.check(wanted)) {
         document.fonts.load(wanted).then(draw, function () {});  // measure once it is there
       }
-      var pos = (field("position") || {}).value || "bottom-left";
-      var qrOn = diagram.closest("form").querySelector("[name=qr]");
-      var qpos = qrOn && !qrOn.checked ? "off" : (field("qr_position") || {}).value || "off";
+      var kindEl = field("corner");
+      var kind = kindEl ? kindEl.value : "map";
       var switchEl = diagram.closest("form").querySelector("[name=enabled]");
       var enabled = switchEl ? switchEl.checked : true;
-      var right = /right$/.test(pos), top = /^top/.test(pos);
       var fs = Math.max(3.6, H * num("size_pct", 1, 10, 3) / 100), fs2 = fs * 0.8;
       var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
-      var Q = H * num("qr_size_pct", 8, 30, 14) / 100;
-      var label = !((field("qr_text") || {}).value || "").trim();  // "Live-Info" above the code
+      var Q = H * num("corner_size_pct", 8, 30, 14) / 100;
+      var label = kind === "qr" && !((field("qr_text") || {}).value || "").trim();  // "Live-Info"
       var LH = label ? Q * 0.2 : 0;
-      var qmx = num("qr_margin_x_pct", 0, 25, 0) * W / 100, qmy = num("qr_margin_y_pct", 0, 25, 0) * H / 100;
-      // the box moves beside the QR code in the same corner
-      var reserve = qpos === pos ? Math.max(0, qmx + Q * 1.1 - mx) : 0;
-      var maxW = Math.max(10, W - 2 * mx - reserve - 1.6 * fs);  // as on the frame: cut with …
+      var QH = kind === "map" ? Q * 0.75 : Q + LH;
+      var qmx = num("corner_margin_x_pct", 0, 25, 0) * W / 100, qmy = num("corner_margin_y_pct", 0, 25, 0) * H / 100;
+      // the text stays left of the map or the code, as on the frame: cut with …
+      var keep = kind === "off" ? mx : Math.max(mx, qmx + Q * 1.1);
+      var maxW = Math.max(10, W - mx - keep - 1.6 * fs);
       box.querySelectorAll("text").forEach(function (t) { t.remove(); });
-      var y = fs * 0.5, width = 0, texts = [];
+      var y = fs * 0.5, width = 0;
       lines.forEach(function (line, i) {
         var size = i ? fs2 : fs;
         var t = document.createElementNS(NS, "text");
         t.setAttribute("class", i ? "more" : "first");
         t.setAttribute("font-size", size.toFixed(2));
         t.setAttribute("y", (y + size).toFixed(1));
+        t.setAttribute("x", (0.8 * fs).toFixed(1));
         t.textContent = line;
         box.appendChild(t);
-        texts.push(t);
         var w = t.getComputedTextLength ? t.getComputedTextLength() : 0;
         var cut = line;
         while (w > maxW && cut.length > 1) {
@@ -739,23 +738,20 @@
         y += size * 1.38;
       });
       var BW = width + 1.6 * fs, BH = y - fs * 0.38 + fs * 0.5;
-      texts.forEach(function (t) {
-        t.setAttribute("x", (right ? BW - 0.8 * fs : 0.8 * fs).toFixed(1));
-        if (right) t.setAttribute("text-anchor", "end"); else t.removeAttribute("text-anchor");
-      });
-      var bx = right ? W - mx - reserve - BW : mx + reserve, by = top ? my : H - my - BH;
-      var nearX = reserve ? (right ? bx + BW + reserve : bx - reserve) : (right ? bx + BW : bx);
+      var bx = mx, by = H - my - BH;
       box.toggleAttribute("hidden", !lines.length || !enabled);
       set(box, { transform: "translate(" + bx.toFixed(1) + " " + by.toFixed(1) + ")" });
       set(box.querySelector("[data-box-bg]"), {
         width: BW.toFixed(1), height: BH.toFixed(1), rx: (fs * 0.6).toFixed(1),
         "fill-opacity": (num("background_pct", 0, 100, 45) / 100).toFixed(2) });
       var qr = diagram.querySelector("[data-qr]");
-      qr.toggleAttribute("hidden", qpos === "off");
-      set(qr, {
-        transform: "translate(" + (/right$/.test(qpos) ? W - qmx - Q : qmx).toFixed(1) + " " +
-          (/^top/.test(qpos) ? qmy : H - qmy - Q - LH).toFixed(1) + ")",
-        opacity: (num("qr_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
+      var gx = W - qmx - Q, gy = H - qmy - QH;
+      qr.toggleAttribute("hidden", kind === "off");
+      qr.querySelector("[data-map]").toggleAttribute("hidden", kind !== "map");
+      qr.querySelector("[data-code]").toggleAttribute("hidden", kind !== "qr");
+      set(qr, { transform: "translate(" + gx.toFixed(1) + " " + gy.toFixed(1) + ")",
+                opacity: (num("corner_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
+      set(qr.querySelector("[data-map]"), { transform: "scale(" + (Q / 12.6).toFixed(3) + ")" });
       set(qr.querySelector("[data-qr-paper]"), { width: Q.toFixed(1), height: (Q + LH).toFixed(1) });
       var qrLabel = qr.querySelector("[data-qr-label]");
       qrLabel.toggleAttribute("hidden", !label);
@@ -764,19 +760,13 @@
         transform: "translate(0 " + LH.toFixed(2) + ") scale(" + (Q / 12.6).toFixed(3) + ")" });
       var dimX = diagram.querySelector("[data-dim-x]");
       var dimY = diagram.querySelector("[data-dim-y]");
-      if (editMode === "qr") {
-        // the lines follow the QR code, not the text, while its fields are edited
-        var qf = (field("qr_position") || {}).value || "bottom-right";
-        var qRight = /right$/.test(qf), qTop = /^top/.test(qf);
-        var gx = qRight ? W - qmx - Q : qmx;
-        var gy = qTop ? qmy : H - qmy - Q - LH;
-        set(dimX, { x1: qRight ? W : 0, x2: qRight ? gx + Q : gx,
-                    y1: gy + (Q + LH) / 2, y2: gy + (Q + LH) / 2 });
-        set(dimY, { x1: gx + Q / 2, x2: gx + Q / 2,
-                    y1: qTop ? 0 : H, y2: qTop ? gy : gy + Q + LH });
+      if (editMode === "corner") {
+        // the lines follow the map or the code, not the text, while its fields are edited
+        set(dimX, { x1: W, x2: gx + Q, y1: gy + QH / 2, y2: gy + QH / 2 });
+        set(dimY, { x1: gx + Q / 2, x2: gx + Q / 2, y1: H, y2: gy + QH });
       } else {
-        set(dimX, { x1: right ? W : 0, x2: nearX, y1: by + BH / 2, y2: by + BH / 2 });
-        set(dimY, { x1: bx + BW / 2, x2: bx + BW / 2, y1: top ? 0 : H, y2: top ? by : by + BH });
+        set(dimX, { x1: 0, x2: bx, y1: by + BH / 2, y2: by + BH / 2 });
+        set(dimY, { x1: bx + BW / 2, x2: bx + BW / 2, y1: H, y2: by + BH });
       }
     };
     var timer = null, asked = 0;
@@ -809,8 +799,8 @@
     draw();
     syncReset();
 
-    // drag the text box or the QR code: the corner nearest to it becomes its position, its
-    // distance from the edges the margins (shared by both, as on the frame)
+    // drag the text box or the map/QR code: their places are fixed (text bottom left, map
+    // or code bottom right, ADR 0056); dragging sets their distances from the edges
     var svg = diagram.querySelector("svg");
     var toSvg = function (e) {
       var m = svg.getScreenCTM();
@@ -827,36 +817,25 @@
       el.dispatchEvent(new Event("change", { bubbles: true }));
     };
     var drag = null;
-    [[box, "position", ""], [diagram.querySelector("[data-qr]"), "qr_position", "qr_"]].forEach(function (pair) {
-      var el = pair[0], posName = pair[1], prefix = pair[2];
-      if (!field(posName)) return;
+    [[box, "", false], [diagram.querySelector("[data-qr]"), "corner_", true]].forEach(function (pair) {
+      var el = pair[0], prefix = pair[1], right = pair[2];
+      if (!field(prefix + "margin_x_pct")) return;
       el.classList.add("draggable");
       el.addEventListener("pointerdown", function (e) {
         var p = toSvg(e), r = el.getBBox(), t = el.transform.baseVal.consolidate();
         if (!p || !t) return;
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
-        drag = { el: el, posName: posName, dx: p.x - t.matrix.e, dy: p.y - t.matrix.f, w: r.width, h: r.height };
+        drag = { el: el, dx: p.x - t.matrix.e, dy: p.y - t.matrix.f, w: r.width, h: r.height };
         el.classList.add("dragging");
-        editing(prefix ? "qr" : "text");  // the fields of what is moved
+        editing(prefix ? "corner" : "text");  // the fields of what is moved
       });
       el.addEventListener("pointermove", function (e) {
         if (!drag || drag.el !== el) return;
         var p = toSvg(e);
         if (!p) return;
         var x = p.x - drag.dx, y = p.y - drag.dy;
-        var right = x + drag.w / 2 > W / 2, top = y + drag.h / 2 < H / 2;
-        var pos = (top ? "top" : "bottom") + "-" + (right ? "right" : "left");
-        var other = field(posName === "position" ? "qr_position" : "position");
-        // only the box moves beside the QR code when they share a corner
-        var reserve = 0;
-        if (posName === "position" && other && other.value === pos) {
-          var qrBox = diagram.querySelector("[data-qr]").getBBox();
-          reserve = qrBox.width * 1.1 + num("qr_margin_x_pct", 0, 25, 0) * W / 100;
-        }
-        var gapX = (right ? W - x - drag.w : x) - reserve, gapY = top ? y : H - y - drag.h;
-        put(posName, pos);
-        if (reserve) gapX = num("margin_x_pct", 0, 25, 0) * W / 100;  // beside the code: x stays
+        var gapX = right ? W - x - drag.w : x, gapY = H - y - drag.h;
         put(prefix + "margin_x_pct", Math.round(Math.min(25, Math.max(0, gapX * 100 / W))));
         put(prefix + "margin_y_pct", Math.round(Math.min(25, Math.max(0, gapY * 100 / H))));
       });

@@ -404,6 +404,10 @@ details:not(.advanced):not(.more)[open] > summary::after { transform: rotate(90d
 .diagram [data-dim-y], .diagram .key.y { stroke: var(--text); background: var(--text); }
 .diagram .qr-paper { fill: #fff; stroke: var(--line); stroke-width: .3; }
 .diagram .qr-ink { fill: #111; }
+/* the map in the corner, as the frame draws it (geomap.py): white land, red dot */
+.diagram .map-land { fill: #fff; fill-opacity: .9; stroke: rgba(0, 0, 0, .45); stroke-width: .25; }
+.diagram .map-ring { fill: #fff; }
+.diagram .map-dot { fill: #e53935; }
 .diagram [hidden] { display: none; }
 .diagram .draggable { cursor: grab; touch-action: none; }
 .diagram .dragging { cursor: grabbing; }

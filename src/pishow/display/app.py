@@ -450,15 +450,15 @@ class DisplayApp:
             return Prepared(image_id, None, error=str(exc) or exc.__class__.__name__)
         box = None
         ov = self.cfg.overlay
-        qr_width = 0
-        if ov.qr:
+        keep_right = 0
+        if ov.corner != "off":
             try:
-                code = self._qr(ov, size)
-                if code is not None:
-                    qr_img, where, qr_width = code
-                    picture.paste(qr_img, where, qr_img)
-            except Exception:  # the picture is fine; show it without the code
-                log.exception("QR code")
+                tile = self._corner(ov, size, row)
+                if tile is not None:
+                    tile_img, where, keep_right = tile
+                    picture.paste(tile_img, where, tile_img)
+            except Exception:  # the picture is fine; show it without the map or the code
+                log.exception("%s in the corner", ov.corner)
         source = self.cfg.source(row["source_id"])
         caption = source is not None and source.on_demand  # a picture address: own caption
         if caption and source.caption or not caption and ov.enabled:
@@ -470,9 +470,8 @@ class DisplayApp:
                                             source.name if source else "",
                                             gps_place=ov.gps_place)
                     lines = overlay.render(ov.template, values)
-                reserve = qr_width if ov.qr and ov.qr_position == ov.position else 0
-                box = overlay_box(lines, size, ov.position, ov.size_pct, ov.background_pct,
-                                  (ov.margin_x_pct, ov.margin_y_pct), reserve,
+                box = overlay_box(lines, size, ov.size_pct, ov.background_pct,
+                                  (ov.margin_x_pct, ov.margin_y_pct), keep_right,
                                   font_name=ov.font, bold=ov.bold)
             except Exception:  # the picture is fine; show it without text
                 log.exception("overlay of image %s", image_id)
@@ -750,29 +749,40 @@ class DisplayApp:
             self.conn.execute("DELETE FROM history WHERE id < (SELECT MAX(id) FROM history) - ?",
                               (HISTORY_KEEP,))
 
-    def _qr(self, ov: Any, size: tuple[int, int]
-            ) -> tuple[Image.Image, tuple[int, int], int] | None:
-        """Worker thread: the QR code of the web address (RGBA, its opacity as alpha), its
-        corner in the visible area and the room it takes at the side edge."""
+    def _corner(self, ov: Any, size: tuple[int, int], row: Any
+                ) -> tuple[Image.Image, tuple[int, int], int] | None:
+        """Worker thread: the map of the country or the QR code for the bottom-right
+        corner (RGBA, its opacity as alpha), its place in the visible area and the room
+        the picture info keeps free at the right edge (ADR 0056)."""
         from .render import QR_LABEL, corner, margins, qr_image, qr_tile
 
-        text = ov.qr_text.strip() or self._web_url()
-        if not text:
-            return None
-        qr = qr_image(text, round(min(size) * ov.qr_size_pct / 100))
-        if qr is None:
-            return None
-        # the address of the web interface: "Live-Info" above it says what it opens
-        qr = qr_tile(qr, "" if ov.qr_text.strip() else QR_LABEL)
-        margin_px = margins(size, (ov.qr_margin_x_pct, ov.qr_margin_y_pct))
-        where = corner(size, qr.size, ov.qr_position, margin_px)
-        # below 100 % the picture shines through; dark modules stay darker than light ones
-        qr = qr.convert("RGBA")
-        qr.putalpha(round(255 * min(100, ov.qr_opacity_pct) / 100))
-        # room the picture info keeps free beside it in the same corner
-        room = margin_px[0] + qr.width + round(qr.width * 0.1) - margins(
-            size, (ov.margin_x_pct, ov.margin_y_pct))[0]
-        return qr, where, max(0, room)
+        side = round(min(size) * ov.corner_size_pct / 100)
+        if ov.corner == "map":
+            from pishow import geomap
+
+            lat, lon = row["gps_lat"], row["gps_lon"]
+            if lat is None or lon is None:
+                return None
+            keys = row.keys()
+            hint = row["geo_country"] if "geo_country" in keys else ""
+            tile = geomap.country_map(float(lat), float(lon), side, hint or "",
+                                      ov.corner_opacity_pct)
+            if tile is None:
+                return None
+        else:
+            text = ov.qr_text.strip() or self._web_url()
+            if not text:
+                return None
+            qr = qr_image(text, side)
+            if qr is None:
+                return None
+            # the address of the web interface: "Live-Info" above it says what it opens
+            tile = qr_tile(qr, "" if ov.qr_text.strip() else QR_LABEL).convert("RGBA")
+            # below 100 % the picture shines through; dark modules stay darker
+            tile.putalpha(round(255 * min(100, ov.corner_opacity_pct) / 100))
+        margin_px = margins(size, (ov.corner_margin_x_pct, ov.corner_margin_y_pct))
+        where = corner(size, tile.size, "bottom-right", margin_px)
+        return tile, where, margin_px[0] + tile.width + round(tile.width * 0.1)
 
     def _web_url(self) -> str:
         """The address of the live view for the QR code, looked up at most once a minute.

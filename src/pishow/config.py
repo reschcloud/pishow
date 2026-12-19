@@ -30,7 +30,8 @@ ADHOC_MODES = ("newest", "long_unseen", "oldest", "favorites", "on_this_day", "t
 ADHOC_MINUTES = (30, 60, 180, 360)
 TRANSITIONS = ("fade", "none")
 FITS = ("blur", "contain", "cover", "auto")
-POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")
+POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")  # older releases
+CORNERS = ("off", "map", "qr")  # bottom right: nothing, the map of the country, the QR code
 ROTATIONS = (0, 90, 180, 270)
 SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav", "sftp",
                 "smb", "immich", "photoprism")
@@ -97,7 +98,6 @@ class Slideshow:
 class Overlay:
     enabled: bool = True
     template: str = "{title}\n{date}"
-    position: str = field(default="bottom-left", metadata=_choice(*POSITIONS))
     margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))  # of the width
     margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))  # of the height
     size_pct: float = field(default=3.0, metadata=_range(1, 10))
@@ -105,13 +105,12 @@ class Overlay:
     bold: bool = False
     background_pct: int = field(default=0, metadata=_range(0, 100))  # opacity of the box
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
-    # the QR code has a place of its own (corner, distances, size)
-    qr: bool = False  # the QR code with the address of the web interface
-    qr_position: str = field(default="bottom-right", metadata=_choice(*POSITIONS))
-    qr_margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
-    qr_margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
-    qr_size_pct: int = field(default=14, metadata=_range(8, 30))  # of the shorter side
-    qr_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
+    # fixed places (ADR 0056): the text bottom left, the map or the QR code bottom right
+    corner: str = field(default="map", metadata=_choice(*CORNERS))
+    corner_margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
+    corner_margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
+    corner_size_pct: int = field(default=14, metadata=_range(8, 30))  # of the shorter side
+    corner_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
     qr_text: str = ""  # what the QR code holds; empty: the address of the web interface
     # {place} from the GPS position when the picture names no place (geo.py, ADR 0025)
     gps_place: bool = True
@@ -337,10 +336,22 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
         data = {**data, "overlay": {**overlay, "qr": on, "qr_position":
                                     overlay["qr_position"] if on else "bottom-right"}}
     overlay = data.get("overlay")
-    if isinstance(overlay, dict) and "qr_margin_x_pct" not in overlay:  # older: shared
+    if isinstance(overlay, dict) and "qr_margin_x_pct" not in overlay and (
+            "corner" not in overlay):  # older: shared
         data = {**data, "overlay": {**overlay,
                                     "qr_margin_x_pct": overlay.get("margin_x_pct", 2),
                                     "qr_margin_y_pct": overlay.get("margin_y_pct", 3)}}
+    overlay = data.get("overlay")
+    if isinstance(overlay, dict) and "corner" not in overlay and "qr" in overlay:
+        # before 0.16: the QR code switch and its own place (ADR 0056); a frame keeps what
+        # it showed, so one without the code gets no map either
+        moved = {k: v for k, v in overlay.items() if not k.startswith("qr_") or k == "qr_text"}
+        moved["corner"] = "qr" if overlay.get("qr") in (True, "true", 1, "on") else "off"
+        for name in ("margin_x_pct", "margin_y_pct", "size_pct", "opacity_pct"):
+            if f"qr_{name}" in overlay:
+                moved[f"corner_{name}"] = overlay[f"qr_{name}"]
+        moved.pop("qr", None)
+        data = {**data, "overlay": moved}
     display = data.get("display")
     if isinstance(display, dict) and "schedule_weekdays" not in display and (
             "on_time" in display or "off_time" in display):

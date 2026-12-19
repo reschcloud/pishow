@@ -141,32 +141,40 @@ def test_settings_pages_render_and_save(client, paths):
 def test_overlay_settings_draw_the_distances(client, paths):
     login(client)
     r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}\n{place}", "position": "top-right",
+        "enabled": "on", "template": "{title}\n{place}", "corner": "off",
         "margin_x_pct": "10", "margin_y_pct": "0", "size_pct": "3", "background_pct": "40",
         "duration_s": "0"})
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
     assert (cfg.overlay.margin_x_pct, cfg.overlay.margin_y_pct) == (10, 0)
-    assert cfg.overlay.background_pct == 40
+    assert cfg.overlay.background_pct == 40 and cfg.overlay.corner == "off"
     # the box holds the template filled with the invented picture, 40 % black
     assert ">Midnight sun at the fjord</text>" in r.text and ">Tromsø, Norway</text>" in r.text
     assert 'fill-opacity="0.4"' in r.text
-    # its right side keeps 10 % of 160 from the right edge; the distance line shows it
-    assert 'data-dim-x="" x1="160"' in r.text and 'x2="144.0"' in r.text
-    assert 'opacity="1.0" hidden' in r.text  # no QR code
+    # always bottom left (ADR 0056): 10 % of 160 from the left edge; the line shows it
+    assert 'data-dim-x="" x1="0"' in r.text and 'x2="16.0"' in r.text
+    assert 'opacity="1.0" hidden' in r.text  # nothing in the corner
+    assert 'name="position"' not in r.text and 'name="qr_position"' not in r.text
     # the placeholders are listed under the template, with the invented values
     assert r.text.index('name="template"') < r.text.index('data-insert="{title}"')
-    # QR code in the box's corner: the box moves beside it, the code is translucent
+    # the QR code bottom right, translucent, with "Live-Info" above it
     r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "position": "top-right", "margin_x_pct": "10",
+        "enabled": "on", "template": "{title}", "margin_x_pct": "10",
         "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "qr": "on", "qr_position": "top-right", "qr_opacity_pct": "50", "qr_margin_x_pct": "10",
-        "qr_margin_y_pct": "0", "qr_size_pct": "14"})
-    assert config.load(paths.config_file).overlay.qr_opacity_pct == 50
-    assert 'data-qr="" transform="translate(131.4 0.0)" opacity="0.5">' in r.text
-    assert 'x2="144.0"' in r.text  # the distance still runs to the QR code
+        "corner": "qr", "corner_opacity_pct": "50", "corner_margin_x_pct": "10",
+        "corner_margin_y_pct": "0", "corner_size_pct": "14"})
+    assert config.load(paths.config_file).overlay.corner_opacity_pct == 50
+    assert 'data-qr="" transform="translate(131.4 74.9)" opacity="0.5">' in r.text
     assert ">Live-Info</text>" in r.text  # above the code of the web interface
-    assert 'data-group="qr"' in r.text and "data-overlay-reset=" in r.text
+    assert 'data-group="corner"' in r.text and "data-overlay-reset=" in r.text
+    # the map instead of the code
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "margin_x_pct": "10",
+        "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
+        "corner": "map", "corner_opacity_pct": "100", "corner_margin_x_pct": "10",
+        "corner_margin_y_pct": "0", "corner_size_pct": "14"})
+    assert config.load(paths.config_file).overlay.corner == "map"
+    assert '<g data-map="" transform=' in r.text and '<g data-code="" hidden>' in r.text
     lines = client.get("/settings/overlay/sample", params={"template": "{year} · {nothing}"})
     assert lines.json() == {"lines": ["2017"]}
 

@@ -35,9 +35,9 @@ def test_is_image():
 def test_overlay_box_and_info_image():
     from pishow.display.render import info_image, overlay_box
 
-    assert overlay_box([], (640, 360), "bottom-left", 3, 50) is None
+    assert overlay_box([], (640, 360), 3, 50) is None
     box, (x, y) = overlay_box(["Ein sehr langer Titel " * 10, "4. Juli 2021"], (640, 360),
-                              "bottom-right", 4, 0)
+                              4, 0)
     assert box.mode == "RGBA"
     assert x >= 0 and x + box.width <= 640 and y + box.height <= 360
     assert info_image((320, 180), "pishow", ["a", "b"]).size == (320, 180)
@@ -57,13 +57,13 @@ def test_auto_fills_with_landscape_and_blurs_portrait():
 def test_overlay_box_keeps_the_distances_from_the_edges():
     from pishow.display.render import overlay_box
 
-    box, (x, y) = overlay_box(["Titel"], (1000, 500), "bottom-right", 4, 50, (5, 10))
-    assert (1000 - x - box.width, 500 - y - box.height) == (50, 50)
-    box, (x, y) = overlay_box(["Titel"], (1000, 500), "top-left", 4, 50, (0, 0))
-    assert (x, y) == (0, 0)
+    box, (x, y) = overlay_box(["Titel"], (1000, 500), 4, 50, (5, 10))
+    assert (x, 500 - y - box.height) == (50, 50)  # always bottom left (ADR 0056)
+    box, (x, y) = overlay_box(["Titel"], (1000, 500), 4, 50, (0, 0))
+    assert (x, y + box.height) == (0, 500)
 
 
-def test_qr_code_in_a_corner_and_text_beside_it():
+def test_qr_code_in_a_corner_and_the_text_stops_before_it():
     from pishow.display.render import corner, overlay_box, qr_image
 
     qr = qr_image("http://192.0.2.10:8080/", 120)
@@ -71,8 +71,10 @@ def test_qr_code_in_a_corner_and_text_beside_it():
     assert qr.getpixel((0, 0)) == (255, 255, 255)  # quiet zone
     assert corner((1000, 500), qr.size, "bottom-right", (20, 15)) == (
         1000 - 20 - qr.width, 500 - 15 - qr.height)
-    box, (x, _) = overlay_box(["Titel"], (1000, 500), "bottom-right", 4, 50, (2, 3), 130)
-    assert x + box.width == 1000 - 20 - 130
+    long = ["Ein sehr langer Titel " * 20]
+    free, _ = overlay_box(long, (1000, 500), 4, 50, (2, 3))
+    box, (x, _) = overlay_box(long, (1000, 500), 4, 50, (2, 3), 300)
+    assert x == 20 and x + box.width <= 1000 - 300 < x + free.width
 
 
 @pytest.mark.parametrize("name", ["atkinson", "cabin", "crimson", "arvo", "comic"])
@@ -85,8 +87,8 @@ def test_overlay_fonts_are_shipped_and_fall_back_for_missing_signs(name):
         runs = face.runs("Fjord ★★★")
         assert runs[0][0] is face.primary and runs[-1] == (face.fallback, "★★★")
         assert face.getlength("Fjord ★") > face.getlength("Fjord")
-    plain, _ = overlay_box(["Fjord ★"], (1000, 500), "bottom-left", 4, 50, font_name=name)
-    bold, _ = overlay_box(["Fjord ★"], (1000, 500), "bottom-left", 4, 50, font_name=name,
+    plain, _ = overlay_box(["Fjord ★"], (1000, 500), 4, 50, font_name=name)
+    bold, _ = overlay_box(["Fjord ★"], (1000, 500), 4, 50, font_name=name,
                           bold=True)
     assert bold.width >= plain.width and bold.tobytes() != plain.tobytes()
 
@@ -94,6 +96,6 @@ def test_overlay_fonts_are_shipped_and_fall_back_for_missing_signs(name):
 def test_unknown_overlay_font_uses_the_default():
     from pishow.display.render import overlay_box
 
-    a, _ = overlay_box(["Fjord"], (1000, 500), "bottom-left", 4, 50, font_name="nothing")
-    b, _ = overlay_box(["Fjord"], (1000, 500), "bottom-left", 4, 50)
+    a, _ = overlay_box(["Fjord"], (1000, 500), 4, 50, font_name="nothing")
+    b, _ = overlay_box(["Fjord"], (1000, 500), 4, 50)
     assert a.tobytes() == b.tobytes()

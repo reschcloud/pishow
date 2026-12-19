@@ -81,6 +81,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - **Places from GPS** (`geo.py`, ADR 0025): the server fills `geo_place`/`geo_country`
   after each scan from the shipped GeoNames extract `geodata/places.tsv` (built by
   `tools/geonames.py`); `{place}` uses it when the picture names no place.
+- **Map in the corner** (`geomap.py`, ADR 0056): the display draws the country of a
+  picture with its GPS point from `geodata/shapes.tsv` (Natural Earth, built by
+  `tools/countries.py`). Fixed places: text bottom left, map or QR code
+  (`overlay.corner`) bottom right, ad-hoc badge top left; only distances are settings.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
   fails/works again, card almost full, display down, automatic update starts, update
   result) in the six-line

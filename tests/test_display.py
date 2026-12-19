@@ -39,8 +39,13 @@ def app(paths, tmp_path, monkeypatch):
     a.urgent.shutdown(wait=False, cancel_futures=True)
 
 
-def run(app, n=3):
+def run(app, n=3, settle=True):
     for _ in range(n):
+        app.step()
+        app._publish_status()
+    end = time.monotonic() + 5
+    while settle and app._nav is not None and time.monotonic() < end:
+        time.sleep(0.01)  # a move does not block the loop (ADR 0055): let it finish
         app.step()
         app._publish_status()
 
@@ -194,19 +199,33 @@ def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     monkeypatch.setenv("PISHOW_HTTPS_PORT", "8443")
     app._web_url_at = -1e9
     assert app._web_url() == "http://192.0.2.10:8080/"  # HTTP for guests (ADR 0053)
-    app.cfg.overlay.qr, app.cfg.overlay.qr_position = True, "top-left"
-    app.cfg.overlay.qr_margin_x_pct, app.cfg.overlay.qr_margin_y_pct = 2, 3
+    ov = app.cfg.overlay
+    ov.corner = "qr"  # always bottom right (ADR 0056)
+    ov.corner_margin_x_pct, ov.corner_margin_y_pct = 2, 3
     run(app)
     prepared = app._prepare(app.current.image_id, (320, 180))
-    assert prepared.picture.getpixel((7, 6)) == (255, 255, 255)  # white box of the code
-    tile, _, _ = app._qr(app.cfg.overlay, (320, 180))
+    assert prepared.picture.getpixel((312, 173)) == (255, 255, 255)  # white box of the code
+    row = {"gps_lat": None, "gps_lon": None}
+    tile, where, keep = app._corner(ov, (320, 180), row)
     assert tile.height > tile.width  # "Live-Info" above the code, in the same tile
-    app.cfg.overlay.qr_text = "https://example.org/"
-    tile, _, _ = app._qr(app.cfg.overlay, (320, 180))
+    assert where[0] + tile.width == 320 - 6 and keep > tile.width
+    ov.qr_text = "https://example.org/"
+    tile, _, _ = app._corner(ov, (320, 180), row)
     assert tile.height == tile.width  # another text: no label
-    app.cfg.overlay.qr_opacity_pct = 50  # the picture shines through
+    ov.corner_opacity_pct = 50  # the picture shines through
     prepared = app._prepare(app.current.image_id, (320, 180))
-    assert prepared.picture.getpixel((7, 6)) not in ((255, 255, 255), (0, 0, 0))
+    assert prepared.picture.getpixel((312, 173)) not in ((255, 255, 255), (0, 0, 0))
+    # the map: only for a picture with a GPS position on land
+    ov.corner, ov.corner_opacity_pct = "map", 100
+    assert app._corner(ov, (320, 180), row) is None
+    assert app._corner(ov, (320, 180), {"gps_lat": 45.0, "gps_lon": -30.0}) is None  # sea
+    tile, where, _ = app._corner(ov, (320, 180), {"gps_lat": 48.2, "gps_lon": 16.37,
+                                                  "geo_country": "AT"})
+    assert max(tile.size) == round(180 * ov.corner_size_pct / 100)
+    assert where[0] + tile.width == 320 - 6 and where[1] + tile.height == 180 - 5
+    ov.corner = "off"
+    prepared = app._prepare(app.current.image_id, (320, 180))
+    assert prepared.picture.getpixel((312, 173)) != (255, 255, 255)
     assert app.handle({"cmd": "status"})["next_image_id"] not in (None, app.current.image_id)
 
 
@@ -542,7 +561,7 @@ def test_a_slow_move_does_not_block_the_loop_and_a_newer_move_replaces_it(app, m
     app._drop_prefetch()
     started = time.monotonic()
     app.handle({"cmd": "next"})
-    run(app, 1)
+    run(app, 1, settle=False)
     assert time.monotonic() - started < 2  # the loop goes on while the picture loads
     assert app._nav is not None and app.current.image_id == shown
     monkeypatch.setattr(app, "_prepare", real)

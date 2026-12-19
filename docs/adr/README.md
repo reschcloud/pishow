@@ -61,3 +61,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0053](0053-live-view-and-open-api-over-http.md) | Live view and the API without a token also over HTTP | accepted |
 | [0054](0054-first-adhoc-picture-loads-in-the-background.md) | The first picture of an ad-hoc mode loads in the background | accepted |
 | [0055](0055-moves-do-not-block-the-display-loop.md) | Moves in the slideshow do not block the display loop | accepted |
+| [0056](0056-country-map-and-fixed-overlay-places.md) | Map of the country in the corner, fixed places for text, map and badge | accepted |
