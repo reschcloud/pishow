@@ -89,6 +89,8 @@ class DisplayApp:
         self.adhoc_until = 0.0  # monotonic
         self.adhoc_session_id: int | None = None
         self.shown_adhoc = False  # the current picture was selected by an ad-hoc mode
+        self._pending_adhoc: int | None = None  # first picture of a mode, loading ahead
+        self._adhoc_seq = 0  # changes when a session starts or ends (live view refresh)
         self._close_stale_sessions()
         self.dimmed = False
         self.is_on = True
@@ -215,6 +217,7 @@ class DisplayApp:
             "interval_s": self.cfg.slideshow.interval_s,
             "image_count": len(self.playlist),
             "adhoc": self.adhoc_mode,
+            "adhoc_seq": self._adhoc_seq,
             "adhoc_left": max(0, round(self.adhoc_until - time.monotonic()))
             if self.adhoc_mode else None,
             # the screen takes another on/off command after this many seconds
@@ -238,7 +241,7 @@ class DisplayApp:
         live = (status["image_id"], status["shown_at"], status["paused"], status["display_on"],
                 status["can_go_back"], status["image_count"], status["next_image_id"],
                 bool(status["power_ready_in"]), status["power_pending"],
-                tuple(status["offline_sources"]), status["adhoc"])
+                tuple(status["offline_sources"]), status["adhoc"], status["adhoc_seq"])
         with self._status_changed:
             self._status = status
             if live != self._live_state:
@@ -309,6 +312,7 @@ class DisplayApp:
 
     def _open_session(self, mode: str) -> int:
         now = logbook.now_iso()
+        self._adhoc_seq += 1
         return self.conn.execute(
             "INSERT INTO adhoc_sessions (mode, started_at) VALUES (?, ?)",
             (mode, now)).lastrowid
@@ -320,6 +324,7 @@ class DisplayApp:
                 "UPDATE adhoc_sessions SET ended_at = ?, end_reason = ? WHERE id = ?",
                 (now, reason, self.adhoc_session_id))
         self.adhoc_session_id = None
+        self._adhoc_seq += 1
         logbook.record(self.conn, "mode_ended", "info", mode=mode, reason=reason)
 
     def _refresh_frames(self) -> None:
@@ -331,6 +336,15 @@ class DisplayApp:
     def _start_adhoc(self, mode: str, seconds: int) -> None:
         if self.adhoc_mode is not None:
             self._finish_adhoc("replaced")
+        if self.playlist.adhoc_count(mode) == 0:
+            # no suitable picture: record the short session without touching the playlist
+            # or the picture already prepared for the normal slideshow
+            self.adhoc_session_id = self._open_session(mode)
+            log.info("temporary mode %s for %d s", mode, seconds)
+            logbook.record(self.conn, "mode_started", "info", mode=mode,
+                           minutes=max(1, round(seconds / 60)))
+            self._end_session(mode, "exhausted")
+            return
         self.adhoc_mode = mode
         self.adhoc_until = time.monotonic() + seconds
         self.adhoc_session_id = self._open_session(mode)
@@ -339,12 +353,18 @@ class DisplayApp:
         log.info("temporary mode %s for %d s", mode, seconds)
         logbook.record(self.conn, "mode_started", "info", mode=mode,
                        minutes=max(1, round(seconds / 60)))
-        if self.playlist.adhoc_remaining() == 0:
-            # no suitable picture: the mode ends at once, the slideshow goes on normally
-            self._finish_adhoc("exhausted")
-            return
         if self.is_on and self.screen.is_open:
-            self._advance("next")
+            ahead = self.playlist.peek_ahead(1)
+            target = ahead[0] if ahead else None
+            if target is None:
+                self._finish_adhoc("exhausted")
+                return
+            # load the first picture in the background: the live view and the stop button
+            # stay responsive while a remote picture is on its way
+            self.prefetched[target] = self.executor.submit(
+                self._prepare, target, self._logical_size())
+            self._pending_adhoc = target
+            self._prefetch_next()
 
     def _finish_adhoc(self, reason: str) -> None:
         if self.adhoc_mode is None:
@@ -352,6 +372,7 @@ class DisplayApp:
         mode = self.adhoc_mode
         self.adhoc_mode = None
         self.adhoc_until = 0.0
+        self._pending_adhoc = None
         self.playlist.set_adhoc(None)
         self._drop_prefetch()
         self._end_session(mode, reason)
@@ -527,6 +548,7 @@ class DisplayApp:
 
     # ------------------------------------------------------------------ slideshow
     def _advance(self, how: str, image_id: int | None = None) -> None:
+        self._pending_adhoc = None
         if not self.is_on or not self.screen.is_open:
             # remember the move; it shows when the display is back
             if how == "next":
@@ -934,6 +956,54 @@ class DisplayApp:
             }:
                 self.next_change = 0  # the shown image was removed
 
+    def _step_pending_adhoc(self) -> bool:
+        """While the first picture of a new mode loads, keep the loop running. Returns
+        True when it is still loading or has just shown its picture."""
+        target = self._pending_adhoc
+        if target is None:
+            return False
+        future = self.prefetched.get(target)
+        if future is None:
+            self._prefetch_next()
+            future = self.prefetched.get(target)
+        if future is None or not future.done():
+            return True
+        self._pending_adhoc = None
+        try:
+            prepared = future.result()
+        except Exception as exc:
+            log.exception("preparing image %s failed", target)
+            prepared = Prepared(target, None, error=f"internal: {exc}")
+        if prepared.picture is not None:
+            self.info_until = 0
+            self.playlist.next()  # take the planned picture into the history
+            self._show(prepared)
+            if self.adhoc_mode is not None and self.playlist.adhoc_remaining() == 0:
+                self._finish_adhoc("exhausted")
+            self._prefetch_next()
+            return True
+        log.warning("image %s skipped: %s", target, prepared.error)
+        if not prepared.error.startswith(("gone", "internal", "offline")):
+            self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
+        self.playlist.drop(target)
+        if prepared.error.startswith("offline") and (
+                self._offline_sources() != self._offline_seen):
+            self.playlist.refresh()
+        if self.adhoc_mode is None or self.playlist.adhoc_remaining() == 0:
+            self._finish_adhoc("exhausted")
+            return True
+        self._prefetch_next()
+        ahead = self.playlist.peek_ahead(1)
+        if ahead:
+            self._pending_adhoc = ahead[0]
+            if ahead[0] not in self.prefetched:
+                self.prefetched[ahead[0]] = self.executor.submit(
+                    self._prepare, ahead[0], self._logical_size())
+                self._prefetch_next()
+        else:
+            self._finish_adhoc("exhausted")
+        return True
+
     # ------------------------------------------------------------------ main loop
     def _events(self) -> None:
         import pygame
@@ -997,6 +1067,8 @@ class DisplayApp:
             if self.needs_redraw:
                 self._draw_info(empty=False)
                 self._prefetch_next()
+            return
+        if self._step_pending_adhoc():
             return
         if self.current is None or (not self.paused and now >= self.next_change):
             self._advance("next")

@@ -244,7 +244,8 @@ def _status_key(c: Any, disp: dict[str, Any]) -> tuple:
             disp.get("ok", True), c.sync.current, disp.get("can_go_back"),
             disp.get("image_count"), disp.get("next_image_id"),
             bool(disp.get("power_ready_in")), disp.get("power_pending"),
-            tuple(disp.get("offline_sources") or ()), disp.get("adhoc"))
+            tuple(disp.get("offline_sources") or ()), disp.get("adhoc"),
+            disp.get("adhoc_seq"))
 
 
 def live_key(c: Any, disp: dict[str, Any]) -> str:

@@ -333,6 +333,14 @@ class Playlist:
             return 0
         return sum(1 for image_id in self._cands if image_id not in self._adhoc_seen)
 
+    def adhoc_count(self, mode: str) -> int:
+        """How many pictures of the current candidate set a new ad-hoc mode has."""
+        if mode == "favorites":
+            return sum(1 for c in self._cands.values() if c.favorite)
+        if mode == "top_rated":
+            return sum(1 for c in self._cands.values() if c.rating >= 4)
+        return len(self._cands)
+
     def set_mix(self, mix: str, weights: Mapping[str, float], every: Mapping[str, int]) -> None:
         if (mix, dict(weights), dict(every)) != (self.mix, self.weights, self.every):
             self.mix, self.weights, self.every = mix, dict(weights), dict(every)

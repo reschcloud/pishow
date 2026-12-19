@@ -44,6 +44,17 @@ def run(app, n=3):
         app._publish_status()
 
 
+def wait_for(app, condition, timeout=2.0):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        app.step()
+        app._publish_status()
+        if condition():
+            return True
+        time.sleep(0.01)
+    return False
+
+
 def test_shows_and_navigates(app):
     run(app)
     first = app.current.image_id
@@ -275,7 +286,7 @@ def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
     app.conn.execute("UPDATE images SET favorite = 1 WHERE id IN (?, ?)", favs)
     app.playlist.refresh()
     app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
-    run(app, 2)
+    assert wait_for(app, lambda: app.shown_adhoc and app.current.image_id in favs)
     first = app.current.image_id
     assert first in favs and app.adhoc_mode == "favorites" and app.shown_adhoc
     session = app.conn.execute(
@@ -287,7 +298,7 @@ def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
     # the next turn shows the second favorite; it is the last one, so the session ends
     # at once while its picture stays on the screen and the normal next is loaded
     app.next_change = time.monotonic() - 1
-    run(app, 3)
+    assert wait_for(app, lambda: app.current.image_id != first)
     second = app.current.image_id
     assert second in favs and second != first
     assert app.adhoc_mode is None and app.shown_adhoc
@@ -299,7 +310,7 @@ def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
     assert row["adhoc_session"] == session["id"]
     # the next turn shows a picture of the normal order without the ad-hoc mark
     app.next_change = time.monotonic() - 1
-    run(app, 3)
+    assert wait_for(app, lambda: not app.shown_adhoc)
     assert app.adhoc_mode is None and not app.shown_adhoc and app.current is not None
     row = app.conn.execute(
         "SELECT adhoc_session FROM history ORDER BY id DESC LIMIT 1").fetchone()
@@ -313,7 +324,7 @@ def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
         "SELECT COUNT(*) FROM events WHERE kind = 'mode_ended'").fetchone()[0] == 1
     # a mode ended by hand is noted as such
     app.handle({"cmd": "adhoc", "mode": "oldest", "seconds": 600})
-    run(app, 2)
+    assert wait_for(app, lambda: app.shown_adhoc)
     assert app.adhoc_mode == "oldest"
     app.handle({"cmd": "adhoc", "mode": ""})
     run(app)
@@ -356,3 +367,34 @@ def test_adhoc_mode_with_no_pictures_ends_without_blocking_the_slideshow(app):
         "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
     assert ended["mode"] == "favorites" and ended["ended_at"]
     assert ended["end_reason"] == "exhausted"
+
+
+def test_adhoc_mode_can_be_stopped_while_its_first_picture_loads(app, monkeypatch):
+    import threading
+
+    run(app)
+    favs = [r["id"] for r in app.conn.execute(
+        "SELECT id FROM images WHERE status = 'ok' ORDER BY id LIMIT 2")]
+    app.conn.execute("UPDATE images SET favorite = 1 WHERE id IN (?, ?)", favs)
+    app.playlist.refresh()
+    gate = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        gate.wait(2)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    shown = app.current.image_id
+    app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
+    run(app, 1)
+    assert app.adhoc_mode == "favorites" and app.current.image_id == shown
+    assert app._pending_adhoc in favs
+    app.handle({"cmd": "adhoc", "mode": ""})
+    run(app, 1)
+    assert app.adhoc_mode is None and app._pending_adhoc is None
+    assert app.current.image_id == shown
+    ended = app.conn.execute(
+        "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
+    assert ended["ended_at"] and ended["end_reason"] == "stopped"
+    gate.set()
