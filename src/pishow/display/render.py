@@ -274,41 +274,29 @@ def overlay_box(lines: list[str], size: tuple[int, int], position: str, size_pct
     return box, (x, y)
 
 
+@lru_cache(maxsize=8)
+def _adhoc_icon(side: int) -> Image.Image:
+    """The white MDI party-popper icon (same pictogram as in the web interface)."""
+    path = PACKAGE_DIR / "server" / "static" / "mdi" / "party-popper.png"
+    with Image.open(path) as source:
+        return source.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS)
+
+
 def adhoc_badge(img: Image.Image) -> Image.Image:
     """The fixed party-popper badge in the top-left corner of a picture from an ad-hoc
     session (ADR 0049). It has a fixed place and size and ignores the overlay settings."""
     w, h = img.size
-    side = max(28, round(min(w, h) * 0.075))
+    side = max(32, round(min(w, h) * 0.075))
     margin = max(12, round(min(w, h) * 0.03))
-    pad = max(4, round(side * 0.18))
+    pad = max(5, round(side * 0.18))
     total = side + 2 * pad
+    x0, y0 = margin, margin
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    x0, y0 = margin, margin
     draw.rounded_rectangle((x0, y0, x0 + total - 1, y0 + total - 1),
-                           radius=round(total * 0.28), fill=(0, 0, 0, 155))
-    x, y = x0 + pad, y0 + pad
-    u = side / 24.0
-
-    def pt(px: float, py: float) -> tuple[int, int]:
-        return round(x + px * u), round(y + py * u)
-
-    white = (255, 255, 255, 255)
-    # cone of the party popper: tip bottom left, open mouth top right
-    cone = [pt(3, 21), pt(8, 8.5), pt(16, 16)]
-    draw.polygon(cone, fill=white)
-    # two dark stripes across the cone
-    for a, b in (((6.6, 14.2), (12.2, 19.2)), ((9.3, 9.3), (14.3, 14.3))):
-        draw.line([pt(*a), pt(*b)], fill=(30, 30, 30, 170), width=max(1, round(1.4 * u)))
-    # streamers and confetti flying out of the mouth
-    for a, b in (((16, 16), (21, 11)), ((16.5, 13.5), (21.5, 13.5)),
-                 ((14.5, 9), (20, 5))):
-        draw.line([pt(*a), pt(*b)], fill=white, width=max(1, round(1.3 * u)))
-    for px, py, r in ((18.5, 5.5, 1.25), (21.5, 8, 1.1), (15.5, 4, 1.0),
-                      (21, 16, 1.1), (12.5, 3.5, 0.9), (18, 9.8, 0.8)):
-        cx, cy = pt(px, py)
-        rr = max(1, round(r * u))
-        draw.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), fill=white)
+                           radius=round(total * 0.28), fill=(0, 0, 0, 160))
+    icon = _adhoc_icon(side)
+    layer.paste(icon, (x0 + pad, y0 + pad), icon)
     base = img.convert("RGBA")
     base.alpha_composite(layer)
     return base.convert(img.mode)

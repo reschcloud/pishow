@@ -26,7 +26,10 @@ SPDX-FileCopyrightText = "2026 Michael Resch"
 SPDX-License-Identifier = "EUPL-1.2"
 
 [[annotations]]
-path = "src/pishow/server/static/mdi/LICENSE"
+path = [
+  "src/pishow/server/static/mdi/LICENSE",
+  "src/pishow/server/static/mdi/party-popper.png",
+]
 precedence = "override"
 SPDX-FileCopyrightText = "Pictogrammers (Material Design Icons)"
 SPDX-License-Identifier = "Apache-2.0"
