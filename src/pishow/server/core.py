@@ -14,7 +14,20 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from pishow import cache, db, ipc, logbook, notify, selfupdate, stats, system, uploads, usb
+from pishow import (
+    cache,
+    db,
+    i18n,
+    ipc,
+    logbook,
+    notify,
+    queries,
+    selfupdate,
+    stats,
+    system,
+    uploads,
+    usb,
+)
 from pishow import config as config_mod
 from pishow.config import Config
 from pishow.credentials import CredentialStore
@@ -61,6 +74,10 @@ class Core:
         self.usb_keeper = usb.Keeper(paths.data_dir, lambda: self.config().system.cache_dir)
         self.sampler = stats.Sampler(paths.data_dir, lambda: db.connect(paths.database),
                                      cache_bytes=lambda conn: cache.usage(conn)[1])
+        self.queries = queries.Queries(
+            paths.data_dir, self.config, lambda: self.credentials.load().query_secrets,
+            lambda: self.config().system.language or i18n.system_language(),
+            on_event=self._watcher_event)
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
         self.password_work = asyncio.Semaphore(2)
@@ -154,6 +171,13 @@ class Core:
                 log.warning("rclone config: %s", exc)
         if sources_changed or old.system.max_file_mb != cfg.system.max_file_mb:
             self.sync.request_rescan()
+        if hasattr(self, "queries") and (old.cards != cfg.cards or old.queries != cfg.queries
+                                         or old.system.language != cfg.system.language):
+            for q in old.queries:  # another address: its old answer is not this one's
+                new = cfg.query(q.id)
+                if new is None or (new.url, new.headers) != (q.url, q.headers):
+                    self.queries.forget(q.id)
+            self.queries.wake()
         self.display("reload")
 
     def display(self, command: str, timeout: float = 3.0,

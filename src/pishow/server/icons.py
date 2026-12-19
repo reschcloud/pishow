@@ -72,6 +72,9 @@ ICONS = {
     "stop": "stop",
     "switch_on": "toggle-switch-outline",
     "switch_off": "toggle-switch-off-outline",
+    "cards": "card-text-outline",
+    "query": "api",
+    "down": "arrow-down",
 }
 
 

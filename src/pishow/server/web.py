@@ -28,6 +28,7 @@ from pishow import (
     cache,
     db,
     i18n,
+    infocards,
     logbook,
     notify,
     overlay,
@@ -107,7 +108,10 @@ async def home(request: Request) -> Response:
     next_id = display.get("next_image_id")
     previous_id = display.get("previous_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
+    # the info card the frame shows now (ADR 0059)
+    card_html = infocards.to_html(infocards.shown_text(cfg, infocards.read(c.paths.data_dir)))
     return render(request, template, status=status, recent=recent, portrait=portrait,
+                  card_html=card_html,
                   live_key=live_key(c, display),
                   modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
@@ -1065,7 +1069,9 @@ def _restore_backup(c: Any, cfg: Any, secrets: dict[str, Any] | None) -> str:
             admin_password=secrets["admin_password"], api_token=secrets["api_token"],
             telegram_token=secrets["telegram_token"],
             source_passwords={k: v for k, v in secrets["source_passwords"].items()
-                              if k in known})
+                              if k in known},
+            query_secrets={k: v for k, v in secrets["query_secrets"].items()
+                           if cfg.query(k) is not None})
         c.credentials.ensure()
         session = creds.admin_session
     old_sources = {s.id: s for s in c.config().sources}
@@ -1345,6 +1351,7 @@ EVENT_ICONS = {
     "display_down": "display_on", "display_ok": "display_on",
     "password_changed": "lock", "token_renewed": "key",
     "backup_restored": "storage",
+    "query_error": "cards", "query_ok": "cards",
 }
 
 
@@ -1360,6 +1367,11 @@ def _event_text(lang: str, event: dict[str, Any]) -> tuple[str, str]:
         text = tr("event_source_error", name=data.get("name", ""))
     elif kind == "source_ok":
         text = tr("event_source_ok", name=data.get("name", ""))
+    elif kind == "query_error":
+        detail = str(data.get("message") or "")
+        text = tr("event_query_error", name=data.get("name", ""))
+    elif kind == "query_ok":
+        text = tr("event_query_ok", name=data.get("name", ""))
     elif kind == "update_started":
         text = tr("event_update_started", version=data.get("version", ""))
     elif kind == "update_ok":

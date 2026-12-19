@@ -620,3 +620,35 @@ def test_previous_while_the_next_picture_loads_keeps_the_current_one_a_full_turn
     assert app.next_change > time.monotonic() + app.cfg.slideshow.interval_s - 2
     assert loading in app.prefetched  # not loaded twice when it comes
     gate.set()
+
+
+def test_the_info_card_shows_top_right_while_its_time_is_on(app, paths):
+    """ADR 0059: the display draws the text the server wrote for the card that is on."""
+    from pishow import infocards
+
+    run(app)
+    cfg = config.load(paths.config_file)
+    cfg.cards = [config.Card(id="w", name="W", text="x", schedule_weekdays="00:00-00:00",
+                             schedule_weekend="00:00-00:00")]
+    config.save(cfg, paths.config_file)
+    infocards.write(paths.data_dir, "w", "# Wetter\n**21 °C**")
+    app.handle({"cmd": "reload"})
+    run(app)
+    assert app.card_image is not None
+    box, (x, y) = app.card_image
+    assert x + box.width < 320 and y < 30  # top right, inside the margins
+    inside = (x + box.width // 2, y + 3)
+    on_screen = app.screen.surface.get_at(inside)
+    under = app.frame_plain.get_at(inside)
+    assert sum(on_screen[:3]) < sum(under[:3])  # the dark box is over the picture
+    infocards.write(paths.data_dir, None, "")  # no card any more
+    app._check_card()
+    run(app)
+    assert app.card_image is None
+    assert app.screen.surface.get_at(inside)[:3] == under[:3]
+    cfg.display.rotation = 90
+    config.save(cfg, paths.config_file)
+    infocards.write(paths.data_dir, "w", "- turned")
+    app.handle({"cmd": "reload"})
+    run(app)
+    assert app.card_image is not None

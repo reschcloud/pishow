@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('add_query') if is_new else query.id }} · pishow{% endblock %}
+{% block content %}
+{{ m.back('/settings/cards#queries', t('s_cards')) }}
+<h1>{% if is_new %}{{ t('add_query') }}{% else %}{{ t('query') }} <code>{{ query.id }}</code>{% endif %}</h1>
+{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{{ m.error_summary(fields | selectattr('error') | list) }}
+<form {{ no_pm }} method="post" action="{{ '/settings/queries/new' if is_new else '/settings/queries/' ~ query.id }}" class="card form">
+  {% for f in fields %}{{ m.field(f, 'query', has_password=has_secret, topic='infocards') }}{% endfor %}
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% if not is_new %}
+<section class="card" id="answer">
+  <h2>{{ t('query_answer') }} {{ m.info(t('query_answer_help'), 'infocards') }}</h2>
+  <div class="actions">
+    <form {{ no_pm }} method="post" action="/settings/queries/{{ query.id }}/test"><button type="submit">{{ icon('test') }}<span>{{ t('query_test') }}</span></button></form>
+  </div>
+  {% if last %}
+  {% if last.ok %}<p class="banner ok" role="status"{% if tested %} data-flash{% endif %}>{{ icon('check') }} <span>{{ t('query_answered', status=last.status) }} · <time data-local="{{ last_at }}">{{ last_at }}</time></span></p>
+  {% else %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('query_failed') }}: <code>{{ last.error }}</code> · <time data-local="{{ last_at }}">{{ last_at }}</time></span></p>{% endif %}
+  {% if last.ok and (last['values'] or last.value_errors) %}
+  <h3>{{ t('f_query_values') }}</h3>
+  <table class="values">
+    <tbody>
+    {% for name, value in last['values'].items() %}<tr><td><code>{{ '{{ ' ~ query.id ~ '.' ~ name ~ ' }}' }}</code></td><td>{{ value }}</td></tr>{% endfor %}
+    {% for name, error in last.value_errors.items() %}<tr><td><code>{{ '{{ ' ~ query.id ~ '.' ~ name ~ ' }}' }}</code></td><td>{{ m.badge('err', error) }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if last.ok and paths %}
+  <details{% if tested %} open{% endif %}>
+    <summary>{{ t('query_paths') }}</summary>
+    <p class="help">{{ t('query_paths_help') }}</p>
+    <table class="values paths">
+      <tbody>{% for path, value in paths %}<tr><td><code>{{ path }}</code></td><td><code>{{ value }}</code></td></tr>{% endfor %}</tbody>
+    </table>
+    {% if cut %}<p class="muted">{{ t('query_paths_cut') }}</p>{% endif %}
+  </details>
+  {% elif last.ok %}
+  <details{% if tested %} open{% endif %}><summary>{{ t('query_text') }}</summary><pre class="log">{{ text_excerpt }}</pre></details>
+  {% endif %}
+  {% else %}<p class="muted">{{ t('query_not_asked') }}</p>{% endif %}
+</section>
+<section class="card">
+  <h2>{{ t('delete_query') }} {{ m.info(t('delete_query_help'), 'infocards') }}</h2>
+  {% if used_by %}<p class="help">{{ t('query_used_by') }} {% for c in used_by %}<a href="/settings/cards/{{ c.id }}">{{ c.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  <form {{ no_pm }} method="post" action="/settings/queries/{{ query.id }}/delete" data-confirm="{{ t('delete_confirm', name=query.id) }}">
+    <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

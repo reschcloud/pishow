@@ -1228,7 +1228,8 @@ def test_password_managers_only_see_sign_in_fields(client, tmp_path, monkeypatch
         "files": ("up.jpg", make_jpeg(tmp_path / "up" / "up.jpg").read_bytes(), "image/jpeg")})
     pages = ["/", "/settings", "/settings/system", "/settings/sources",
              "/settings/slideshow", "/settings/overlay", "/settings/display",
-             "/settings/sources/local", "/settings/wifi", "/settings/uploads"]
+             "/settings/sources/local", "/settings/wifi", "/settings/uploads",
+             "/settings/cards", "/settings/cards/new", "/settings/queries/new"]
     pages += [f"/settings/sources/new?type={ty}" for ty in SOURCE_FIELDS]
     form_markers = ('autocomplete="off"', 'data-lpignore="true"', 'data-1p-ignore="true"',
                     'data-bwignore="true"', 'data-protonpass-ignore="true"',
@@ -1264,7 +1265,8 @@ def test_only_sign_in_fields_are_password_fields(client):
     from pishow.server.forms import SOURCE_FIELDS
 
     login(client)
-    pages = ["/settings/system", "/settings/wifi", "/settings/sources", "/settings/sources/local"]
+    pages = ["/settings/system", "/settings/wifi", "/settings/sources", "/settings/sources/local",
+             "/settings/queries/new"]
     pages += [f"/settings/sources/new?type={ty}" for ty in SOURCE_FIELDS]
     sign_in = {"current", "password", "password2"}  # the password change on System
     for url in pages:

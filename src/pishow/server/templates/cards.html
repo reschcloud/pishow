@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('s_cards') }} · pishow{% endblock %}
+{% block content %}
+{{ m.back('/settings', t('nav_settings')) }}
+<h1>{{ t('s_cards') }} {{ m.info(t('cards_help'), 'infocards') }}</h1>
+{% if msg %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_' ~ msg) }}</span></p>{% endif %}
+{{ m.error_summary(corner_fields | selectattr('error') | list) }}
+<section class="card">
+  <h2>{{ t('cards_list') }} {{ m.info(t('cards_order_help'), 'infocards') }}</h2>
+  {% if cards %}
+  <ul class="menu reorder">
+    {% for c in cards %}
+    <li>
+      <a href="/settings/cards/{{ c.id }}">{{ icon('cards') }}
+        <span><strong>{{ c.name }}</strong><span class="muted">{{ schedule(c) }}</span></span>
+        <span class="end">{% if active and active.id == c.id %}{{ m.badge('ok', t('card_on_now')) }}{% elif not c.enabled %}{{ m.badge('idle', t('card_off')) }}{% endif %}</span>
+      </a>
+      <form {{ no_pm }} method="post" action="/settings/cards" class="move">
+        <input type="hidden" name="form" value="move"><input type="hidden" name="id" value="{{ c.id }}">
+        <button type="submit" name="dir" value="up" class="ghost icon-only" title="{{ t('move_up') }}" aria-label="{{ t('move_up') }}: {{ c.name }}"{% if loop.first %} disabled{% endif %}>{{ icon('up') }}</button>
+        <button type="submit" name="dir" value="down" class="ghost icon-only" title="{{ t('move_down') }}" aria-label="{{ t('move_down') }}: {{ c.name }}"{% if loop.last %} disabled{% endif %}>{{ icon('down') }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">{{ t('no_cards') }}</p>{% endif %}
+  <div class="actions"><a class="button primary" href="/settings/cards/new">{{ icon('add') }}<span>{{ t('add_card') }}</span></a></div>
+</section>
+{% if active %}
+<section class="card">
+  <h2>{{ t('card_now', name=active.name) }}</h2>
+  {% if preview_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('card_template_error') }}: <code>{{ preview_error }}</code></span></p>
+  {% else %}<div class="card-preview"><div class="infocard">{{ preview }}</div></div>{% endif %}
+</section>
+{% endif %}
+<section class="card" id="queries">
+  <h2>{{ t('queries') }} {{ m.info(t('queries_help'), 'infocards') }}</h2>
+  {% if query_rows %}
+  <ul class="menu">
+    {% for r in query_rows %}
+    <li><a href="/settings/queries/{{ r.query.id }}">{{ icon('query') }}
+      <span><strong><code>{{ r.query.id }}</code></strong><span class="muted">{{ r.host }} · {{ t('every_n_min', n=r.query.interval_min) }}</span></span>
+      <span class="end">{% if r.last and r.last.ok %}{{ m.badge('ok', t('query_ok')) }}{% elif r.last %}{{ m.badge('err', t('query_failed')) }}{% endif %}</span></a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">{{ t('no_queries') }}</p>{% endif %}
+  <div class="actions"><a class="button" href="/settings/queries/new">{{ icon('add') }}<span>{{ t('add_query') }}</span></a></div>
+</section>
+<form {{ no_pm }} method="post" action="/settings/cards#corner" class="card form" id="corner">
+  <h2>{{ t('cards_corner') }} {{ m.info(t('cards_corner_help'), 'infocards') }}</h2>
+  <input type="hidden" name="form" value="corner">
+  {% for f in corner_fields %}{{ m.field(f, 'infocard') }}{% endfor %}
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% endblock %}

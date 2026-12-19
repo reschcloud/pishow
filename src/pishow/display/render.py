@@ -271,6 +271,114 @@ def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
     return box, (margin_x, h - margin_y - box_h)
 
 
+def _wrap(runs: list[tuple[str, bool]], fonts: tuple[Any, Any], width: int
+          ) -> list[list[tuple[str, bool]]]:
+    """Runs of (text, bold) broken into lines no wider than ``width``."""
+    words: list[tuple[str, bool]] = []  # each word keeps the space before it
+    for text, bold in runs:
+        for i, part in enumerate(text.split(" ")):
+            words.append(((" " if i else "") + part, bold))
+    lines: list[list[tuple[str, bool]]] = [[]]
+    used = 0.0
+    for text, bold in words:
+        f = fonts[1] if bold else fonts[0]
+        if not text:
+            continue
+        w = f.getlength(text)
+        if lines[-1] and used + w > width:
+            text = text.lstrip()
+            w = f.getlength(text)
+            lines.append([])
+            used = 0.0
+        while w > width and len(text) > 1:  # a word longer than the line: break it
+            cut = len(text)
+            while cut > 1 and f.getlength(text[:cut]) > width - used:
+                cut -= 1
+            lines[-1].append((text[:cut], bold))
+            text = text[cut:]
+            w = f.getlength(text)
+            lines.append([])
+            used = 0.0
+        lines[-1].append((text, bold))
+        used += w
+    return [ln for ln in lines if ln] or [[]]
+
+
+def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: float,
+             background_pct: int, margin_pct: tuple[float, float] = (6.0, 8.0),
+             font_name: str = "") -> tuple[Image.Image, tuple[int, int]] | None:
+    """An info card (ADR 0059) as an RGBA image and its place: always in the top-right
+    corner. ``lines``: ``infocards.parse``; ``width_pct``: the widest the card gets, in %
+    of the width; it is narrower when its lines are short. Lines that do not fit into
+    the height are left out."""
+    if not lines:
+        return None
+    w, h = size
+    px = max(12, round(h * size_pct / 100))
+    margin_x, margin_y = margins(size, margin_pct)
+    pad_x, pad_y = round(px * 0.8), round(px * 0.5)
+    max_w = max(4 * px, min(round(w * width_pct / 100), w - 2 * margin_x))
+    max_h = h - 2 * margin_y
+    background = max(0, min(100, background_pct)) / 100
+    scale = {"h1": 1.35, "h2": 1.15}
+    bullet = "•  "
+    # (kind, fonts, y offset, height, x indent, parts)
+    rows: list[tuple[str, tuple[Any, Any], int, int, int, list[tuple[str, bool]]]] = []
+    y, used_w = pad_y, 0
+    text_w = max_w - 2 * pad_x
+    for line in lines:
+        size_px = round(px * scale.get(line.kind, 1))
+        heading = line.kind in scale
+        fonts = (overlay_font(font_name, heading, size_px), overlay_font(font_name, True, size_px))
+        lh = _line_height(fonts[0])
+        if line.kind == "gap":
+            y += round(lh * 0.5)
+            continue
+        if line.kind == "hr":
+            if y + round(lh * 0.6) > max_h - pad_y:
+                break
+            rows.append(("hr", fonts, y, round(lh * 0.6), 0, []))
+            y += round(lh * 0.6)
+            continue
+        indent = round(fonts[0].getlength(bullet)) if line.kind == "li" else 0
+        wrapped = _wrap(line.runs, fonts, text_w - indent)
+        if y + lh > max_h - pad_y:
+            break
+        for i, parts in enumerate(wrapped):
+            if y + lh > max_h - pad_y:
+                break
+            rows.append((line.kind if i == 0 else "more", fonts, y, lh, indent, parts))
+            used_w = max(used_w, indent + round(sum(
+                (fonts[1] if b else fonts[0]).getlength(t) for t, b in parts)))
+            y += lh
+    if not rows:
+        return None
+    box_w = min(max_w, used_w + 2 * pad_x)
+    box_h = y + pad_y
+    box = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(box)
+    if background > 0:
+        draw.rounded_rectangle((0, 0, box_w - 1, box_h - 1), radius=round(px * 0.6),
+                               fill=(0, 0, 0, round(255 * background)))
+    for kind, fonts, top, lh, indent, parts in rows:
+        if kind == "hr":
+            mid = top + lh // 2
+            draw.line((pad_x, mid, box_w - pad_x, mid), fill=MUTED, width=max(1, px // 12))
+            continue
+        x = pad_x
+        targets = [(2, 2, (0, 0, 0, 200))] if background < 0.3 else []
+        targets.append((0, 0, WHITE))
+        for dx, dy, fill in targets:
+            if kind == "li":
+                _text(draw, (x + dx, top + dy), bullet.strip(), fonts[0], fill)
+            cx = x + indent
+            for text, bold in parts:
+                f = fonts[1] if bold else fonts[0]
+                _text(draw, (round(cx) + dx, top + dy), text, f, fill)
+                cx += f.getlength(text)
+    return box, (w - margin_x - box_w, margin_y)
+
+
 @lru_cache(maxsize=8)
 def _adhoc_icon(side: int) -> Image.Image:
     """The white MDI party-popper icon (same pictogram as in the web interface)."""

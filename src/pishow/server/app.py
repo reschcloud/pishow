@@ -23,7 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from pishow import system, updatecheck
 from pishow.paths import PACKAGE_DIR, Paths
-from pishow.server import api, tls, web
+from pishow.server import api, cards_web, tls, web
 from pishow.server.common import https_url, is_secure, render, same_origin
 from pishow.server.core import ConfigConflict, Core
 from pishow.version import VERSION
@@ -138,6 +138,7 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         core.watcher.start()
         core.sampler.start()
         core.usb_keeper.start()
+        core.queries.start()
         system.sd_notify("READY=1")
         log.info("pishow %s server ready", VERSION)
         yield
@@ -145,12 +146,14 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
         core.watcher.stop()
         core.sampler.stop()
         core.usb_keeper.stop()
+        core.queries.stop()
         core.telegram_uploads.stop()
         core.sync.stop()
 
     static = CachedStatic(directory=str(PACKAGE_DIR / "server" / "static"))
     app = Starlette(
-        routes=[*api.routes, *web.routes, Mount("/static", static, name="static")],
+        routes=[*api.routes, *cards_web.routes, *web.routes,
+                Mount("/static", static, name="static")],
         middleware=[
             Middleware(Guard),
             Middleware(GZipMiddleware, minimum_size=1024, compresslevel=6,

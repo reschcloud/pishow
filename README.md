@@ -115,6 +115,10 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   Without a place in the picture, the nearest town to its GPS position, looked up offline.
 - Bottom right a small map of the country with a dot where the picture was taken (from its
   GPS position, offline), or a QR code with the address of the live view.
+- Info cards top right: text in Markdown with values from web APIs, for example the
+  weather, the next waste collection or a sensor of your home automation. Queries work
+  like the REST sensors of Home Assistant (Jinja templates over `value_json`); each card
+  has its own times, one card shows at a time (Settings › Info cards).
 - Live view for the phone: the current picture with date, place, camera and source,
   previous / pause / next / screen off, and the recently shown pictures as a list with
   the start and end of ad-hoc sessions. It follows the frame in real time and shows at
@@ -157,7 +161,8 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   the host name).
 - A help page in the web interface (Help in the menu) explains every setting.
 - German and English, light and dark theme. Nothing is loaded from the internet except
-  the optional daily update check; Telegram messages only when you set them up.
+  the optional daily update check; Telegram messages and the queries of info cards only
+  when you set them up.
 
 ## Configuration
 

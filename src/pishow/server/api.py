@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from pishow import cache, db, geo, selfupdate, system, updatecheck, uploads
+from pishow import cache, db, geo, infocards, selfupdate, system, updatecheck, uploads
 from pishow import config as config_mod
 from pishow.indexer import PREVIEW_FROM, preview_path
 from pishow.server.common import core, frame_name, require
@@ -84,6 +84,17 @@ async def status_data(request: Request) -> dict[str, Any]:
 async def status(request: Request) -> Response:
     require(request, "view")
     return JSONResponse(await status_data(request))
+
+
+async def active_card(request: Request) -> Response:
+    """The info card the frame shows now (ADR 0059): its Markdown with the values in it."""
+    require(request, "view")
+    c = core(request)
+    cfg = c.config()
+    text = infocards.shown_text(cfg, infocards.read(c.paths.data_dir))
+    card = infocards.active_card(cfg) if text else None
+    return JSONResponse({"id": card.id if card else None, "name": card.name if card else None,
+                         "text": text, "html": str(infocards.to_html(text))})
 
 
 async def control(request: Request) -> Response:
@@ -548,6 +559,7 @@ async def healthz(request: Request) -> Response:
 routes = [
     Route("/healthz", healthz),
     Route("/api/v1/status", status),
+    Route("/api/v1/cards/active", active_card),
     Route("/api/v1/events", events),
     Route("/api/v1/slideshow/show", show, methods=["POST"]),
     Route("/api/v1/slideshow/{action}", control, methods=["POST"]),

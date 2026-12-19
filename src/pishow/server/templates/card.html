@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('add_card') if is_new else card.name }} · pishow{% endblock %}
+{% block content %}
+{{ m.back('/settings/cards', t('s_cards')) }}
+<h1>{% if is_new %}{{ t('add_card') }}{% else %}{{ card.name }}{% endif %}</h1>
+{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{% if on_now %}<p class="banner info" role="status">{{ icon('info') }} <span>{{ t('card_shown_now') }}</span></p>{% endif %}
+{{ m.error_summary(fields | selectattr('error') | list) }}
+{% if template_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('card_template_error') }}: <code>{{ template_error }}</code></span></p>{% endif %}
+<form {{ no_pm }} method="post" action="{{ '/settings/cards/new' if is_new else '/settings/cards/' ~ card.id }}" class="card form">
+  {% for f in fields %}{{ m.field(f, 'card', topic='infocards') }}{% endfor %}
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% if not is_new %}
+<section class="card">
+  <h2>{{ t('card_preview') }} {{ m.info(t('card_preview_help'), 'infocards') }}</h2>
+  {% if preview_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('card_template_error') }}: <code>{{ preview_error }}</code></span></p>
+  {% elif preview %}<div class="card-preview"><div class="infocard">{{ preview }}</div></div>
+  {% else %}<p class="muted">{{ t('card_preview_empty') }}</p>{% endif %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>{{ t('card_values') }} {{ m.info(t('card_values_help'), 'infocards') }}</h2>
+  {% if values %}
+  <table class="values">
+    <thead><tr><th>{{ t('card_value_name') }}</th><th>{{ t('card_value_now') }}</th></tr></thead>
+    <tbody>
+    {% for row in values %}
+      {% for name, value in row['values'] %}<tr><td><code>{{ '{{ ' ~ name ~ ' }}' }}</code></td><td>{{ value or '–' }}</td></tr>{% endfor %}
+      <tr><td><code>{{ '{{ ' ~ row['query'].id ~ '.json… }}' }}</code></td><td class="muted"><a href="/settings/queries/{{ row['query'].id }}#answer">{{ t('card_value_answer') }}</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">{{ t('no_queries') }} <a href="/settings/queries/new">{{ t('add_query') }}</a></p>{% endif %}
+</section>
+{% if not is_new %}
+<section class="card">
+  <h2>{{ t('delete_card') }}</h2>
+  <form {{ no_pm }} method="post" action="/settings/cards/{{ card.id }}/delete" data-confirm="{{ t('delete_confirm', name=card.name) }}">
+    <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

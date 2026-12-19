@@ -56,6 +56,7 @@ def export(cfg: Config, creds: Credentials | None = None,
                 "api_token": creds.api_token,
                 "telegram_token": creds.telegram_token,
                 "source_passwords": dict(creds.source_passwords),
+                "query_secrets": dict(creds.query_secrets),
             },
         }
         data = _encrypt(payload, password)
@@ -111,6 +112,11 @@ def _read_secrets(raw: dict[str, Any]) -> dict[str, Any]:
             not isinstance(k, str) or not isinstance(v, str) for k, v in passwords.items()):
         raise BackupError("invalid_file")
     out["source_passwords"] = dict(passwords)
+    query_secrets = raw.get("query_secrets", {})  # older backups have none
+    if not isinstance(query_secrets, dict) or any(
+            not isinstance(k, str) or not isinstance(v, str) for k, v in query_secrets.items()):
+        raise BackupError("invalid_file")
+    out["query_secrets"] = dict(query_secrets)
     return out
 
 

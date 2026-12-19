@@ -32,6 +32,7 @@ same origin; requests with a token are not checked for that.
 |---|---|---|---|
 | GET | `/status` | view | `version`, `name` (of this frame: setting or host name), `display` (see below), `image` (the picture on screen, like `/images/{id}`), `sync.running` (source id or null), `index` |
 | GET | `/events` | view | Server-sent events: `event: status` with the same body as `/status`, within about 0.5 s whenever picture, pause, display power, sync state or reachability of a source change (`retry: 2000`); the event `id` is a short name of that state |
+| GET | `/cards/active` | view | the info card on the screen (ADR 0059): `id`, `name` (null: none), `text` (Markdown with the values filled in), `html` (the same, escaped HTML) |
 | GET | `/healthz` (no prefix) | – | `{"ok": true}` when the server runs |
 
 `display`: `ok` (false: the display process does not answer), `image_id`, `shown_at`
@@ -74,7 +75,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 | Method | Path | Level | Effect |
 |---|---|---|---|
 | GET | `/config` | admin | the whole configuration (without passwords) |
-| PUT | `/config` | admin | replace keys of the given sections, e.g. `{"slideshow": {"interval_s": 60}}`; `422` with `field` and `error` for invalid values |
+| PUT | `/config` | admin | replace keys of the given sections, e.g. `{"slideshow": {"interval_s": 60}}`; lists (`sources`, `cards`, `queries`) are replaced as a whole; `422` with `field` and `error` for invalid values. Secrets of queries are set only in the web interface |
 | GET | `/sources` | admin | sources with picture counts and the last sync; `enabled`: the slideshow shows the source and the frame syncs it (Settings › Slideshow) |
 | POST | `/sources/{id}/sync` | admin | synchronize (remote) or re-read (local) now |
 | POST | `/index/rescan` | admin | re-read all sources |

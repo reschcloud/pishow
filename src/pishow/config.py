@@ -61,6 +61,13 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # Telegram chat IDs: numbers (groups negative) or @channelname, separated by commas
 _CHAT_IDS = re.compile(r"^\s*((-?\d{1,20}|@[A-Za-z0-9_]{5,32})\s*(,\s*|$))*$")
 _LABEL = re.compile(r"^[^\x00-\x1f\x7f]{0,40}$")  # one line, at most 40 characters
+# a query's name is a variable in the templates of the info cards (ADR 0059)
+_QUERY_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+# names the templates of the info cards already use
+RESERVED_NAMES = frozenset({"now", "secret", "value", "value_json", "json", "iif", "none",
+                            "true", "false", "loop", "range", "dict", "lang"})
+MAX_CARD_TEXT = 4000  # characters of a card's text
+MAX_QUERY_VALUES = 20
 
 
 def _choice(*values: Any) -> dict[str, Any]:
@@ -221,6 +228,48 @@ class Notify:
         return [c.strip() for c in self.chat_ids.split(",") if c.strip()]
 
 
+@dataclass
+class InfoCard:
+    """The box of the info cards in the top-right corner (ADR 0059)."""
+    margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
+    margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
+    width_pct: int = field(default=30, metadata=_range(15, 60))  # of the width
+    size_pct: float = field(default=2.5, metadata=_range(1, 10))  # text, of the height
+    background_pct: int = field(default=50, metadata=_range(0, 100))
+
+
+@dataclass
+class Card:
+    """An info card: Markdown with template values, shown by its schedule (ADR 0059)."""
+    id: str = field(default="", metadata={"pattern": _ID})
+    name: str = field(default="", metadata={"pattern": _LABEL})
+    enabled: bool = True
+    text: str = ""
+    schedule_weekdays: str = "06:00-22:00"
+    schedule_weekend: str = "07:00-22:00"
+
+
+@dataclass
+class Query:
+    """A GET request whose answer gives values to the info cards, like a REST sensor of
+    Home Assistant (ADR 0059). The secret is in credentials.toml."""
+    id: str = field(default="", metadata={"pattern": _QUERY_ID})
+    url: str = ""
+    headers: str = ""  # "Name: value" per line; may hold {{ secret }}
+    interval_min: int = field(default=30, metadata=_range(MIN_INTERVAL_MIN, 1440))
+    verify_tls: bool = True
+    # "name = {{ template }}" per line; the template sees value_json and value
+    values: str = ""
+
+    def value_lines(self) -> list[tuple[str, str]]:
+        out = []
+        for line in self.values.splitlines():
+            if "=" in line and line.strip():
+                name, template = line.split("=", 1)
+                out.append((name.strip(), template.strip()))
+        return out
+
+
 def sorted_sources(sources: Any) -> list[Source]:
     """Picture sources in alphabetical order of their names."""
     return sorted(sources, key=lambda s: s.name.casefold())
@@ -234,10 +283,19 @@ class Config:
     companion: Companion = field(default_factory=Companion)
     system: System = field(default_factory=System)
     notify: Notify = field(default_factory=Notify)
+    infocard: InfoCard = field(default_factory=InfoCard)
     sources: list[Source] = field(default_factory=list)
+    queries: list[Query] = field(default_factory=list)
+    cards: list[Card] = field(default_factory=list)  # in this order the first one wins
 
     def source(self, source_id: str) -> Source | None:
         return next((s for s in self.sources if s.id == source_id), None)
+
+    def query(self, query_id: str) -> Query | None:
+        return next((q for q in self.queries if q.id == query_id), None)
+
+    def card(self, card_id: str) -> Card | None:
+        return next((c for c in self.cards if c.id == card_id), None)
 
     def is_address(self, source_id: str) -> bool:
         """A picture address (webcam, file on the web): loaded on demand (ADR 0033)."""
@@ -396,7 +454,8 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
         data = {**data, "sources": []}
     data = _legacy(data, strict)
     cfg = Config()
-    for section in ("slideshow", "overlay", "display", "companion", "system", "notify"):
+    for section in ("slideshow", "overlay", "display", "companion", "system", "notify",
+                    "infocard"):
         raw = data.get(section)
         if isinstance(raw, dict):
             cls = type(getattr(cfg, section))
@@ -419,6 +478,28 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
             continue
         seen.add(src.id)
         cfg.sources.append(src)
+    for key, cls, check in (("queries", Query, validate_query), ("cards", Card, validate_card)):
+        raw_items = data.get(key) or []
+        if not isinstance(raw_items, list):
+            if strict:
+                raise ConfigError(key, "invalid")
+            raw_items = []
+        ids: set[str] = set()
+        for i, raw in enumerate(raw_items):
+            if not isinstance(raw, dict):
+                if strict:
+                    raise ConfigError(f"{key}.{i}", "invalid")
+                continue
+            try:
+                item = _build(cls, raw, f"{key}.{i}.", strict=True)
+                check(item, ids)
+            except ConfigError as exc:
+                if strict:
+                    raise
+                log.warning("config: %s %s skipped – %s", key, raw.get("id", i), exc)
+                continue
+            ids.add(item.id)
+            getattr(cfg, key).append(item)
     show = data.get("slideshow")
     chosen = show.get("sources") if isinstance(show, dict) else None
     if isinstance(chosen, list) and chosen:  # older: a choice of its own (ADR 0032)
@@ -480,6 +561,46 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
         raise ConfigError("host", "required")
     if src.type == "smb" and not src.share:
         raise ConfigError("share", "required")
+
+
+def _http_url(url: str) -> bool:
+    try:
+        parts = urlsplit(url.strip())
+        return parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0
+    except ValueError:
+        return False
+
+
+def validate_query(query: Query, existing_ids: set[str]) -> None:
+    if not _QUERY_ID.match(query.id) or query.id in RESERVED_NAMES:
+        raise ConfigError("id", "invalid_query_name")
+    if query.id in existing_ids:
+        raise ConfigError("id", "duplicate_id")
+    # the address may hold {{ secret }}: only its start is checked here
+    if not _http_url(re.sub(r"\{\{.*?\}\}", "x", query.url)):
+        raise ConfigError("url", "invalid_url")
+    for line in query.headers.splitlines():
+        name = line.split(":", 1)[0].strip()
+        if line.strip() and (":" not in line or not re.match(r"^[A-Za-z0-9-]{1,64}$", name)):
+            raise ConfigError("headers", "invalid_headers")
+    lines = [ln for ln in query.values.splitlines() if ln.strip()]
+    names = set()
+    for line in lines:
+        name = line.split("=", 1)[0].strip() if "=" in line else ""
+        if not _QUERY_ID.match(name) or name in RESERVED_NAMES or name in names:
+            raise ConfigError("values", "invalid_values")
+        names.add(name)
+    if len(lines) > MAX_QUERY_VALUES:
+        raise ConfigError("values", "invalid_values")
+
+
+def validate_card(card: Card, existing_ids: set[str]) -> None:
+    if not _ID.match(card.id):
+        raise ConfigError("id", "invalid_id")
+    if card.id in existing_ids:
+        raise ConfigError("id", "duplicate_id")
+    if len(card.text) > MAX_CARD_TEXT:
+        raise ConfigError("text", "too_long")
 
 
 def load(path: Path) -> Config:

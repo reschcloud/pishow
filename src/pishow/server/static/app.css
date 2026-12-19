@@ -372,6 +372,26 @@ details:not(.advanced):not(.more)[open] > summary::after { transform: rotate(90d
 .runs { width: 100%; border-collapse: collapse; margin: 1rem 0 .5rem; }
 .runs th { text-align: left; color: var(--muted); font-weight: var(--fw); }
 .runs td, .runs th { padding: .35rem .25rem; border-bottom: 1px solid var(--line); }
+/* info cards (ADR 0059): the order of the cards, the values of the queries, the preview
+   on a sky like the drawing of the picture info; the card is white on black as on the frame */
+.menu.reorder li { display: flex; align-items: center; gap: .25rem; }
+.menu.reorder li > a { flex: 1 1 auto; min-width: 0; }
+.menu.reorder .move { display: flex; gap: .15rem; flex: none; }
+.values { width: 100%; border-collapse: collapse; margin: .5rem 0; }
+.values td, .values th { padding: .35rem .25rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.values th { color: var(--muted); font-weight: var(--fw); }
+.values.paths td:first-child { width: 60%; }
+.card-preview { display: flex; justify-content: flex-end; padding: 1rem; border-radius: var(--radius-ctl);
+  background: linear-gradient(var(--sky-1), var(--sky-2)); }
+.infocard { background: rgba(0, 0, 0, .55); color: #fff; border-radius: .6rem; padding: .5rem .8rem;
+  max-width: min(100%, 22rem); line-height: 1.35; overflow-wrap: anywhere; }
+.infocard p { margin: 0; }
+.infocard .h1 { font-size: 1.3em; font-weight: 700; }
+.infocard .h2 { font-size: 1.12em; font-weight: 700; }
+.infocard ul { margin: 0; padding-left: 1.2em; }
+.infocard hr { border: 0; border-top: 1px solid #c8c8c8; margin: .4rem 0; }
+.infocard .gap { height: .5em; }
+.live-card { margin: .75rem 0; max-width: 100%; }
 .diagram { margin: 0 0 1rem; max-width: 560px; }
 .diagram svg { display: block; width: 100%; height: auto; }
 .diagram .screen { stroke: var(--line); stroke-width: 1; }

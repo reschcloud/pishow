@@ -85,6 +85,12 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   picture with its GPS point from `geodata/shapes.tsv` (Natural Earth, built by
   `tools/countries.py`). Fixed places: text bottom left, map or QR code
   (`overlay.corner`) bottom right, ad-hoc badge top left; only distances are settings.
+- **Info cards** (`infocards.py`, `queries.py`, ADR 0059): the top-right corner shows
+  the first card of `config.cards` whose schedule is on. Its text is Markdown with Jinja
+  templates over `config.queries` (GET requests like REST sensors of Home Assistant,
+  secrets in `credentials.toml`). The server's thread `queries.Queries` asks them, renders
+  the card in Jinja's sandbox and writes `card.json`; the display draws it
+  (`render.card_box`). Pages in `server/cards_web.py`.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
   fails/works again, card almost full, display down, automatic update starts, update
   result) in the six-line
@@ -231,6 +237,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   only there: managers ignore those attributes for password fields, so other secrets
   (source and WLAN passwords, tokens) are text fields with `class="secret keeper-ignore"`
   and `{{ secret_input }}`.
+- Templates of info cards and queries run only in Jinja's `SandboxedEnvironment`, in the
+  server, never in the display loop; values of a query go into a card escaped
+  (`infocards.escape_md`). Queries are GET only; never log or show an address with its
+  secret filled in (ADR 0059).
 - Strict CSP: no inline scripts or `style` attributes in templates; JS goes into
   `static/app.js`, which only enhances pages that also work without it.
 - Forms that change something and reload the page answer a successful POST with a redirect
@@ -314,8 +324,8 @@ ADRs live in [`docs/adr/`](docs/adr/README.md), template `docs/adr/template.md`.
 - UI follows the shared design principles (ADR 0005) with the accent British racing green
   (ADR 0012); new colors need a token for both themes.
 - The browser loads nothing from third parties; the server fetches only what it needs and
-  sends nothing that identifies the installation (exception: Telegram messages, only
-  after the admin set them up, ADR 0023). The bot token is never logged, rendered or
+  sends nothing that identifies the installation (exceptions: Telegram messages and the
+  queries of the info cards, only after the admin set them up, ADR 0023, 0059). The bot token is never logged, rendered or
   returned; error texts show only the HTTP status or the exception type.
 - Never commit `.env` or other secrets (API keys, tokens, passwords, private keys,
   certificates), files from `data/` or `backups/`, or real personal data or photos. Use

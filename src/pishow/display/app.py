@@ -25,7 +25,20 @@ from typing import Any
 
 from PIL import Image
 
-from pishow import cache, db, i18n, imaging, ipc, logbook, overlay, schedule, system, uploads, wifi
+from pishow import (
+    cache,
+    db,
+    i18n,
+    imaging,
+    infocards,
+    ipc,
+    logbook,
+    overlay,
+    schedule,
+    system,
+    uploads,
+    wifi,
+)
 from pishow import config as config_mod
 from pishow.paths import Paths
 from pishow.playlist import Playlist, load_candidates
@@ -42,6 +55,7 @@ HOTPLUG_EVERY_S = 5
 SCHEDULE_EVERY_S = 15
 INDEX_EVERY_S = 30
 SETUP_EVERY_S = 5  # how often the display looks whether the WLAN setup network runs
+CARD_EVERY_S = 5  # how often the display looks for a new text of the info card
 OPEN_RETRY_S = 10
 POWER_SETTLE_S = 8  # a TV needs this long to switch; later switches wait for it
 EDGE_PREVIEW_S = 120  # the test picture for the covered edges stays this long
@@ -130,6 +144,12 @@ class DisplayApp:
         self.setup_ap: dict[str, Any] = {}  # the WLAN setup network while it runs
         self.power_switched = -1e9  # monotonic time of the last switch of the screen
         self.edge_preview: tuple[tuple[int, int, int, int], float] | None = None
+        # the info card in the top-right corner (ADR 0059): its text, the image and place
+        # on the upright picture, and the surface for the screen made from them
+        self.card_text = ""
+        self.card_image: tuple[Image.Image, tuple[int, int]] | None = None
+        self._card_file: tuple[float, dict[str, Any] | None] = (-1.0, None)
+        self._card_surface: tuple[Any, Any] | None = None  # (key, (surface, place))
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -416,6 +436,7 @@ class DisplayApp:
         self.next_change = self.shown_at + self.cfg.slideshow.interval_s
         self._update_dim()
         self._update_power()
+        self._check_card(force=True)
         self.needs_redraw = True
 
     # ------------------------------------------------------------------ preparing images
@@ -680,7 +701,7 @@ class DisplayApp:
             new = self._visible_frame(copy=True)
             if new is not None:
                 self._fade(old, new)
-        self._blit(self._visible_frame())
+        self._blit(self._visible_frame(), card=True)
         self._record(prepared.image_id)
 
     def _rerender_current(self) -> None:
@@ -715,18 +736,69 @@ class DisplayApp:
         overlay.set_alpha(alpha)
         return overlay
 
-    def _blit(self, frame: Any) -> None:
+    def _blit(self, frame: Any, card: bool = False) -> None:
         import pygame
 
         if frame is None or self.screen.surface is None:
             return
         self.screen.surface.fill((0, 0, 0))
         self.screen.surface.blit(frame, (0, 0))
+        if card:
+            self._blit_card(self.screen.surface)
         shade = self._dim_overlay(self.screen.surface.get_size())
         if shade is not None:
             self.screen.surface.blit(shade, (0, 0))
         pygame.display.flip()
         self.needs_redraw = False
+
+    # ------------------------------------------------------------------ info card
+    def _check_card(self, force: bool = False) -> None:
+        """Read the card the server wrote (card.json) and draw it again when its text,
+        the settings or the screen changed (ADR 0059)."""
+        path = self.paths.data_dir / infocards.CARD_FILE
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        if mtime != self._card_file[0]:
+            self._card_file = (mtime, infocards.read(self.paths.data_dir) if mtime else None)
+        text = infocards.shown_text(self.cfg, self._card_file[1])
+        if text == self.card_text and not force:
+            return
+        self.card_text = text
+        self.card_image = None
+        self._card_surface = None
+        if text.strip() and min(self.screen.size) > 0:
+            from .render import card_box, inner_area
+
+            size = self._logical_size()
+            inner, offset = inner_area(size, self.cfg.display.edges())
+            ic = self.cfg.infocard
+            try:
+                drawn = card_box(infocards.parse(text), inner, ic.width_pct, ic.size_pct,
+                                 ic.background_pct, (ic.margin_x_pct, ic.margin_y_pct),
+                                 self.cfg.overlay.font)
+            except Exception:  # the picture is fine: show it without the card
+                log.exception("info card")
+                drawn = None
+            if drawn is not None:
+                box, (x, y) = drawn
+                self.card_image = (box, (x + offset[0], y + offset[1]))
+        self.needs_redraw = True
+
+    def _blit_card(self, surface: Any) -> None:
+        if self.card_image is None or self.current is None:
+            return
+        from .render import oriented, rotate_rect, to_surface
+
+        rotation = self.cfg.display.rotation
+        key = (id(self.card_image), rotation, surface.get_size())
+        if self._card_surface is None or self._card_surface[0] != key:
+            box, (x, y) = self.card_image
+            place = rotate_rect((x, y, box.width, box.height), self._logical_size(), rotation)
+            self._card_surface = (key, (oriented(to_surface(box), rotation), place[:2]))
+        card, place = self._card_surface[1]
+        surface.blit(card, place)
 
     def _fade(self, old: Any, new: Any) -> None:
         import pygame
@@ -743,6 +815,7 @@ class DisplayApp:
             new.set_alpha(round(255 * progress))
             surface.blit(old, (0, 0))
             surface.blit(new, (0, 0))
+            self._blit_card(surface)
             if shade is not None:
                 surface.blit(shade, (0, 0))
             pygame.display.flip()
@@ -1002,6 +1075,7 @@ class DisplayApp:
             self._drop_prefetch()
         if self.current:
             self._rerender_current()
+        self._check_card(force=True)  # another screen: another size and place
         self.needs_redraw = True
         return True
 
@@ -1163,8 +1237,10 @@ class DisplayApp:
         if self.overlay_visible and now >= self.overlay_until:
             self.overlay_visible = False
             self.needs_redraw = True
+        if self._every("card", CARD_EVERY_S):
+            self._check_card()
         if self.needs_redraw:
-            self._blit(self._visible_frame())
+            self._blit(self._visible_frame(), card=True)
 
     def run(self) -> None:
         self.server = ipc.serve(self.paths.display_socket, self.handle)

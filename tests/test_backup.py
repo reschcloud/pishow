@@ -24,7 +24,7 @@ def sample_creds():
     return Credentials(
         admin_password=hash_password("secret123"), api_token="token-123",
         session_key="session-key-must-not-leave", telegram_token="123456:" + "A" * 35,
-        source_passwords={"nas": "nas-password"})
+        source_passwords={"nas": "nas-password"}, query_secrets={"weather": "owm-key-1"})
 
 
 def test_plain_backup_roundtrip_without_secrets():
@@ -42,6 +42,7 @@ def test_encrypted_backup_roundtrip_with_secrets():
     data = backup.export(cfg, creds, "backup-pass")
     raw = data.decode()
     assert "secret123" not in raw and "token-123" not in raw and "nas-password" not in raw
+    assert "owm-key-1" not in raw
     assert "session-key-must-not-leave" not in raw
     obj = json.loads(data)
     assert obj["encrypted"] is True and obj["kdf"] == "scrypt"
@@ -50,7 +51,7 @@ def test_encrypted_backup_roundtrip_with_secrets():
     assert secrets == {
         "admin_password": creds.admin_password, "api_token": creds.api_token,
         "telegram_token": creds.telegram_token,
-        "source_passwords": creds.source_passwords}
+        "source_passwords": creds.source_passwords, "query_secrets": creds.query_secrets}
 
 
 def test_encrypted_backup_needs_the_password_and_detects_changes():

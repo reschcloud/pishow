@@ -34,6 +34,7 @@
     {% if current and current.facts %}
     <div class="now-facts">{% for fact in current.facts %}<span>{{ fact }}</span>{% endfor %}</div>
     {% endif %}
+    {% if card_html and d.ok and d.display_on %}<div class="infocard live-card" aria-label="{{ t('s_cards') }}" role="note">{{ card_html }}</div>{% endif %}
     {% if not current and d.ok and d.image_count == 0 and is_admin %}
     <p><a href="/settings/sources">{{ t('add_source_hint') }}</a></p>
     {% endif %}

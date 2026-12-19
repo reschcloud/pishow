@@ -8,7 +8,7 @@
   'cache': 'sources', 'cache_gb': 'sources', 'cache_dir': 'sources', 'cache_scale': 'sources',
   'cache_jpeg_quality': 'sources', 'max_file_mb': 'sources',
   'telegram': 'trouble', 'chat_ids': 'trouble'} %}
-{% set SECTION_TOPICS = {'slideshow': 'slideshow', 'overlay': 'overlay', 'display': 'display', 'source': 'sources', 'notify': 'trouble'} %}
+{% set SECTION_TOPICS = {'slideshow': 'slideshow', 'overlay': 'overlay', 'display': 'display', 'source': 'sources', 'notify': 'trouble', 'infocard': 'infocards', 'card': 'infocards', 'query': 'infocards'} %}
 
 {% macro field(f, section, has_password=False, sources=[], variant='', show_when='', options=[], placeholder='', topic='') %}
 {# show_when "name=value&name2=a|b": app.js hides the field unless the form has these values #}

@@ -16,7 +16,9 @@ from starlette.datastructures import FormData
 
 from pishow import config as config_mod
 
-TEXTAREAS = {"template", "exclude"}
+# several lines: the time windows of a schedule are one per line
+TEXTAREAS = {"template", "exclude", "text", "headers", "values", "schedule_weekdays",
+             "schedule_weekend"}
 SOURCE_FIELDS = {
     "local": ["name", "path", "min_rating"],
     "nextcloud_share": ["name", "url", "password", "path", "interval_min",

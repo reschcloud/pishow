@@ -53,6 +53,7 @@ class Credentials:
     session_key: str = ""
     source_passwords: dict[str, str] = field(default_factory=dict)
     telegram_token: str = ""  # bot token for notifications (ADR 0023)
+    query_secrets: dict[str, str] = field(default_factory=dict)  # {{ secret }} (ADR 0059)
 
 
 class CredentialStore:
@@ -94,6 +95,9 @@ class CredentialStore:
             source_passwords={
                 str(k): str(v) for k, v in (data.get("source_passwords") or {}).items()
             },
+            query_secrets={
+                str(k): str(v) for k, v in (data.get("query_secrets") or {}).items()
+            },
         )
         return creds
 
@@ -105,6 +109,7 @@ class CredentialStore:
             "session_key": creds.session_key,
             "source_passwords": creds.source_passwords,
             "telegram_token": creds.telegram_token,
+            "query_secrets": creds.query_secrets,
         }
         write_toml_atomic(self.path, data, mode=0o600)
 
@@ -152,4 +157,13 @@ class CredentialStore:
                 creds.source_passwords.pop(source_id, None)
             else:
                 creds.source_passwords[source_id] = password
+            self.save(creds)
+
+    def set_query_secret(self, query_id: str, secret: str | None) -> None:
+        with self._lock:
+            creds = self.load()
+            if secret is None:
+                creds.query_secrets.pop(query_id, None)
+            else:
+                creds.query_secrets[query_id] = secret
             self.save(creds)
