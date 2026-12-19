@@ -222,6 +222,17 @@ def test_adhoc_session_shows_each_picture_once_then_ends():
         assert pl.next() in {1, 2, 3}
 
 
+def test_adhoc_mode_starts_with_its_own_order_not_the_forward_history():
+    items = [Candidate(i, f"202{i}-01-01T00:00:00", f"a/{i}.jpg", "local") for i in range(1, 5)]
+    pl = Playlist(lambda: items, "sequential")
+    shown = [pl.next() for _ in range(3)]
+    pl.previous()
+    pl.previous()
+    pl.set_adhoc("newest")
+    assert pl.peek_ahead(1) == [4]
+    assert pl.next() == 4 and pl.history == [shown[0], 4]
+
+
 def test_weighted_adhoc_session_does_not_repeat_planned_pictures():
     items = [Candidate(i, None, f"s/{i}", "a" if i <= 3 else "b") for i in range(1, 7)]
     pl = Playlist(lambda: items, "shuffle", rng=random.Random(5), mix="weights",

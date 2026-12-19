@@ -1311,17 +1311,17 @@ async def api_page(request: Request) -> Response:
         host = f"[{host}]"
     http_port = int(os.environ.get("PISHOW_PORT", "80"))
     has_https = request.app.state.https_port is not None
-    base = https_url(request, "/api/v1") if has_https else (
-        f"http://{host}{'' if http_port == 80 else f':{http_port}'}/api/v1")
+    plain = f"http://{host}{'' if http_port == 80 else f':{http_port}'}/api/v1"
+    base = https_url(request, "/api/v1") if has_https else plain
     insecure = "-k " if has_https and not tls.is_custom(core(request).paths) else ""
-    level = cfg.companion.public  # what works over HTTP without the token
+    level = cfg.companion.public  # what works over HTTP without the token (ADR 0053)
     rows = []
     for key, method, path, admin in API_COMMANDS:
         open_level = "view" if method == "GET" else "control"
         anonymous = not admin and LEVELS[level] >= LEVELS[open_level]
         verb = "" if method == "GET" else "-X POST "
         if anonymous:
-            cmd = f"curl {insecure}{verb}{base}{path}"
+            cmd = f"curl {verb}{plain}{path}"
         else:
             cmd = f'curl {insecure}{verb}-H "Authorization: Bearer $TOKEN" {base}{path}'
         rows.append((key, cmd, anonymous))

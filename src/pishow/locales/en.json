@@ -776,7 +776,7 @@
       "id": "security",
       "title": "Sign-in, HTTPS and certificate",
       "text": [
-        "All pages use HTTPS. A visit to http:// goes to https:// automatically. The frame makes its certificate itself. Browsers do not know it, so they warn one time on each device.",
+        "The live view also opens over http:// without a warning. The settings and the sign-in use HTTPS: a visit over http:// goes to https:// automatically. The frame makes its certificate itself. Browsers do not know it, so they warn one time on each device.",
         "To be sure that it is your frame: compare the fingerprint under Settings › System with the fingerprint in the warning of the browser.",
         "Without warning: upload your own certificate under Settings › System, for example from your own certificate authority for the name of the frame."
       ],
@@ -793,7 +793,7 @@
       "title": "API and home automation",
       "text": [
         "With the REST API, scripts and home automation control the frame: next, back, pause, screen on and off, read again, restart, shut down. Settings › API shows the token and the most important commands to copy.",
-        "With the API token (Settings › API), everything is allowed. The API uses only HTTPS. With the certificate of the frame, curl needs -k for this."
+        "Without the token, the API also works over http:// at the level of the live view. With the API token (Settings › API), everything is allowed, but only over HTTPS. With the certificate of the frame, curl needs -k for this."
       ],
       "links": [
         [

@@ -185,7 +185,14 @@ def test_resume_detected(app, monkeypatch):
 
 
 def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
+    import pishow.display.app as display_app
+
     monkeypatch.setattr(app, "_urls", lambda: ["http://192.0.2.10:8080/", "http://f.local/"])
+    monkeypatch.setattr(display_app.system, "ip_addresses", lambda: ["192.0.2.10"])
+    monkeypatch.setenv("PISHOW_PORT", "8080")
+    monkeypatch.setenv("PISHOW_HTTPS_PORT", "8443")
+    app._web_url_at = -1e9
+    assert app._web_url() == "http://192.0.2.10:8080/"  # HTTP for guests (ADR 0053)
     app.cfg.overlay.qr, app.cfg.overlay.qr_position = True, "top-left"
     app.cfg.overlay.qr_margin_x_pct, app.cfg.overlay.qr_margin_y_pct = 2, 3
     run(app)
@@ -400,4 +407,89 @@ def test_adhoc_mode_can_be_stopped_while_its_first_picture_loads(app, monkeypatc
     ended = app.conn.execute(
         "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
     assert ended["ended_at"] and ended["end_reason"] == "stopped"
+    gate.set()
+
+
+def test_adhoc_first_picture_follows_a_changed_plan(app, monkeypatch):
+    """Dropping the prefetch while the first picture loads must not freeze the slideshow,
+    and the picture on screen is the one the history records."""
+    import threading
+
+    run(app)
+    favs = [r["id"] for r in app.conn.execute(
+        "SELECT id FROM images WHERE status = 'ok' ORDER BY id LIMIT 3")]
+    app.conn.execute("UPDATE images SET favorite = 1 WHERE id IN (?, ?, ?)", favs)
+    app.playlist.refresh()
+    gate = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        gate.wait(2)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
+    run(app, 1)
+    first = app._pending_adhoc
+    assert first in favs
+    # settings saved meanwhile: the prefetch is dropped and the plan picks another picture
+    app._drop_prefetch()
+    app.playlist._discard_planned()
+    app.playlist._planned = [next(i for i in favs if i != first)]
+    gate.set()
+    assert wait_for(app, lambda: app.shown_adhoc)
+    assert app.current.image_id == app.playlist.current
+    assert app._pending_adhoc is None
+
+
+def test_adhoc_first_picture_gives_up_after_the_timeout(app, monkeypatch):
+    import threading
+
+    run(app)
+    fav = app.conn.execute("SELECT id FROM images WHERE status = 'ok' LIMIT 1").fetchone()[0]
+    app.conn.execute("UPDATE images SET favorite = 1 WHERE id = ?", (fav,))
+    app.playlist.refresh()
+    gate = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        gate.wait(2)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    shown = app.current.image_id
+    app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
+    run(app, 1)
+    assert app._pending_adhoc == fav
+    app._pending_until = time.monotonic() - 1
+    run(app, 1)
+    assert app._pending_adhoc is None and app.current.image_id == shown
+    assert app.next_change > time.monotonic()  # tried again at the next turn
+    gate.set()
+
+
+def test_screen_updates_while_the_first_adhoc_picture_loads(app, monkeypatch):
+    import threading
+
+    run(app)
+    fav = app.conn.execute("SELECT id FROM images WHERE status = 'ok' LIMIT 1").fetchone()[0]
+    app.conn.execute("UPDATE images SET favorite = 1 WHERE id = ?", (fav,))
+    app.playlist.refresh()
+    gate = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        gate.wait(2)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    app.handle({"cmd": "adhoc", "mode": "favorites", "seconds": 3600})
+    run(app, 1)
+    assert app._pending_adhoc == fav
+    app.overlay_visible = True
+    app.overlay_until = time.monotonic() - 1
+    app.needs_redraw = True
+    run(app, 1)
+    assert app._pending_adhoc == fav
+    assert not app.overlay_visible and not app.needs_redraw
     gate.set()

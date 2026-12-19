@@ -69,7 +69,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (`schedule.sleep_seconds_schedule`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
-  process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, only redirects to HTTPS) and HTTPS (`PISHOW_HTTPS_PORT`,
+  process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, live view and API without token; admin pages redirect to HTTPS, ADR 0053) and HTTPS (`PISHOW_HTTPS_PORT`,
   self-signed certificate from `tls.py` via the `openssl` command, or an uploaded one,
   ADR 0019). `GET /api/v1/events` (server-sent events) drives the live view; one shared
   poller (`api.StatusHub`) keeps one waiting `status` request (long polling, ADR 0031) to
@@ -198,9 +198,13 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   a helper that takes an argument
   validates it itself (only digits, a fixed range). Never let the pishow user write files
   that root reads as configuration (apt, systemd, sudoers).
-- HTTPS on all pages when the server has it (ADR 0019): `Guard` answers HTTP GET/HEAD
-  with 308 to HTTPS and other methods with 403; only `/healthz` stays on HTTP. Session
-  cookie `https_only`. The on-screen QR code points to HTTPS with the IP address
+- HTTPS for the admin pages when the server has it (ADR 0019, 0053): `Guard` answers
+  HTTP GET/HEAD to `/settings…`, `/login`, `/logout`, `/setup` (`app.SECURE_PATHS`) with
+  308 to HTTPS and other methods with 403. The live view, picture pages, help, static
+  files and the API without a token also answer over HTTP at the `companion.public`
+  level; admin rights never count over HTTP (cookie `https_only`, token over HTTP → 403).
+  A new admin page goes under `/settings`. HTTPS sends `Strict-Transport-Security:
+  max-age=0`. The on-screen QR code points to HTTP with the IP address
   (`overlay.qr_text` overrides it).
 - WLAN (ADR 0016): every change goes through the root helper `src/pishow/sbin/pishow-wifi`
   (copied to `/usr/local/sbin`, fixed sudoers lines, secrets on stdin). It writes only in

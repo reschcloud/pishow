@@ -319,6 +319,9 @@ class Playlist:
         if mode == self.adhoc:
             return
         self.adhoc = mode
+        if mode is not None:
+            # a new mode starts with its own order, not with pictures the user went back from
+            del self.history[self.cursor + 1 :]
         self._adhoc_seen = set()
         self._seq_last = None
         self._discard_planned()

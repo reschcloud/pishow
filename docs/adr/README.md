@@ -24,7 +24,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0016](0016-wlan-setup-network.md) | WLAN set in the web interface, with a setup network as fallback | accepted, extended by 0020 |
 | [0017](0017-picture-addresses-and-source-mix.md) | Picture addresses as a source, and how the slideshow mixes sources | accepted, weights extended by 0027, picture addresses superseded by 0033 |
 | [0018](0018-picture-cache-for-remote-folders.md) | Remote folders are listed, and pictures are loaded into a limited cache (SD card or USB drive) | accepted, deletion check superseded by 0022 |
-| [0019](0019-https-on-all-pages-and-own-certificate.md) | HTTPS on all pages, with an optional own certificate | accepted |
+| [0019](0019-https-on-all-pages-and-own-certificate.md) | HTTPS on all pages, with an optional own certificate | accepted, in part superseded by 0053 |
 | [0020](0020-several-wlans-tried-in-order.md) | Up to 3 saved WLANs, tried in order before the setup network | accepted |
 | [0021](0021-cache-scaled-to-the-screen.md) | Cached pictures are scaled to the screen, and each picture shows at least 15 s | accepted |
 | [0022](0022-the-picture-source-is-the-truth.md) | The picture source is the truth: what it removes, the frame removes | accepted |
@@ -54,7 +54,9 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0046](0046-immich-and-photoprism-sources.md) | Immich and PhotoPrism picture sources | accepted |
 | [0047](0047-adhoc-modes-in-live-view.md) | Temporary ad-hoc modes in the live view | accepted, extended by 0049 and 0050 |
 | [0048](0048-optional-tls-check-for-picture-addresses.md) | Optional TLS certificate check for picture addresses | accepted |
-| [0049](0049-adhoc-sessions-in-history-and-early-end.md) | Ad-hoc sessions in the history, on screen and ending early | accepted |
+| [0049](0049-adhoc-sessions-in-history-and-early-end.md) | Ad-hoc sessions in the history, on screen and ending early | accepted, extended by 0054 |
 | [0050](0050-around-this-time-of-year.md) | “Around this time of year” widens from days to weeks | accepted |
 | [0051](0051-activity-log-in-settings.md) | Activity log in Settings › Logs | accepted |
 | [0052](0052-word-filter-on-its-own-page.md) | Word filter on its own searchable page | accepted |
+| [0053](0053-live-view-and-open-api-over-http.md) | Live view and the API without a token also over HTTP | accepted |
+| [0054](0054-first-adhoc-picture-loads-in-the-background.md) | The first picture of an ad-hoc mode loads in the background | accepted |

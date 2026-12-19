@@ -24,10 +24,8 @@ visible mark on the screen and in the recent list (extends 0047).
   from a session have a party-popper icon in that list, and the display draws a fixed
   party-popper badge in the top-left corner of the picture. The badge ignores the
   picture-info and QR code settings and cannot be moved.
-- Starting a mode with no eligible picture ends it at once without disturbing the
-  prepared next picture of the normal order. The first picture of a new mode loads in
-  the background, so the live view and the stop button stay responsive. Ending a mode
-  that already ended is a no-op without an error.
+- Starting a mode with no eligible picture ends it at once. Ending a mode that already
+  ended is a no-op without an error.
 
 ## Consequences
 

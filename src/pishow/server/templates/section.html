@@ -51,9 +51,8 @@
   </div>
   {% include '_source_mix.html' %}
   <section class="card">
-    <h2>{{ t('s_hidden') }}</h2>
-    <p class="muted">{{ t('exclude_count', n=exclude_count) }}</p>
-    <p class="help">{{ t('hidden_link_help') }}</p>
+    <h2>{{ t('s_hidden') }} {{ m.info(t('hidden_link_help'), 'slideshow') }}</h2>
+    <p class="muted">{{ t('exclude_count_1') if exclude_count == 1 else t('exclude_count', n=exclude_count) }}</p>
     <div class="actions"><a class="button" href="/settings/hidden">{{ icon('hide') }}<span>{{ t('hidden_manage') }}</span></a></div>
   </section>
   {% endif %}

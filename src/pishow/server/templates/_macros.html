@@ -79,7 +79,7 @@
       </div>
       <p class="help exclude-duplicate" data-exclude-hint role="status" hidden></p>
       <div class="exclude-toolbar">
-        <p class="muted" data-exclude-count>{{ t('exclude_count', n=terms | length) }}</p>
+        <p class="muted" data-exclude-count>{{ t('exclude_count_1') if terms | length == 1 else t('exclude_count', n=terms | length) }}</p>
         <input id="f-exclude-search" type="search" spellcheck="false" data-exclude-search placeholder="{{ t('exclude_search') }}" aria-label="{{ t('exclude_search') }}" {{ no_pm_input }}>
       </div>
       <ul class="exclude-list" data-exclude-list></ul>

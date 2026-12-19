@@ -444,6 +444,9 @@
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (done) toast(done);
+      // sent: from now on the live view shows what the frame does (for example the
+      // duration of the running mode), not the choice of this tab
+      form.removeAttribute("data-edited");
       if (live) refresh();
     }).catch(function () {
       settle();
@@ -1150,6 +1153,9 @@
     addBtn.addEventListener("click", addTerm);
     if (search) {
       search.addEventListener("input", function () { limit = PAGE; renderList(); });
+      search.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") event.preventDefault();  // a search does not save the list
+      });
     }
     if (moreBtn) {
       moreBtn.addEventListener("click", function () { limit += PAGE; renderList(); });

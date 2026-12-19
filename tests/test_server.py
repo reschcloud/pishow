@@ -548,27 +548,35 @@ def test_admin_only_over_https(paths, tmp_path, monkeypatch):
     app = create_app(paths, https_port=8443)
     with TestClient(app, base_url="https://pi.test:8443") as tls_client, \
             TestClient(app, base_url="http://pi.test") as plain:
-        # every page moves to HTTPS (ADR 0019); only the health check stays on HTTP
-        for url in ("/settings/display", "/", "/api/v1/status", "/static/app.css"):
+        # admin pages move to HTTPS; the live view and the API without a token stay on
+        # HTTP (ADR 0053)
+        for url in ("/settings/display", "/settings", "/login", "/setup"):
             r = plain.get(url, follow_redirects=False)
             assert r.status_code == 308, url
             assert r.headers["location"] == f"https://pi.test:8443{url}"
-        assert plain.get("/healthz").status_code == 200
+        for url in ("/", "/api/v1/status", "/static/app.css", "/help", "/healthz"):
+            assert plain.get(url, follow_redirects=False).status_code == 200, url
         assert plain.post("/login", data={"password": "secret123"},
                           headers={"origin": "http://pi.test"}).status_code == 403
-        assert "max-age" in tls_client.get("/").headers["strict-transport-security"]
+        # earlier versions sent HSTS for a year: clear it, so that HTTP keeps working
+        assert tls_client.get("/").headers["strict-transport-security"] == "max-age=0"
+        assert "strict-transport-security" not in plain.get("/").headers
         # the token is refused over HTTP, accepted over HTTPS
         auth = {"Authorization": f"Bearer {token}"}
-        r = plain.get("/api/v1/config", headers=auth, follow_redirects=False)
-        assert r.status_code == 308  # the token never travels without TLS
+        assert plain.get("/api/v1/config", headers=auth).status_code == 403
+        assert plain.post("/api/v1/slideshow/next", headers=auth).status_code == 403
         assert tls_client.get("/api/v1/config", headers=auth).status_code == 200
+        # admin requests without a token over HTTP need sign-in
+        assert plain.get("/api/v1/config").status_code == 401
         # a signed-in session counts only over HTTPS (the cookie is Secure)
         r = tls_client.post("/login", data={"password": "secret123"},
                             headers={"origin": "https://pi.test:8443"}, follow_redirects=False)
         assert r.status_code == 303 and "secure" in r.headers["set-cookie"].lower()
         assert tls_client.get("/settings/display").status_code == 200
         plain.cookies.update(tls_client.cookies)
-        assert plain.get("/api/v1/config", follow_redirects=False).status_code == 308
+        assert plain.get("/api/v1/config").status_code == 401
+        # the live view over HTTP links the sign-in on HTTPS
+        assert "https://pi.test:8443/login" in plain.get("/").text
 
 
 def test_wifi_page(client, monkeypatch):

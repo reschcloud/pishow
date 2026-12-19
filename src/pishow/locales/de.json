@@ -776,7 +776,7 @@
       "id": "security",
       "title": "Anmeldung, HTTPS und Zertifikat",
       "text": [
-        "Alle Seiten laufen über HTTPS. Ein Aufruf über http:// geht automatisch zu https://. Der Bilderrahmen erstellt sein Zertifikat selbst. Browser kennen es nicht und warnen darum einmal pro Gerät.",
+        "Die Live-Ansicht öffnet auch über http:// ohne Warnung. Einstellungen und Anmeldung laufen über HTTPS: Ein Aufruf über http:// geht automatisch zu https://. Der Bilderrahmen erstellt sein Zertifikat selbst. Browser kennen es nicht und warnen darum einmal pro Gerät.",
         "Um sicher zu sein, dass es der eigene Bilderrahmen ist: den Fingerabdruck unter Einstellungen › System mit dem Fingerabdruck in der Warnung des Browsers vergleichen.",
         "Ohne Warnung: Unter Einstellungen › System ein eigenes Zertifikat hochladen, z. B. von einer eigenen Zertifizierungsstelle für den Namen des Bilderrahmens."
       ],
@@ -793,7 +793,7 @@
       "title": "API und Hausautomation",
       "text": [
         "Mit der REST-API steuern Skripte und Hausautomation den Bilderrahmen: weiter, zurück, Pause, Bildschirm ein und aus, neu lesen, neu starten, ausschalten. Einstellungen › API zeigt das Token und die wichtigsten Befehle zum Kopieren.",
-        "Mit dem API-Token (Einstellungen › API) ist alles erlaubt. Die API läuft nur über HTTPS. Mit dem eigenen Zertifikat des Bilderrahmens braucht curl -k."
+        "Ohne Token läuft die API auch über http:// mit den Rechten der Live-Ansicht. Mit dem API-Token (Einstellungen › API) ist alles erlaubt, aber nur über HTTPS. Mit dem eigenen Zertifikat des Bilderrahmens braucht curl -k."
       ],
       "links": [
         [

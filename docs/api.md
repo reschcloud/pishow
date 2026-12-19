@@ -12,7 +12,8 @@ answers are JSON unless noted. Settings › API shows the token and lists the mo
 | control | without sign-in, if Settings › System › "Without sign-in" is "View and control" (default) | view + slideshow and display control |
 | view | without sign-in, if that setting is "View pictures" | reading status and images |
 
-The API, the token and the browser session work only over HTTPS. The Pi's certificate is
+The levels view and control (without a token) also work over HTTP. The token and the
+browser session work only over HTTPS; a token sent over HTTP is refused with 403. The Pi's certificate is
 self-signed, so use `curl -k` or pass the certificate with `--cacert` (fingerprint under
 Settings › System), or upload your own certificate there. When HTTPS is switched off
 (`PISHOW_HTTPS_PORT=0`, or no `openssl`), everything works over HTTP.

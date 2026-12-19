@@ -30,7 +30,7 @@ The script installs the packages it needs, sets up two services and shows the ad
 and a one-time admin password. Open `http://<hostname>.local/` (or the IP address shown
 on the frame) and add a picture source under **Settings › Picture sources**. The settings
 open over HTTPS with a certificate the Pi made itself: the browser warns once (see
-[HTTPS](#https)). If the
+[HTTPS](#https)); the live view also opens over HTTP without a warning. If the
 installer asks for a reboot (desktop or display driver switched), run `sudo reboot` first.
 Pictures on the Pi itself or on a USB disk: see [Local pictures](#local-pictures).
 
@@ -134,7 +134,7 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 - WLAN in the web interface (Settings › WLAN), up to 3 networks tried in order. When no
   network is reachable, the frame opens its own setup WLAN and shows a QR code to join it
   ([WLAN](#wlan)).
-- All pages over HTTPS, with a self-signed certificate or your own ([HTTPS](#https)).
+- Settings over HTTPS, with a self-signed certificate or your own; the live view also over HTTP ([HTTPS](#https)).
 - Automatic security updates of the operating system (unattended-upgrades), switched on
   or off under Settings › System; off until you switch them on.
 - Updates itself from the web interface, by a click or automatically in a time window
@@ -315,7 +315,9 @@ switches back to the previously installed version (the last three are kept).
 
 ### HTTPS
 
-All pages and the API work only over HTTPS; `http://…` forwards there. The Pi creates
+The settings, the sign-in and the API token work only over HTTPS; `http://…` forwards
+there. The live view (also from the QR code on the screen) and the API without a token
+also work over HTTP, so that guests meet no certificate warning. The Pi creates
 its own certificate at the first start (valid 10 years, renewed by itself). Browsers do
 not know it and warn once per device: compare the fingerprint under **Settings › System ›
 HTTPS certificate** and accept it. Scripts use `curl -k` (see Settings › API). To avoid

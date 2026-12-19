@@ -1,6 +1,6 @@
 # 0019 – HTTPS on all pages, with an optional own certificate
 
-- Status: accepted
+- Status: accepted, superseded in part by 0053 (which pages need HTTPS, QR code)
 - Date: 2026-12-16
 
 ## Context

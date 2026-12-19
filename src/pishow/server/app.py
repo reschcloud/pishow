@@ -45,11 +45,18 @@ UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 # answered over plain HTTP too; everything else moves to HTTPS (ADR 0019)
-PLAIN_PATHS = ("/healthz",)
+# Admin pages: only over HTTPS when the frame has it (ADR 0053). Everything else (live
+# view, picture pages, help, static files, the API without a token) also answers on HTTP,
+# so that people who only look at the pictures meet no certificate warning.
+SECURE_PATHS = ("/settings", "/login", "/logout", "/setup")
+
+
+def needs_https(path: str) -> bool:
+    return any(path == p or path.startswith(p + "/") for p in SECURE_PATHS)
 
 
 class Guard:
-    """Security headers on every answer; refuses cross-site writes; sends every request
+    """Security headers on every answer; refuses cross-site writes; sends the admin pages
     to HTTPS when the frame has it (GET and HEAD by a redirect, the rest gets 403)."""
 
     def __init__(self, app: ASGIApp) -> None:
@@ -63,7 +70,7 @@ class Guard:
         if request.method in UNSAFE and not same_origin(request):
             await PlainTextResponse("cross-site request refused", 403)(scope, receive, send)
             return
-        if not is_secure(request) and request.url.path not in PLAIN_PATHS:
+        if not is_secure(request) and needs_https(request.url.path):
             if request.method in ("GET", "HEAD"):
                 await RedirectResponse(https_url(request, request.url.path, request.url.query),
                                        308)(scope, receive, send)
@@ -79,7 +86,8 @@ class Guard:
                     (b"x-content-type-options", b"nosniff"),
                     (b"referrer-policy", b"same-origin"),
                     (b"x-frame-options", b"DENY"),
-                    *([(b"strict-transport-security", b"max-age=31536000")]
+                    # HTTP stays usable (ADR 0053): clear the HSTS entry of earlier versions
+                    *([(b"strict-transport-security", b"max-age=0")]
                       if request.url.scheme == "https" else []),
                 ):
                     headers.append((key, value))
