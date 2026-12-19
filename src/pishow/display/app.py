@@ -87,6 +87,7 @@ class DisplayApp:
         self.schedule_wanted: bool | None = None
         self.adhoc_mode: str | None = None
         self.adhoc_until = 0.0  # monotonic
+        self.adhoc_total_s = 0  # the duration chosen for the running mode
         self.adhoc_session_id: int | None = None
         self.shown_adhoc = False  # the current picture was selected by an ad-hoc mode
         self._pending_adhoc: int | None = None  # first picture of a mode, loading ahead
@@ -220,6 +221,8 @@ class DisplayApp:
             "adhoc_seq": self._adhoc_seq,
             "adhoc_left": max(0, round(self.adhoc_until - time.monotonic()))
             if self.adhoc_mode else None,
+            "adhoc_minutes": max(1, round(self.adhoc_total_s / 60))
+            if self.adhoc_mode else None,
             # the screen takes another on/off command after this many seconds
             "power_ready_in": max(0, round(self.power_switched + POWER_SETTLE_S
                                            - time.monotonic())),
@@ -347,6 +350,7 @@ class DisplayApp:
             return
         self.adhoc_mode = mode
         self.adhoc_until = time.monotonic() + seconds
+        self.adhoc_total_s = seconds
         self.adhoc_session_id = self._open_session(mode)
         self.playlist.set_adhoc(mode)
         self._drop_prefetch()
@@ -372,6 +376,7 @@ class DisplayApp:
         mode = self.adhoc_mode
         self.adhoc_mode = None
         self.adhoc_until = 0.0
+        self.adhoc_total_s = 0
         self._pending_adhoc = None
         self.playlist.set_adhoc(None)
         self._drop_prefetch()

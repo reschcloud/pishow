@@ -276,10 +276,12 @@ def test_adhoc_modes_in_live_view(client, monkeypatch):
                      data={"mode": "favorites", "minutes": "60"})
     assert ok.status_code == 204
     assert sent[-1] == ("adhoc", {"mode": "favorites", "seconds": 3600})
-    status.update(adhoc="favorites", adhoc_left=3600)
+    status.update(adhoc="favorites", adhoc_left=3600, adhoc_minutes=60)
     page = client.get("/").text
     assert "Favorites" in page and "1 h left" in page and 'value="off"' in page
     assert 'data-state="None|False|True|favorites"' in page
+    assert '<option value="60" selected>' in page
+    assert '<option value="30">' in page
     client.post("/control/mode", headers={**ORIGIN, "X-Requested-With": "fetch"},
                 data={"action": "off", "mode": "favorites", "minutes": "30"})
     assert sent[-1] == ("adhoc", {"mode": ""})
@@ -781,6 +783,9 @@ def test_live_view_has_no_progress_bar_and_locks_the_screen_button(client, monke
     js = client.get("/static/app.js").text
     assert "if ((live || dot) && window.EventSource)" in js
     assert "snapshotForms" in js and "restoreForms" in js
+    assert "formatLocalTimes(live)" in js and "formatLocalTimes(document)" in js
+    assert 'fetch(form.getAttribute("action"),' in js
+    assert "fetch(form.action" not in js
     assert "startProgress" not in js and "data-progress" not in js
 
 

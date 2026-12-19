@@ -239,6 +239,7 @@
           live.replaceChildren(next.content);
           dirty = dirty.filter(function (f) { return document.contains(f); });
           restoreForms(savedForms);
+          formatLocalTimes(live);
           if (key) {
             var again = findFocus(key, index);
             if (again) again.focus({ preventScroll: true });
@@ -437,7 +438,7 @@
     // the pressed submit button is not part of FormData(form): its name/value is the mark
     if (button && button.name) body.append(button.name, button.value);
     var done = button && button.getAttribute("data-toast");
-    fetch(form.action, {
+    fetch(form.getAttribute("action"), {
       method: "POST", body: body, headers: { "X-Requested-With": "fetch" },
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
@@ -625,10 +626,13 @@
   });
 
   // times from the server are UTC: show them in the viewer's time zone
-  document.querySelectorAll("time[data-local]").forEach(function (el) {
-    var d = new Date(el.getAttribute("data-local"));
-    if (!isNaN(d)) el.textContent = d.toLocaleString(document.documentElement.lang);
-  });
+  function formatLocalTimes(root) {
+    root.querySelectorAll("time[data-local]").forEach(function (el) {
+      var d = new Date(el.getAttribute("data-local"));
+      if (!isNaN(d)) el.textContent = d.toLocaleString(document.documentElement.lang);
+    });
+  }
+  formatLocalTimes(document);
 
   // overlay settings: the drawing follows the fields while they change. The box holds the
   // template filled with an invented picture; the server fills it in (same rules as on the

@@ -289,6 +289,9 @@ def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
     assert wait_for(app, lambda: app.shown_adhoc and app.current.image_id in favs)
     first = app.current.image_id
     assert first in favs and app.adhoc_mode == "favorites" and app.shown_adhoc
+    assert app._publish_status() is None
+    assert app.handle({"cmd": "status"})["adhoc_minutes"] == 60
+    assert app.adhoc_total_s == 3600
     session = app.conn.execute(
         "SELECT * FROM adhoc_sessions ORDER BY id DESC LIMIT 1").fetchone()
     assert session["mode"] == "favorites" and session["ended_at"] is None
