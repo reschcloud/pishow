@@ -26,6 +26,7 @@
     chooseFiles: "Dateien wählen",
     noFile: "Keine Datei",
     noFiles: "Keine Dateien",
+    copied: "Kopiert.",
   } : {
     noAnswer: "The frame does not answer. Try again later.",
     lost: "Connection to the frame lost. Trying again.",
@@ -37,6 +38,7 @@
     chooseFiles: "Choose files",
     noFile: "No file",
     noFiles: "No files",
+    copied: "Copied.",
   };
 
   // leaving a page with changes that are not saved: the browser asks first. Picking
@@ -1199,8 +1201,8 @@
   if (edges) {
     var sides = ["top", "right", "bottom", "left"];
     var value = function (side) {
-      var n = parseInt((document.getElementById("f-edge_" + side + "_pct") || {}).value, 10);
-      return isNaN(n) ? 0 : Math.min(20, Math.max(0, n));
+      var n = parseFloat((document.getElementById("f-edge_" + side + "_pct") || {}).value);
+      return isNaN(n) ? 0 : Math.round(Math.min(20, Math.max(0, n)) * 10) / 10;
     };
     var pending = null;
     var reset = edges.querySelector("[data-edges-reset]");
@@ -1234,23 +1236,47 @@
     };
     var hintTimer = null;
     edges.addEventListener("input", update);
-    // − and + beside each field: typing numbers on a phone is slow
+    // − and + beside each field: typing numbers on a phone is slow. Steps of 0.1 %
+    // (1 to 2 px on Full HD, ADR 0062); holding a button repeats it, faster after 1 s.
+    var percent = function (n) {
+      var text = n.toFixed(1);
+      return (document.documentElement.lang === "de" ? text.replace(".", ",") : text) + " %";
+    };
     edges.querySelectorAll(".unit-input").forEach(function (wrap) {
       var input = wrap.querySelector("input");
       var step = function (d) {
-        var n = (parseInt(input.value, 10) || 0) + d;
-        input.value = Math.min(+input.max || 20, Math.max(+input.min || 0, n));
+        var n = Math.round(((parseFloat(input.value) || 0) + d) * 10) / 10;
+        input.value = Math.min(+input.max || 20, Math.max(+input.min || 0, n)).toFixed(1);
         input.dispatchEvent(new Event("input", { bubbles: true }));
       };
       wrap.querySelectorAll("[data-step]").forEach(function (button) {
+        var d = +button.getAttribute("data-step");
+        var hold = null, repeat = null, started = 0, held = false;
+        var stop = function () {
+          clearTimeout(hold); clearInterval(repeat); hold = repeat = null;
+          if (held) input.dispatchEvent(new Event("change", { bubbles: true }));
+        };
         button.hidden = false;
-        button.addEventListener("click", function () { step(+button.getAttribute("data-step")); });
+        button.addEventListener("pointerdown", function (event) {
+          if (event.button) return;
+          held = false;
+          started = Date.now();
+          hold = setTimeout(function () {
+            held = true;
+            repeat = setInterval(function () { step(Date.now() - started > 1400 ? d * 5 : d); }, 80);
+          }, 400);
+        });
+        ["pointerup", "pointerleave", "pointercancel"].forEach(function (name) {
+          button.addEventListener(name, stop);
+        });
+        // a click is one step; after holding, the click that ends it adds nothing
+        button.addEventListener("click", function () { if (held) { held = false; return; } step(d); });
       });
       // with the buttons the value is shown as text; the field stays for forms without script
       var shown = document.createElement("output");
       shown.setAttribute("for", input.id);
       shown.setAttribute("aria-live", "polite");
-      var show = function () { shown.textContent = (parseInt(input.value, 10) || 0) + " %"; };
+      var show = function () { shown.textContent = percent(parseFloat(input.value) || 0); };
       show();
       input.addEventListener("input", show);
       input.insertAdjacentElement("afterend", shown);
@@ -1480,5 +1506,22 @@
     input.classList.add("file-native");
     input.addEventListener("change", show);
     show();
+  });
+
+  // copy buttons (help for queries: the text for an AI model); without script the text
+  // area can be selected by hand
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    var field = document.getElementById(button.getAttribute("data-copy"));
+    if (!field) return;
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      var done = function () { toast(T.copied); };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(field.value).then(done, function () { toast(T.failed); });
+      } else {
+        field.select();
+        try { document.execCommand("copy"); done(); } catch (e) { toast(T.failed); }
+      }
+    });
   });
 })();

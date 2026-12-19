@@ -311,3 +311,24 @@ def test_the_api_names_the_card_on_the_screen(client, paths):  # noqa: F811
     data = client.get("/api/v1/cards/active").json()
     assert data == {"id": "w", "name": "Wetter", "text": "# 21 °C",
                     "html": '<p class="h1">21 °C</p>'}
+
+
+def test_query_examples_help_and_text_for_an_ai_model(client):  # noqa: F811
+    login(client)
+    overlay = client.get("/settings/overlay").text  # the cards are part of picture info
+    assert 'href="/settings/cards"' in overlay and 'href="/settings/overlay" aria-current' in \
+        client.get("/settings/cards").text
+    assert 'class="back" href="/settings/overlay"' in client.get("/settings/cards").text
+    new = client.get("/settings/queries/new").text
+    assert "/settings/queries/new?example=open_meteo" in new and 'href="/help/queries"' in new
+    filled = client.get("/settings/queries/new?example=open_meteo").text
+    assert "api.open-meteo.com" in filled and 'value="weather"' in filled
+    assert "weather.temp | number(1)" in filled  # the card text to copy
+    page = client.get("/help/queries")
+    assert page.status_code == 200 and 'id="ai"' in page.text and 'id="ai-prompt"' in page.text
+    assert "value_json" in page.text and "openweathermap.org" in page.text
+    saved = client.post("/settings/queries/new", headers=ORIGIN, data={
+        "id": "weather", "url": "https://api.open-meteo.com/v1/forecast?latitude=1",
+        "interval_min": "30", "verify_tls": "on",
+        "values": "temp = {{ value_json.current.temperature_2m }}"}, follow_redirects=False)
+    assert saved.status_code == 303

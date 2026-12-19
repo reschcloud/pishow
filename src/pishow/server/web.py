@@ -377,10 +377,12 @@ async def control(request: Request) -> Response:
         require(request, "admin")
         form = await request.form()
         try:
-            edges = {k: int(str(form.get(f"edge_{k}_pct", "0")) or 0)
+            edges = {k: round(float(str(form.get(f"edge_{k}_pct", "0")) or 0), 1)
                      for k in ("top", "right", "bottom", "left")}
         except ValueError as exc:
             raise HTTPException(400) from exc
+        if not all(0 <= v <= 20 for v in edges.values()):  # also NaN
+            raise HTTPException(400)
         await run_in_threadpool(c.display, "edges", **edges)
     elif action == "show":
         form = await request.form()

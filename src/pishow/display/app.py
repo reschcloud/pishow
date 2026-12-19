@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import queue
 import signal
@@ -87,7 +88,7 @@ class SourceHealth:
         now = time.monotonic()
         with self._lock:
             n, at, _error, since = self._failures.get(source_id, (0, 0.0, "", ""))
-            if now - at > FAILURE_WINDOW_S:
+            if not n or now - at > FAILURE_WINDOW_S:  # monotonic may start near 0
                 n, since = 0, datetime.now(UTC).isoformat(timespec="seconds")
             n += 1
             self._failures[source_id] = (n, now, error[:200], since)
@@ -196,7 +197,7 @@ class DisplayApp:
         self._web_url_at = -1e9
         self.setup_ap: dict[str, Any] = {}  # the WLAN setup network while it runs
         self.power_switched = -1e9  # monotonic time of the last switch of the screen
-        self.edge_preview: tuple[tuple[int, int, int, int], float] | None = None
+        self.edge_preview: tuple[tuple[float, float, float, float], float] | None = None
         # the info card in the top-right corner (ADR 0059): its text, the image and place
         # on the upright picture, and the surface for the screen made from them
         self.card_text = ""
@@ -370,8 +371,10 @@ class DisplayApp:
             self._check_index()  # a deleted picture leaves the screen at once
         elif cmd == "edges":
             try:
-                edges = tuple(max(0, min(20, int(message.get(k, 0))))
+                edges = tuple(max(0.0, min(20.0, round(float(message.get(k, 0)), 1)))
                               for k in ("top", "right", "bottom", "left"))
+                if not all(math.isfinite(e) for e in edges):
+                    return
             except (TypeError, ValueError):
                 return
             self.edge_preview = (edges, time.monotonic() + EDGE_PREVIEW_S)  # type: ignore[assignment]

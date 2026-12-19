@@ -138,13 +138,14 @@ class Display:
     startup_info_s: int = field(default=15, metadata=_range(0, 600))
     # covered edges of the screen (frame, bezel, overscan): % of the height or width that
     # stays black; the picture, the text and the QR code fit into the rest
-    edge_top_pct: int = field(default=0, metadata=_range(0, 20))
-    edge_bottom_pct: int = field(default=0, metadata=_range(0, 20))
-    edge_left_pct: int = field(default=0, metadata=_range(0, 20))
-    edge_right_pct: int = field(default=0, metadata=_range(0, 20))
+    edge_top_pct: float = field(default=0.0, metadata=_range(0, 20))
+    edge_bottom_pct: float = field(default=0.0, metadata=_range(0, 20))
+    edge_left_pct: float = field(default=0.0, metadata=_range(0, 20))
+    edge_right_pct: float = field(default=0.0, metadata=_range(0, 20))
 
-    def edges(self) -> tuple[int, int, int, int]:
-        """(top, right, bottom, left) in % of the screen height or width."""
+    def edges(self) -> tuple[float, float, float, float]:
+        """(top, right, bottom, left) in % of the screen height or width, steps of 0.1
+        (about 1 to 2 px on a Full HD screen, ADR 0062)."""
         return self.edge_top_pct, self.edge_right_pct, self.edge_bottom_pct, self.edge_left_pct
 
 

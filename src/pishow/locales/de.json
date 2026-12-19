@@ -110,7 +110,7 @@
   "s_slideshow": "Diashow",
   "s_slideshow_text": "Dauer, Reihenfolge, Übergang, ausgeblendete Bilder",
   "s_overlay": "Bildinfo",
-  "s_overlay_text": "Text, Karte und QR-Code auf dem Bild",
+  "s_overlay_text": "Text, Karte, QR-Code und Infokarten auf dem Bild",
   "s_display": "Bildschirm",
   "s_display_text": "Drehung, verdeckte Ränder, Zeitplan, Fernseher",
   "s_sources": "Bildquellen",
@@ -1237,5 +1237,144 @@
   "adhoc_chip_30": "30 Min.",
   "adhoc_chip_60": "1 Std.",
   "adhoc_chip_180": "3 Std.",
-  "adhoc_chip_360": "6 Std."
+  "adhoc_chip_360": "6 Std.",
+  "cards_manage": "Infokarten bearbeiten",
+  "copy": "Kopieren",
+  "qhelp_link": "Hilfe zu Abfragen",
+  "qhelp_ai_link": "Text für einen KI-Assistenten",
+  "qhelp_title": "Abfragen und Infokarten",
+  "qhelp_intro": "Eine Infokarte zeigt Text rechts oben auf dem Bildschirm. Eine Abfrage holt Werte dafür aus dem Web. Diese Seite erklärt beides mit Beispielen.",
+  "qx_title": "Beispiele",
+  "qx_apply": "Beispiel übernehmen",
+  "qx_taken": "Beispiel „{name}“ ist eingetragen.",
+  "qx_taken_card": "Die Felder prüfen, dann speichern. Danach den Kartentext unten in einer neuen Karte verwenden.",
+  "qx_card_title": "Kartentext für dieses Beispiel",
+  "qx_card_help": "Diesen Text in eine neue Karte unter Einstellungen › Bildinfo › Infokarten kopieren.",
+  "qx_open_meteo_title": "Wetter von Open-Meteo",
+  "qx_open_meteo_text": "Temperatur jetzt sowie Tiefst- und Höchstwert heute. Ohne API-Schlüssel. Breiten- und Längengrad auf den eigenen Ort ändern.",
+  "qx_open_meteo_card": "## Wetter\n**{{ weather.temp | number(1) }} °C**\nHeute {{ weather.min | number(0) }} bis {{ weather.max | number(0) }} °C",
+  "qx_openweather_title": "Wetter von OpenWeather",
+  "qx_openweather_text": "Temperatur, Himmel und Wind. Braucht einen kostenlosen API-Schlüssel von openweathermap.org als Geheimnis. Die Stadt in der Adresse ändern.",
+  "qx_openweather_card": "## {{ openweather.sky }}\n**{{ openweather.temp | number(1) }} °C**\nWind {{ openweather.wind | number(1) }} m/s",
+  "qx_home_assistant_title": "Sensor aus Home Assistant",
+  "qx_home_assistant_text": "Der Zustand einer Entität. Braucht ein langlebiges Zugriffstoken als Geheimnis (Home Assistant › Profil › Sicherheit). Adresse und Entität ändern.",
+  "qx_home_assistant_card": "## Draußen\n**{{ ha.temp | number(1) }} {{ ha.unit }}**",
+  "qhelp_ai_title": "Text für einen KI-Assistenten",
+  "qhelp_ai_intro": "Diesen Text in einen Chat mit einem KI-Modell kopieren, zum Beispiel Claude. Die letzten 2 Zeilen ausfüllen. Die Antwort enthält die Felder der Abfrage und den Text der Karte.",
+  "qhelp_sections": [
+    {
+      "id": "how",
+      "title": "So funktioniert es",
+      "text": [
+        "Eine Abfrage fragt eine Webadresse in einem Intervall per HTTP GET ab, wie ein REST-Sensor in Home Assistant. Aus der Antwort entstehen benannte Werte. Jede Karte kann die Werte jeder Abfrage verwenden.",
+        "Der Bilderrahmen fragt nur, solange eine Karte mit dieser Abfrage angezeigt wird, und 5 Min. vorher. Werte, die älter als 3 Intervalle sind, gelten als fehlend; die Karte zeigt dann – an."
+      ],
+      "steps": [
+        "Einstellungen › Bildinfo › Infokarten › Abfrage hinzufügen.",
+        "Name, Adresse und, wenn die API es verlangt, das Geheimnis eingeben. Speichern.",
+        "Testen wählen. Die Antwort erscheint mit allen Pfaden.",
+        "Die Werte schreiben: einer pro Zeile, Name = Vorlage. Die Pfade aus der Antwort kopieren. Speichern und erneut testen.",
+        "Eine Karte hinzufügen. Ihren Text in Markdown mit den Werten schreiben, zum Beispiel {{ weather.temp }}.",
+        "Die Zeiten der Karte einstellen. Speichern. Die Live-Ansicht zeigt die Karte wie der Bildschirm."
+      ]
+    },
+    {
+      "id": "fields",
+      "title": "Felder einer Abfrage",
+      "items": [
+        "Name: der Name im Text der Karten, zum Beispiel weather. Kleinbuchstaben, Ziffern und _. Später nicht änderbar.",
+        "Adresse: eine vollständige https://- oder http://-Adresse. Nur GET; der Bilderrahmen sendet keine Daten. Die Adresse kann {{ secret }} enthalten.",
+        "Header: optional. Einer pro Zeile, Name: Wert. Beispiel: Authorization: Bearer {{ secret }}.",
+        "Geheimnis: ein API-Schlüssel oder Token. Der Bilderrahmen speichert es getrennt von den Einstellungen und zeigt es nie an. Nur eine verschlüsselte Sicherung enthält es.",
+        "Abfragen alle: Minuten zwischen 2 Abfragen, mindestens 5. Die kostenlosen Grenzen der API einhalten.",
+        "HTTPS-Zertifikat prüfen: nur für vertrauenswürdige Server im eigenen Netz mit selbst signiertem Zertifikat ausschalten.",
+        "Werte: einer pro Zeile, Name = Vorlage."
+      ]
+    },
+    {
+      "id": "templates",
+      "title": "Vorlagen für Werte",
+      "text": [
+        "Werte sind Jinja-Vorlagen, wie value_template in Home Assistant. Sie laufen in einer Sandbox. value_json ist die Antwort als JSON; value ist die Antwort als Text."
+      ],
+      "code": [
+        "temp = {{ value_json.main.temp }}",
+        "first = {{ value_json.list[0].name }}",
+        "rounded = {{ value_json.main.temp | round(1) }}",
+        "safe = {{ value_json.rain['1h'] | default(0) }}",
+        "time = {{ value_json.sunrise | timestamp_custom('%H:%M') }}",
+        "warm = {{ iif(value_json.main.temp > 20, 'warm', 'kalt') }}",
+        "names = {{ value_json.items | map(attribute='name') | join(', ') }}"
+      ],
+      "items": [
+        "Listen beginnen bei 0: list[0] ist der erste Eintrag.",
+        "Hilfen wie in Home Assistant: now(), as_timestamp, as_datetime, timestamp_custom, timestamp_local, iif, b64encode.",
+        "number(1): eine Zahl mit 1 Nachkommastelle, auf Deutsch mit Komma. weekday: der Name des Tages; weekday(true) der kurze Name.",
+        "Jinja-Filter: round, int, float, default, join, first, last, length, map, selectattr, upper, lower, replace und weitere.",
+        "Eine Antwort darf höchstens 256 KB haben. Die Adresse muss innerhalb von 10 s antworten."
+      ]
+    },
+    {
+      "id": "card",
+      "title": "Text einer Karte",
+      "text": [
+        "Der Text ist ein kleiner Teil von Markdown. Jede Zeile des Textes ist eine Zeile auf dem Bildschirm."
+      ],
+      "items": [
+        "# Überschrift und ## kleinere Überschrift.",
+        "**fett**; *kursiv* erscheint aufrecht, weil die Schriften keine Kursive haben.",
+        "- Listenpunkt; --- eine Linie über die Karte.",
+        "{{ weather.temp }}: der Wert temp der Abfrage weather.",
+        "{{ weather.json.main.temp }}: liest die Antwort der Abfrage direkt.",
+        "{% if weather.temp > 25 %}Heiß{% endif %}: Text nur unter einer Bedingung.",
+        "Werte kommen als Text in die Karte: Zeichen wie * in einem Wert ändern das Format nicht."
+      ],
+      "code": [
+        "## Wetter",
+        "**{{ weather.temp | number(1) }} °C**",
+        "{% if weather.max > 25 %}- heute heiß{% endif %}",
+        "---",
+        "{{ now().strftime('%H:%M') }}"
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "Probleme",
+      "items": [
+        "Testen zeigt den Status der Antwort. 401 oder 403: Das Geheimnis ist falsch oder fehlt. 404: Die Adresse ist falsch. 429: zu oft gefragt; ein längeres Intervall einstellen.",
+        "Ein Wert zeigt einen Fehler: Der Pfad existiert in der Antwort nicht. Mit den Pfaden unter Testen vergleichen.",
+        "Die Karte zeigt –: Der Wert fehlt oder ist älter als 3 Intervalle. Die Abfrage unter Infokarten prüfen.",
+        "Die Karte erscheint nicht: Ihre Zeiten sind aus, oder eine Karte weiter oben in der Liste ist zur selben Zeit an.",
+        "Ein Zertifikatsfehler mit einem Server zu Hause: Die Zertifikatsprüfung dieser Abfrage ausschalten."
+      ]
+    }
+  ],
+  "qhelp_ai_prompt": [
+    "Hilf mir, eine Abfrage und eine Infokarte für pishow einzurichten, einen digitalen Bilderrahmen.",
+    "pishow fragt eine Webadresse in einem Intervall per HTTP GET ab. Es zeigt eine kurze Textkarte rechts oben auf dem Bildschirm.",
+    "",
+    "Regeln für die Abfrage:",
+    "- Name: Kleinbuchstaben, Ziffern und _, zum Beispiel weather. Er benennt die Abfrage im Kartentext.",
+    "- Adresse: eine vollständige URL. Nur GET, kein Request-Body. Ein API-Schlüssel kommt als {{ secret }} in die Adresse; den Schlüssel selbst trage ich im Feld Geheimnis ein.",
+    "- Header (optional): einer pro Zeile, Name: Wert, zum Beispiel Authorization: Bearer {{ secret }}.",
+    "- Intervall: Minuten, mindestens 5. Die kostenlosen Grenzen der API einhalten.",
+    "- Werte: einer pro Zeile, Name = Vorlage. Vorlagen sind Jinja2 in einer Sandbox, wie value_template in Home Assistant. Sie sehen value_json (die JSON-Antwort) und value (die Antwort als Text).",
+    "- Hilfen: now(), as_timestamp, as_datetime, timestamp_custom(Format), timestamp_local, iif(Bedingung, a, b), b64encode, number(Stellen) (Zahl in der Sprache des Rahmens), weekday(kurz) (Name des Tages) und die eingebauten Jinja-Filter (round, int, float, default, join, first, last, length, map, selectattr).",
+    "- Die Antwort darf höchstens 256 KB haben und muss innerhalb von 10 s kommen.",
+    "",
+    "Regeln für den Kartentext:",
+    "- Ein kleiner Teil von Markdown. Eine Zeile des Textes ist eine Zeile auf dem Bildschirm: # und ## Überschriften, - Listenpunkte, --- eine Linie, **fett**, *kursiv* (aufrecht dargestellt). Keine Tabellen, Links oder Bilder.",
+    "- Ein Wert einer Abfrage: {{ name.wert }}, zum Beispiel {{ weather.temp }}. Die ganze Antwort: {{ weather.json.pfad.zum.feld }}. Ein fehlender Wert erscheint als –.",
+    "- Jinja-Bedingungen und -Schleifen sind möglich: {% if %} und {% for %}.",
+    "- Die Karte ist etwa 30 % der Bildschirmbreite breit. 3 bis 8 kurze Zeilen verwenden.",
+    "- Der Kartentext ist auf Deutsch.",
+    "",
+    "Antworte mit 3 Teilen:",
+    "1. Die Felder der Abfrage: Name, Adresse, Header, Geheimnis nötig (ja/nein), Intervall, Werte.",
+    "2. Der Text der Karte.",
+    "3. Was ich vorher tun muss, zum Beispiel einen kostenlosen API-Schlüssel holen, und wo.",
+    "",
+    "Was die Karte zeigen soll: [zum Beispiel: das Wetter in München heute und morgen]",
+    "API-Dokumentation oder eine Beispielantwort (optional): [hier einfügen]"
+  ]
 }

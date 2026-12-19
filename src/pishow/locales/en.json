@@ -110,7 +110,7 @@
   "s_slideshow": "Slideshow",
   "s_slideshow_text": "Duration, order, transition, hidden pictures",
   "s_overlay": "Picture info",
-  "s_overlay_text": "Text, map and QR code on the picture",
+  "s_overlay_text": "Text, map, QR code and info cards on the picture",
   "s_display": "Screen",
   "s_display_text": "Rotation, covered edges, schedule, TV",
   "s_sources": "Picture sources",
@@ -1237,5 +1237,143 @@
   "adhoc_chip_30": "30 min",
   "adhoc_chip_60": "1 h",
   "adhoc_chip_180": "3 h",
-  "adhoc_chip_360": "6 h"
+  "adhoc_chip_360": "6 h",
+  "cards_manage": "Edit info cards",
+  "copy": "Copy",
+  "qhelp_link": "Help for queries",
+  "qhelp_ai_link": "Text for an AI assistant",
+  "qhelp_title": "Queries and info cards",
+  "qhelp_intro": "An info card shows text top right on the screen. A query gets values for it from the web. This page explains both with examples.",
+  "qx_title": "Examples",
+  "qx_apply": "Use this example",
+  "qx_taken": "Example “{name}” is filled in.",
+  "qx_taken_card": "Check the fields, then save. Then use the card text below in a new card.",
+  "qx_card_title": "Card text for this example",
+  "qx_card_help": "Copy this text into a new card under Settings › Picture info › Info cards.",
+  "qx_open_meteo_title": "Weather from Open-Meteo",
+  "qx_open_meteo_text": "Temperature now and today’s minimum and maximum. No API key. Change latitude and longitude to your place.",
+  "qx_open_meteo_card": "## Weather\n**{{ weather.temp | number(1) }} °C**\n{{ weather.min | number(0) }} to {{ weather.max | number(0) }} °C today",
+  "qx_openweather_title": "Weather from OpenWeather",
+  "qx_openweather_text": "Temperature, sky and wind. Needs a free API key from openweathermap.org as secret. Change the city in the address.",
+  "qx_openweather_card": "## {{ openweather.sky }}\n**{{ openweather.temp | number(1) }} °C**\nWind {{ openweather.wind | number(1) }} m/s",
+  "qx_home_assistant_title": "Sensor of Home Assistant",
+  "qx_home_assistant_text": "The state of one entity. Needs a long-lived access token as secret (Home Assistant › Profile › Security). Change the address and the entity.",
+  "qx_home_assistant_card": "## Outside\n**{{ ha.temp | number(1) }} {{ ha.unit }}**",
+  "qhelp_ai_title": "Text for an AI assistant",
+  "qhelp_ai_intro": "Copy this text into a chat with an AI model, for example Claude. Fill in the last 2 lines. The answer gives you the fields of the query and the text of the card.",
+  "qhelp_sections": [
+    {
+      "id": "how",
+      "title": "How it works",
+      "text": [
+        "A query asks one web address with HTTP GET at an interval, like a REST sensor in Home Assistant. From the answer it makes named values. Every card can use the values of every query.",
+        "The frame asks a query only while a card that uses it shows, and 5 min before. Values that are older than 3 intervals count as missing; the card then shows – instead."
+      ],
+      "steps": [
+        "Settings › Picture info › Info cards › Add query.",
+        "Enter a name, the address and, if the API needs one, the secret. Save.",
+        "Select Test. The answer shows with all paths.",
+        "Write the values: one per line, name = template. Copy the paths from the answer. Save and test again.",
+        "Add a card. Write its text in Markdown with the values, for example {{ weather.temp }}.",
+        "Set the times of the card. Save. The live view shows the card as the screen does."
+      ]
+    },
+    {
+      "id": "fields",
+      "title": "Fields of a query",
+      "items": [
+        "Name: the name in the text of the cards, for example weather. Small letters, digits and _. It cannot change later.",
+        "Address: a full https:// or http:// address. Only GET; the frame sends no data. The address can contain {{ secret }}.",
+        "Headers: optional. One per line, Name: value. Example: Authorization: Bearer {{ secret }}.",
+        "Secret: an API key or token. The frame keeps it apart from the settings and never shows it. Only an encrypted backup contains it.",
+        "Ask every: minutes between 2 requests, at least 5. Keep within the free limits of the API.",
+        "Verify the HTTPS certificate: switch off only for trusted servers in your network with a self-signed certificate.",
+        "Values: one per line, name = template."
+      ]
+    },
+    {
+      "id": "templates",
+      "title": "Templates for values",
+      "text": [
+        "Values are Jinja templates, like value_template in Home Assistant. They run in a sandbox. value_json is the answer as JSON; value is the answer as text."
+      ],
+      "code": [
+        "temp = {{ value_json.main.temp }}",
+        "first = {{ value_json.list[0].name }}",
+        "rounded = {{ value_json.main.temp | round(1) }}",
+        "safe = {{ value_json.rain['1h'] | default(0) }}",
+        "time = {{ value_json.sunrise | timestamp_custom('%H:%M') }}",
+        "warm = {{ iif(value_json.main.temp > 20, 'warm', 'cold') }}",
+        "names = {{ value_json.items | map(attribute='name') | join(', ') }}"
+      ],
+      "items": [
+        "Lists start at 0: list[0] is the first entry.",
+        "Helpers like in Home Assistant: now(), as_timestamp, as_datetime, timestamp_custom, timestamp_local, iif, b64encode.",
+        "number(1): a number with 1 decimal, with a decimal comma in German. weekday: the name of the day; weekday(true) the short name.",
+        "Jinja filters: round, int, float, default, join, first, last, length, map, selectattr, upper, lower, replace and more.",
+        "An answer can have at most 256 KB. The address must answer within 10 s."
+      ]
+    },
+    {
+      "id": "card",
+      "title": "Text of a card",
+      "text": [
+        "The text is a small part of Markdown. Each line of the text is one line on the screen."
+      ],
+      "items": [
+        "# Heading and ## smaller heading.",
+        "**bold**; *italic* shows upright, because the fonts have no italic.",
+        "- list item; --- a line across the card.",
+        "{{ weather.temp }}: the value temp of the query weather.",
+        "{{ weather.json.main.temp }}: reads the answer of the query directly.",
+        "{% if weather.temp > 25 %}Hot{% endif %}: text only under a condition.",
+        "Values go into the card as text: characters like * in a value do not change the format."
+      ],
+      "code": [
+        "## Weather",
+        "**{{ weather.temp | number(1) }} °C**",
+        "{% if weather.max > 25 %}- hot today{% endif %}",
+        "---",
+        "{{ now().strftime('%H:%M') }}"
+      ]
+    },
+    {
+      "id": "problems",
+      "title": "Problems",
+      "items": [
+        "Test shows the status of the answer. 401 or 403: the secret is wrong or missing. 404: the address is wrong. 429: asked too often; set a longer interval.",
+        "A value shows an error: the path does not exist in the answer. Compare it with the paths under Test.",
+        "The card shows –: the value is missing or older than 3 intervals. Look at the query under Info cards.",
+        "The card does not show: its times are off, or a card higher in the list shows at the same time.",
+        "A certificate error with a server at home: switch off the certificate check of that query."
+      ]
+    }
+  ],
+  "qhelp_ai_prompt": [
+    "You help me set up a query and an info card for pishow, a digital photo frame.",
+    "pishow asks a web address with HTTP GET at an interval. It shows a short text card top right on the screen.",
+    "",
+    "Rules for the query:",
+    "- Name: small letters, digits and _, for example weather. It names the query in the card text.",
+    "- Address: a full URL. Only GET, no request body. An API key goes into the address as {{ secret }}; I enter the key itself in the field Secret.",
+    "- Headers (optional): one per line, Name: value, for example Authorization: Bearer {{ secret }}.",
+    "- Interval: minutes, at least 5. Keep within the free limits of the API.",
+    "- Values: one per line, name = template. Templates are Jinja2 in a sandbox, like value_template in Home Assistant. They see value_json (the parsed JSON answer) and value (the answer as text).",
+    "- Helpers: now(), as_timestamp, as_datetime, timestamp_custom(format), timestamp_local, iif(condition, a, b), b64encode, number(digits) (number in the language of the frame), weekday(short) (name of the day), and the built-in Jinja filters (round, int, float, default, join, first, last, length, map, selectattr).",
+    "- The answer can have at most 256 KB and must come within 10 s.",
+    "",
+    "Rules for the card text:",
+    "- A small part of Markdown. One line of the text is one line on the screen: # and ## headings, - list items, --- a line, **bold**, *italic* (shown upright). No tables, links or pictures.",
+    "- A value of a query: {{ name.value }}, for example {{ weather.temp }}. The whole answer: {{ weather.json.path.to.field }}. A missing value shows as –.",
+    "- Jinja conditions and loops are possible: {% if %} and {% for %}.",
+    "- The card is about 30 % of the screen width. Use 3 to 8 short lines.",
+    "",
+    "Answer with 3 parts:",
+    "1. The fields of the query: Name, Address, Headers, Secret needed (yes/no), Interval, Values.",
+    "2. The text of the card.",
+    "3. What I must do first, for example get a free API key and where.",
+    "",
+    "What the card should show: [for example: the weather in Munich today and tomorrow]",
+    "API documentation or an example answer (optional): [paste it here]"
+  ]
 }

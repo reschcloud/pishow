@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m with context %}
+{% block title %}{{ t('qhelp_title') }} · pishow{% endblock %}
+{% block content %}
+{{ m.back('/help#infocards', t('help_title')) }}
+<h1>{{ t('qhelp_title') }}</h1>
+<p>{{ t('qhelp_intro') }}</p>
+<nav class="card toc" aria-label="{{ t('help_contents') }}">
+  <ol>
+    {% for s in t('qhelp_sections') %}<li><a href="#{{ s.id }}">{{ s.title }}</a></li>{% endfor %}
+    <li><a href="#examples">{{ t('qx_title') }}</a></li>
+    <li><a href="#ai">{{ t('qhelp_ai_title') }}</a></li>
+  </ol>
+</nav>
+{% for s in t('qhelp_sections') %}
+<section class="card help-topic" id="{{ s.id }}">
+  <h2>{{ s.title }}</h2>
+  {% for p in s.get('text', []) %}<p>{{ p }}</p>{% endfor %}
+  {% if s.get('steps') %}<ol>{% for i in s.steps %}<li>{{ i }}</li>{% endfor %}</ol>{% endif %}
+  {% if s.get('items') %}<ul>{% for i in s.get('items') %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+  {% if s.get('code') %}<pre class="log">{{ s.code | join('\n') }}</pre>{% endif %}
+  {% for p in s.get('after', []) %}<p>{{ p }}</p>{% endfor %}
+</section>
+{% endfor %}
+<section class="card help-topic" id="examples">
+  <h2>{{ t('qx_title') }}</h2>
+  {% for key, q in examples.items() %}
+  <h3>{{ t('qx_' ~ key ~ '_title') }}</h3>
+  <p>{{ t('qx_' ~ key ~ '_text') }}</p>
+  <dl class="meta">
+    <dt>{{ t('f_query_id') }}</dt><dd><code>{{ q.id }}</code></dd>
+    <dt>{{ t('f_query_url') }}</dt><dd><code>{{ q.url }}</code></dd>
+    {% if q.headers %}<dt>{{ t('f_query_headers') }}</dt><dd><code>{{ q.headers }}</code></dd>{% endif %}
+  </dl>
+  <p class="help">{{ t('f_query_values') }}</p>
+  <pre class="log">{{ q['values'] }}</pre>
+  <p class="help">{{ t('qx_card_title') }}</p>
+  <pre class="log">{{ t('qx_' ~ key ~ '_card') }}</pre>
+  {% if is_admin %}<div class="actions"><a class="button" href="/settings/queries/new?example={{ key }}">{{ icon('add') }}<span>{{ t('qx_apply') }}</span></a></div>{% endif %}
+  {% endfor %}
+</section>
+<section class="card help-topic" id="ai">
+  <h2>{{ t('qhelp_ai_title') }}</h2>
+  <p>{{ t('qhelp_ai_intro') }}</p>
+  <label for="ai-prompt" class="visually-hidden">{{ t('qhelp_ai_title') }}</label>
+  <textarea id="ai-prompt" class="prompt" rows="16" readonly {{ no_pm_input }}>{{ t('qhelp_ai_prompt') | join('\n') }}</textarea>
+  <div class="actions"><button type="button" data-copy="ai-prompt" hidden>{{ icon('copy') }}<span>{{ t('copy') }}</span></button></div>
+</section>
+{% endblock %}

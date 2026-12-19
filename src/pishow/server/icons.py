@@ -76,6 +76,7 @@ ICONS = {
     "query": "api",
     "down": "arrow-down",
     "forward": "arrow-right",
+    "copy": "content-copy",
     # ad-hoc modes (ADR 0047)
     "mode_newest": "creation",
     "mode_long_unseen": "timer-sand",

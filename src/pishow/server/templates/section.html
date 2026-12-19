@@ -59,4 +59,11 @@
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   {% if section == 'overlay' %}</div>{% endif %}
 </form>
+{% if section == 'overlay' %}
+<section class="card">
+  <h2>{{ t('s_cards') }} {{ m.info(t('cards_help'), 'infocards') }}</h2>
+  <p class="muted">{{ t('s_cards_text') }}</p>
+  <div class="actions"><a class="button" href="/settings/cards">{{ icon('edit') }}<span>{{ t('cards_manage') }}</span></a></div>
+</section>
+{% endif %}
 {% endblock %}

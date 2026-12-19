@@ -141,7 +141,7 @@ def margins(size: tuple[int, int], margin_pct: tuple[float, float]) -> tuple[int
     return round(size[0] * margin_pct[0] / 100), round(size[1] * margin_pct[1] / 100)
 
 
-def inner_area(size: tuple[int, int], edges: tuple[int, int, int, int]
+def inner_area(size: tuple[int, int], edges: tuple[float, float, float, float]
                ) -> tuple[tuple[int, int], tuple[int, int]]:
     """The visible part of a screen whose edges are covered: (size, top-left offset).
     ``edges``: (top, right, bottom, left) in % of the screen height or width."""
@@ -161,7 +161,7 @@ def framed(img: Image.Image, size: tuple[int, int], offset: tuple[int, int]) -> 
     return canvas
 
 
-def edges_image(size: tuple[int, int], edges: tuple[int, int, int, int],
+def edges_image(size: tuple[int, int], edges: tuple[float, float, float, float],
                 lines: list[str]) -> Image.Image:
     """Test picture for the covered edges: a white line along the visible area, marks in
     its corners and the text in the middle. Everything inside the line must be visible."""

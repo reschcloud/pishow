@@ -731,7 +731,7 @@ dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-
   .side a { display: flex; align-items: center; gap: .7rem; min-height: 42px; padding: 0 .8rem;
     border-radius: var(--radius-ctl); color: var(--muted); font-weight: 500; }
   .side a[aria-current="page"] { background: var(--surface); color: var(--text); font-weight: var(--fw); }
-  .with-side .side-main > .back:first-child { display: none; }
+  .with-side .side-main > .back[href="/settings"]:first-child { display: none; }
 }
 .side-main { min-width: 0; max-width: 760px; }
 .side-main:has(.with-preview), .side-main:has(.pick-grid) { max-width: none; }
@@ -766,3 +766,4 @@ fieldset.group > legend { font-weight: var(--fw); color: var(--muted); margin-bo
 .preview [data-overlay-reset] { margin-top: 4px; }
 .diagram .qr-label { font-family: "DejaVu Sans", var(--font) !important; font-weight: 400 !important; fill: #111; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 14px; }
+.prompt { width: 100%; font-family: var(--mono); font-size: .85em; }

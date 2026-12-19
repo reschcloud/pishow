@@ -32,6 +32,32 @@ MAX_PATHS = 150  # lines of the answer shown under a query
 LIST_ITEMS = 3  # items of a list in the answer that are shown
 MESSAGES = {"saved", "order_saved", "card_deleted", "query_deleted"}
 
+# ready queries for /settings/queries/new?example=… and the help page; the card text of
+# each is the locale key qx_<example>_card
+EXAMPLES: dict[str, Query] = {
+    "open_meteo": Query(
+        id="weather",
+        url="https://api.open-meteo.com/v1/forecast?latitude=48.14&longitude=11.58"
+            "&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min"
+            "&timezone=auto&forecast_days=1",
+        values="temp = {{ value_json.current.temperature_2m }}\n"
+               "max = {{ value_json.daily.temperature_2m_max[0] }}\n"
+               "min = {{ value_json.daily.temperature_2m_min[0] }}"),
+    "openweather": Query(
+        id="openweather",
+        url="https://api.openweathermap.org/data/2.5/weather?q=Berlin,de&units=metric"
+            "&appid={{ secret }}",
+        values="temp = {{ value_json.main.temp }}\n"
+               "sky = {{ value_json.weather[0].description }}\n"
+               "wind = {{ value_json.wind.speed }}"),
+    "home_assistant": Query(
+        id="ha",
+        url="https://homeassistant.local:8123/api/states/sensor.outdoor_temperature",
+        headers="Authorization: Bearer {{ secret }}",
+        values="temp = {{ value_json.state }}\n"
+               "unit = {{ value_json.attributes.unit_of_measurement }}"),
+}
+
 
 def answer_paths(data: Any, prefix: str = "value_json") -> tuple[list[tuple[str, str]], bool]:
     """The values in a JSON answer as (template path, value), and whether some were left
@@ -188,13 +214,20 @@ async def card_delete(request: Request) -> Response:
     return _redirect("/settings/cards?msg=card_deleted")
 
 
+async def queries_help(request: Request) -> Response:
+    """The long help for queries and cards, with examples and a text for an AI model.
+    It holds nothing about this frame, like /help."""
+    return render(request, "help_queries.html", examples=EXAMPLES)
+
+
 async def query_edit(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
     query_id = request.path_params.get("query_id")
-    query = cfg.query(query_id) if query_id else Query()
+    example = request.query_params.get("example", "")
+    query = cfg.query(query_id) if query_id else replace(EXAMPLES.get(example, Query()))
     if query is None:
         raise HTTPException(404)
     names = QUERY_FIELDS if query_id else ["id", *QUERY_FIELDS]
@@ -234,7 +267,8 @@ async def query_edit(request: Request) -> Response:
                   saved=request.query_params.get("saved") == "1",
                   tested=request.query_params.get("tested") == "1",
                   has_secret=bool(query_id) and query.id in c.credentials.load().query_secrets,
-                  last=last, paths=paths, cut=cut, used_by=used_by,
+                  last=last, paths=paths, cut=cut, used_by=used_by, examples=EXAMPLES,
+                  example=example if example in EXAMPLES and not query_id else "",
                   last_at=datetime.fromtimestamp(last.at).isoformat(timespec="seconds")
                   if last else "", text_excerpt=(last.text[:2000] if last else ""),
                   status_code=422 if errors else 200)
@@ -266,6 +300,7 @@ routes = [
     Route("/settings/cards/{card_id}", card_edit, methods=["GET", "POST"]),
     Route("/settings/cards/{card_id}/delete", card_delete, methods=["POST"]),
     Route("/settings/queries/new", query_edit, methods=["GET", "POST"]),
+    Route("/help/queries", queries_help),
     Route("/settings/queries/{query_id}", query_edit, methods=["GET", "POST"]),
     Route("/settings/queries/{query_id}/{action}", query_action, methods=["POST"]),
 ]

@@ -67,3 +67,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0059](0059-info-cards-with-queries.md) | Info cards with values from queries, like REST sensors of Home Assistant | accepted |
 | [0060](0060-a-source-is-offline-after-two-failures.md) | A source counts as offline only after two failed loads in a row | accepted |
 | [0061](0061-live-view-shows-a-copy-of-the-screen.md) | The live view shows a small copy of the screen | accepted |
+| [0062](0062-covered-edges-in-steps-of-a-tenth-percent.md) | Covered edges in steps of 0.1 % | accepted |

@@ -94,6 +94,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - **Live view copy** (`screenshot.py`, ADR 0061): after each picture the display writes a
   960 px copy of the screen with its overlays (`screen.jpg`); `/api/v1/images/{id}/screen`
   serves it to the live view.
+- **Help for queries** (`/help/queries`, `server/templates/help_queries.html`): long help,
+  the examples of `cards_web.EXAMPLES` (`/settings/queries/new?example=…` fills them in)
+  and a text for an AI model; texts in the locale keys `qhelp_*` and `qx_*`.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
   fails/works again, card almost full, display down, automatic update starts, update
   result) in the six-line
@@ -262,8 +265,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   the color scheme stays in each browser (`localStorage`).
 - The help page (`/help`) is the `help` list in both locales: the same topic ids and links
   in the same order (checked by `tests/test_misc.py`). A new setting gets a line there.
-- Percent values are whole numbers (`*_pct` fields); the unit comes from the field
-  name suffix (`forms.UNITS`) and is not part of the label.
+- Percent values are whole numbers (`*_pct` fields), except text sizes and the covered
+  edges (steps of 0.1, ADR 0062); the unit comes from the field name suffix
+  (`forms.UNITS`) and is not part of the label.
 - Every UI text exists in `locales/de.json` and `locales/en.json`
   (`tests/test_misc.py` checks the keys). Field labels follow `f_<section>_<field>`,
   help `h_<section>_<field>`, options `o_<field>_<value>`.

@@ -118,7 +118,7 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 - Info cards top right: text in Markdown with values from web APIs, for example the
   weather, the next waste collection or a sensor of your home automation. Queries work
   like the REST sensors of Home Assistant (Jinja templates over `value_json`); each card
-  has its own times, one card shows at a time (Settings › Info cards).
+  has its own times, one card shows at a time (Settings › Picture info › Info cards; help with examples at `/help/queries`).
 - Live view for the phone: the current picture with date, place, camera and source,
   previous / pause / next / screen off, and the recently shown pictures as a list with
   the start and end of ad-hoc sessions. It follows the frame in real time and shows at

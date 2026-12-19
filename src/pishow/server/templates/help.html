@@ -14,6 +14,7 @@
   {% for p in s.get('text', []) %}<p>{{ p }}</p>{% endfor %}
   {% if s.get('items') %}<ul>{% for i in s.get('items') %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
   {% for p in s.get('after', []) %}<p>{{ p }}</p>{% endfor %}
+  {% if s.id == 'infocards' %}<p><a href="/help/queries">{{ t('qhelp_link') }}</a> · <a href="/help/queries#ai">{{ t('qhelp_ai_link') }}</a></p>{% endif %}
   {% if s.get('links') and is_admin %}<p class="help">{{ t('help_open') }} {% for label, href in s.links %}<a href="{{ href }}">{{ label }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
 </section>
 {% endfor %}

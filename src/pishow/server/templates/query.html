@@ -5,6 +5,23 @@
 {{ m.back('/settings/cards#queries', t('s_cards')) }}
 <h1>{% if is_new %}{{ t('add_query') }}{% else %}{{ t('query') }} <code>{{ query.id }}</code>{% endif %}</h1>
 {% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{% if example %}<p class="banner info" role="status">{{ icon('info') }} <span>{{ t('qx_taken', name=t('qx_' ~ example ~ '_title')) }} {{ t('qx_taken_card') }}</span></p>{% endif %}
+{% if is_new %}
+<details class="howto"{% if not example %} open{% endif %}>
+  <summary>{{ t('qx_title') }}</summary>
+  <ul class="menu">
+    {% for key in examples %}<li><a href="/settings/queries/new?example={{ key }}">{{ icon('add') }}<span><strong>{{ t('qx_' ~ key ~ '_title') }}</strong><span class="muted">{{ t('qx_' ~ key ~ '_text') }}</span></span></a></li>{% endfor %}
+  </ul>
+</details>
+{% endif %}
+<p class="help">{{ icon('info') }} <a href="/help/queries">{{ t('qhelp_link') }}</a> · <a href="/help/queries#ai">{{ t('qhelp_ai_link') }}</a></p>
+{% if example %}
+<section class="card">
+  <h2>{{ t('qx_card_title') }}</h2>
+  <p class="help">{{ t('qx_card_help') }}</p>
+  <pre class="log">{{ t('qx_' ~ example ~ '_card') }}</pre>
+</section>
+{% endif %}
 {{ m.error_summary(fields | selectattr('error') | list) }}
 <form {{ no_pm }} method="post" action="{{ '/settings/queries/new' if is_new else '/settings/queries/' ~ query.id }}" class="card form">
   {% for f in fields %}{{ m.field(f, 'query', has_password=has_secret, topic='infocards') }}{% endfor %}

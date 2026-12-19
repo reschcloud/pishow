@@ -843,7 +843,17 @@ def test_edge_preview_goes_to_the_frame(client, monkeypatch):
     assert sent[-1] == ("edges", {"top": 3, "right": 0, "bottom": 0, "left": 2})
     r = client.get("/settings/display")
     assert 'data-edges="/control/edges"' in r.text and 'name="edge_right_pct"' in r.text
-    assert '<span class="unit">%</span>' in r.text
+    assert '<span class="unit">%</span>' in r.text and 'step="0.1"' in r.text
+    client.post("/control/edges", headers={**ORIGIN, "X-Requested-With": "fetch"},
+                data={"edge_top_pct": "0.35", "edge_left_pct": "1.2"})
+    assert sent[-1] == ("edges", {"top": 0.3, "right": 0, "bottom": 0, "left": 1.2}) or \
+        sent[-1] == ("edges", {"top": 0.4, "right": 0, "bottom": 0, "left": 1.2})
+    assert client.post("/control/edges", headers=ORIGIN,
+                       data={"edge_top_pct": "nan"}).status_code == 400
+    saved = client.post("/settings/display", headers=ORIGIN,
+                        data={"edge_top_pct": "0.7"}, follow_redirects=False)
+    assert saved.status_code in (200, 303)
+    assert client.app.state.core.config().display.edge_top_pct == 0.7
 
 
 def test_cache_settings_and_exclude_list(client, paths):
