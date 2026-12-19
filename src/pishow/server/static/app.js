@@ -170,7 +170,8 @@
           values.push([el.name, el.value]);
         }
       });
-      saved.push({ action: form.getAttribute("action"), values: values });
+      saved.push({ action: form.getAttribute("action"), values: values,
+                   dirty: dirty.indexOf(form) >= 0 });
     });
     return saved;
   }
@@ -204,7 +205,7 @@
           }
         }
       });
-      if (dirty.indexOf(form) < 0) dirty.push(form);
+      if (item.dirty && dirty.indexOf(form) < 0) dirty.push(form);
     });
   }
   function refresh() {
@@ -443,7 +444,6 @@
     }).then(function (r) {
       if (!r.ok) throw new Error(r.status);
       if (done) toast(done);
-      form.removeAttribute("data-edited");
       if (live) refresh();
     }).catch(function () {
       settle();
