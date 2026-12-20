@@ -1541,6 +1541,11 @@
         navigator.serviceWorker.getRegistrations().then(function (list) {
           list.forEach(function (r) { r.unregister(); });
         }).catch(function () { /* nothing to remove */ });
+        if (window.caches) {  // the files the old worker kept
+          caches.keys().then(function (keys) {
+            keys.forEach(function (k) { if (k.indexOf("pishow-") === 0) caches.delete(k); });
+          }).catch(function () { /* nothing to remove */ });
+        }
       }
     });
   }

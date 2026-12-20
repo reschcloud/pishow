@@ -23,6 +23,7 @@ from starlette.routing import Route
 
 from pishow import i18n
 from pishow.paths import PACKAGE_DIR
+from pishow.server import common
 from pishow.server.common import core, frame_name, language, render
 from pishow.version import VERSION
 
@@ -60,7 +61,10 @@ async def manifest(request: Request) -> Response:
 
 
 async def service_worker(request: Request) -> Response:
-    script = (PACKAGE_DIR / "server" / "static" / "sw.js").read_text(encoding="utf-8")
+    # the browser fetches the worker itself, past an old worker: where the certificate
+    # is not trusted, a worker that removes itself replaces it (ADR 0070)
+    name = "sw.js" if common.service_worker(request) else "sw-off.js"
+    script = (PACKAGE_DIR / "server" / "static" / name).read_text(encoding="utf-8")
     # the version names the cache: an update replaces the cached files at once
     return Response(script.replace("__VERSION__", VERSION), media_type="text/javascript",
                     headers={"Cache-Control": "no-cache"})

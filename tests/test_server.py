@@ -1997,7 +1997,11 @@ def test_the_service_worker_needs_a_trusted_certificate(paths):
         assert 'data-sw="off"' in c.get("/login").text
         assert 'data-sw="off"' in c.get("/offline").text  # the old worker's escape
         tls.custom_marker(paths).parent.mkdir(parents=True, exist_ok=True)
+        off = c.get("/sw.js")  # ADR 0070: a worker that removes the old one
+        assert off.status_code == 200 and "unregister()" in off.text
+        assert "addEventListener(\"fetch\"" not in off.text
         tls.custom_marker(paths).touch()
         assert 'data-sw="on"' in c.get("/login").text
+        assert "unregister()" not in c.get("/sw.js").text
     with TestClient(create_app(paths)) as c:
         assert 'data-sw="on"' in c.get("/help").text
