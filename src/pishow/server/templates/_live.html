@@ -66,9 +66,11 @@
       {% for mode in modes %}<label class="adhoc-tile"><input type="radio" name="mode" value="{{ mode }}" {{ no_pm_input }}{% if d.adhoc == mode or (not d.adhoc and loop.first) %} checked{% endif %}>{{ icon('mode_' ~ mode) }}<strong>{{ t('mode_' ~ mode) }}</strong><span class="muted">{{ t('d_mode_' ~ mode) }}</span></label>{% endfor %}
     </fieldset>
     <div class="adhoc-actions">
-      <fieldset class="adhoc-chips">
+      <fieldset class="segmented adhoc-duration">
         <legend>{{ t('adhoc_duration') }}</legend>
-        {% for mm in durations %}<label class="chip"><input type="radio" name="minutes" value="{{ mm }}" {{ no_pm_input }}{% if d.adhoc_minutes == mm or (not d.adhoc_minutes and mm == 60) %} checked{% endif %}><span>{{ t('adhoc_chip_' ~ mm) }}</span></label>{% endfor %}
+        <div class="segmented-track">
+          {% for mm in durations %}<label><input type="radio" name="minutes" value="{{ mm }}" {{ no_pm_input }}{% if d.adhoc_minutes == mm or (not d.adhoc_minutes and mm == 60) %} checked{% endif %}><span>{{ t('adhoc_chip_' ~ mm) }}</span></label>{% endfor %}
+        </div>
       </fieldset>
       <button type="submit" class="primary" data-focus-key="adhoc:start">{{ icon('play') }}<span>{{ t('adhoc_start') }}</span></button>
       {% if d.adhoc %}<button type="submit" name="action" value="off" formnovalidate data-focus-key="adhoc:stop">{{ icon('stop') }}<span>{{ t('adhoc_stop') }}</span></button>{% endif %}

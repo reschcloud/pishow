@@ -10,11 +10,6 @@ go into an ADR.
       Checklist: `docs/hardware-test.md`.
 - [ ] Screenshot for the README (`docs/screenshots/main.png`).
 - [ ] SFTP: verify the host key (store it at the first connection, `known_hosts_file`).
-- [ ] Performance charts in Settings › System: show the average on every chart (load time,
-      written, CPU, RAM) like on CPU, using the diameter symbol (for example “Ø 7 %”)
-      instead of the word “Durchschnitt”.
-- [ ] Axis cameras as picture address with login: the camera answers HTTP 401; check
-      which authentication method the camera expects.
 
 ## Later
 

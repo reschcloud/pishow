@@ -6,6 +6,7 @@ that give them values (ADR 0059)."""
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
@@ -19,10 +20,10 @@ from starlette.responses import Response
 from starlette.routing import Route
 
 from pishow import config as config_mod
-from pishow import infocards, queries
+from pishow import i18n, infocards, queries
 from pishow.config import Card, InfoCard, Query
 from pishow.server import forms
-from pishow.server.common import core, render, require
+from pishow.server.common import core, language, render, require
 from pishow.server.web import _need, _redirect, _slug
 
 CARD_FIELDS = ["name", "enabled", "text", "schedule_weekdays", "schedule_weekend"]
@@ -57,6 +58,15 @@ EXAMPLES: dict[str, Query] = {
         values="temp = {{ value_json.state }}\n"
                "unit = {{ value_json.attributes.unit_of_measurement }}"),
 }
+
+
+def example_card(lang: str, example: str, query_id: str) -> Card:
+    """The card of an example, its values renamed when the query got another name."""
+    text = i18n.t(lang, f"qx_{example}_card")
+    old = EXAMPLES[example].id
+    if query_id != old:
+        text = re.sub(r"(\{\{\s*)" + re.escape(old) + r"\.", rf"\g<1>{query_id}.", text)
+    return Card(name=i18n.t(lang, f"qx_{example}_title")[:40], text=text)
 
 
 def answer_paths(data: Any, prefix: str = "value_json") -> tuple[list[tuple[str, str]], bool]:
@@ -227,13 +237,16 @@ async def query_edit(request: Request) -> Response:
     cfg = c.config()
     query_id = request.path_params.get("query_id")
     example = request.query_params.get("example", "")
+    example = example if example in EXAMPLES and not query_id else ""
     query = cfg.query(query_id) if query_id else replace(EXAMPLES.get(example, Query()))
     if query is None:
         raise HTTPException(404)
     names = QUERY_FIELDS if query_id else ["id", *QUERY_FIELDS]
     errors: dict[str, str] = {}
+    with_card = True
     if request.method == "POST":
         form = await request.form()
+        with_card = bool(form.get("with_card"))
         updated, errors = forms.parse(form, Query, names, query)
         if not errors:
             try:
@@ -251,10 +264,17 @@ async def query_edit(request: Request) -> Response:
             new_queries = [updated if q.id == query.id else q for q in cfg.queries]
             if not query_id:
                 new_queries.append(updated)
+            cards, card_id = cfg.cards, ""
+            if example and with_card:  # the query and its card in one step
+                card = example_card(language(request), example, updated.id)
+                card.id = card_id = _slug(card.name, {x.id for x in cfg.cards})
+                cards = [*cfg.cards, card]
             store = partial(c.credentials.set_query_secret, updated.id, secret)
-            await run_in_threadpool(c.save_config, replace(cfg, queries=new_queries), base=cfg,
+            await run_in_threadpool(c.save_config,
+                                    replace(cfg, queries=new_queries, cards=cards), base=cfg,
                                     after_write=store if secret else None)
-            return _redirect(f"/settings/queries/{updated.id}?saved=1")
+            return _redirect(f"/settings/queries/{updated.id}?saved=1"
+                             + (f"&card={card_id}" if card_id else ""))
         query = updated
     fields_ = forms.section_fields(query, names)
     for f in fields_:
@@ -268,7 +288,11 @@ async def query_edit(request: Request) -> Response:
                   tested=request.query_params.get("tested") == "1",
                   has_secret=bool(query_id) and query.id in c.credentials.load().query_secrets,
                   last=last, paths=paths, cut=cut, used_by=used_by, examples=EXAMPLES,
-                  example=example if example in EXAMPLES and not query_id else "",
+                  example=example, example_card=example_card(
+                      language(request), example, query.id or EXAMPLES[example].id)
+                  if example else None,
+                  with_card=with_card,
+                  new_card=cfg.card(request.query_params.get("card", "")) if query_id else None,
                   last_at=datetime.fromtimestamp(last.at).isoformat(timespec="seconds")
                   if last else "", text_excerpt=(last.text[:2000] if last else ""),
                   status_code=422 if errors else 200)

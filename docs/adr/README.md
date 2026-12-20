@@ -68,3 +68,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0060](0060-a-source-is-offline-after-two-failures.md) | A source counts as offline only after two failed loads in a row | accepted |
 | [0061](0061-live-view-shows-a-copy-of-the-screen.md) | The live view shows a small copy of the screen | accepted |
 | [0062](0062-covered-edges-in-steps-of-a-tenth-percent.md) | Covered edges in steps of 0.1 % | accepted |
+| [0063](0063-picture-addresses-answer-the-sign-in-challenge.md) | Picture addresses answer the server's sign-in challenge (Digest or Basic) | accepted |

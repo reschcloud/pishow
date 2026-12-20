@@ -1575,8 +1575,11 @@ def test_system_page_shows_usage_and_performance(client):
     assert 'class="usage-bar' in page and 'id="perf"' in page
     assert page.count('<figure class="chart">') == 4 and "<title>" in page
     assert "chart-table" not in page and "Values as a table" not in page
+    # every chart shows its average with the diameter sign, not the word
+    assert "Ø 2.0 s" in page and "Ø 12 %" in page and "Ø 40 %" in page
+    assert "per hour · total" in page and "average" not in page
     page = client.get("/settings/system?range=30d").text
-    assert 'href="?range=30d#perf" aria-current="page"' in page
+    assert 'href="?range=30d#perf" aria-current="page"' in page and "per day" in page
 
 
 def test_qr_field_shows_the_default_address(client, paths, monkeypatch):

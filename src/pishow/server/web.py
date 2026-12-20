@@ -1262,10 +1262,17 @@ def _perf(c: Any, span: str, lang: str) -> dict[str, Any]:
         "mem": charts.line(t("memory"), "%", data["mem"], start, end, step, span, pct, when,
                            top=100),
     }
-    out["written"].summary = (i18n.size(lang, int(total["written"]))
-                              if total["written"] is not None else "")
-    if total["cpu_avg"] is not None:
-        out["cpu"].summary = t("perf_average", value=pct(total["cpu_avg"]))
+    # the average of every chart as "Ø value" (the written bytes per hour or day of the bars)
+    if total["load_avg"] is not None:
+        out["loads"].summary = t("perf_average", value=secs(total["load_avg"]))
+    if total["written_avg"] is not None:
+        per = "perf_average_hour" if bucket <= 3600 else "perf_average_day"
+        out["written"].summary = " · ".join((
+            t(per, value=i18n.size(lang, int(total["written_avg"]))),
+            t("perf_total", value=i18n.size(lang, int(total["written"] or 0)))))
+    for key, avg in (("cpu", "cpu_avg"), ("mem", "mem_avg")):
+        if total[avg] is not None:
+            out[key].summary = t("perf_average", value=pct(total[avg]))
     return {"charts": [out[k] for k in ("loads", "written", "cpu", "mem")],
             "empty": not total["samples"] and not total["loads"],
             "cpu_now": last[0] if last else None}

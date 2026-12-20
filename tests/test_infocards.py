@@ -332,3 +332,30 @@ def test_query_examples_help_and_text_for_an_ai_model(client):  # noqa: F811
         "interval_min": "30", "verify_tls": "on",
         "values": "temp = {{ value_json.current.temperature_2m }}"}, follow_redirects=False)
     assert saved.status_code == 303
+    assert 'href="/settings/queries/new#examples"' in client.get("/settings/cards").text
+
+
+def test_an_example_adds_the_query_and_its_card_in_one_step(client, paths):  # noqa: F811
+    login(client)
+    filled = client.get("/settings/queries/new?example=open_meteo").text
+    assert 'action="/settings/queries/new?example=open_meteo"' in filled
+    assert " checked>" in filled.split('name="with_card"')[1].split("<")[0] + ">"
+    data = {"id": "wetter", "url": "https://api.open-meteo.com/v1/forecast?latitude=1",
+            "interval_min": "30", "verify_tls": "on", "with_card": "on",
+            "values": "temp = {{ value_json.current.temperature_2m }}"}
+    r = client.post("/settings/queries/new?example=open_meteo", headers=ORIGIN, data=data,
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/settings/queries/wetter?saved=1&card=weather-from-open-meteo"
+    cfg = config.load(paths.config_file)
+    card = cfg.card("weather-from-open-meteo")
+    assert [q.id for q in cfg.queries] == ["wetter"] and card is not None
+    # the query got another name: the card uses it
+    assert "{{ wetter.temp" in card.text and "weather." not in card.text
+    page = client.get(r.headers["location"]).text
+    assert 'href="/settings/cards/weather-from-open-meteo"' in page
+    # without the switch only the query is added
+    r = client.post("/settings/queries/new?example=open_meteo", headers=ORIGIN,
+                    data={**data, "id": "weather", "with_card": ""}, follow_redirects=False)
+    assert r.headers["location"] == "/settings/queries/weather?saved=1"
+    assert len(config.load(paths.config_file).cards) == 1

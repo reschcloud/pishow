@@ -151,15 +151,18 @@ def summary(conn: sqlite3.Connection, span: str, now: float | None = None) -> di
                    "WHERE ts >= ? AND ts < ? GROUP BY b ORDER BY b", start, end)
     total = conn.execute("SELECT COUNT(*), AVG(seconds), MAX(seconds), SUM(1 - ok) "
                          "FROM loads WHERE ts >= ?", (start,)).fetchone()
-    sums = conn.execute("SELECT SUM(written), MAX(temp_c), AVG(cpu_pct), COUNT(*) FROM stats "
-                        "WHERE ts >= ?", (start,)).fetchone()
+    sums = conn.execute("SELECT SUM(written), MAX(temp_c), AVG(cpu_pct), COUNT(*), "
+                        "AVG(mem_pct) FROM stats WHERE ts >= ?", (start,)).fetchone()
+    filled = [v for _b, v in written if v is not None]
     return {
         "span": span, "start": start, "end": end, "bucket": bucket, "step": step,
         "cpu": lines("cpu_pct"), "mem": lines("mem_pct"), "temp": lines("temp_c"),
         "loads": loads, "written": written,
         "total": {"loads": total[0] or 0, "load_avg": total[1], "load_max": total[2],
                   "failed": total[3] or 0, "written": sums[0], "temp_max": sums[1],
-                  "cpu_avg": sums[2], "samples": sums[3] or 0},
+                  "cpu_avg": sums[2], "samples": sums[3] or 0, "mem_avg": sums[4],
+                  # bytes written per bar (hour or day) that has figures
+                  "written_avg": sum(filled) / len(filled) if filled else None},
     }
 
 

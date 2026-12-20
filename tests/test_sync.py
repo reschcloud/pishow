@@ -184,6 +184,11 @@ def test_picture_address_is_asked_just_when_it_is_needed(paths):
         def do_GET(self):  # noqa: N802
             asked.append((self.path, self.headers.get("Authorization"),
                           self.headers.get("If-None-Match")))
+            if not self.headers.get("Authorization"):  # the password only when asked
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="cam"')
+                self.end_headers()
+                return
             body = pics.get(self.path)
             if body is None:
                 self.send_response(404)
@@ -217,13 +222,16 @@ def test_picture_address_is_asked_just_when_it_is_needed(paths):
         rows = conn.execute("SELECT * FROM images WHERE source_id = 'cam'").fetchall()
         assert len(rows) == 1 and rows[0]["remote"] == 1 and rows[0]["cached_at"] is None
         path = cache.fetch(conn, paths, cfg, rows[0], screen=(64, 48))
-        assert path.is_file() and asked[-1][1].startswith("Basic ") and asked[-1][2] is None
+        assert path.is_file() and asked[0][1] is None and asked[-1][2] is None
+        assert asked[-1][1].startswith("Basic ") and len(asked) == 2
         row = conn.execute("SELECT * FROM images WHERE id = ?", (rows[0]["id"],)).fetchone()
         assert row["cached_at"] and row["taken_at"]
-        # asked again every time; unchanged (304): the copy stays
+        # asked again every time; Basic worked, so it goes along at once (ADR 0063);
+        # unchanged (304): the copy stays
         before = path.stat().st_mtime_ns
         assert cache.fetch(conn, paths, cfg, row, screen=(64, 48)) == path
-        assert len(asked) == 2 and asked[-1][2] is not None
+        assert len(asked) == 3 and asked[-1][1].startswith("Basic ")
+        assert asked[-1][2] is not None
         assert path.stat().st_mtime_ns == before
         # changed: the copy is replaced
         pics["/cam.jpg"] = make_jpeg(paths.data_dir / "2.jpg", size=(80, 60),
@@ -244,6 +252,63 @@ def test_picture_address_is_asked_just_when_it_is_needed(paths):
     with pytest.raises(config.ConfigError):
         config.validate_source(config.Source(id="y", type="webdav", url="https://x",
                                              interval_min=1), set())
+
+
+def test_picture_address_signs_in_with_digest(tmp_path):
+    """Axis cameras accept only Digest (ADR 0063): answer the challenge, never send Basic."""
+    import hashlib
+    import http.server
+    import re
+
+    body = make_jpeg(tmp_path / "1.jpg").read_bytes()
+    seen = []
+
+    def md5(text):
+        return hashlib.md5(text.encode()).hexdigest()  # noqa: S324 (the scheme needs it)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            auth = self.headers.get("Authorization") or ""
+            seen.append(auth.split(" ")[0])
+            fields = dict(re.findall(r'(\w+)="?([^",]*)"?', auth[7:]))
+            good = False
+            if auth.startswith("Digest ") and fields.get("username") == "viewer":
+                ha1 = md5("viewer:cam:secret")
+                ha2 = md5(f"GET:{fields['uri']}")
+                good = fields.get("response") == md5(
+                    f"{ha1}:{fields['nonce']}:{fields['nc']}:{fields['cnonce']}:auth:{ha2}")
+            if not good:
+                self.send_response(401)
+                self.send_header("WWW-Authenticate",
+                                 'Digest realm="cam", nonce="abc123", algorithm=MD5, qop="auth"')
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/axis-cgi/jpg/image.cgi"
+    try:
+        assert download.test_image(url, "viewer", "secret") == (True, "")
+        seen.clear()
+        assert download.test_image(url, "viewer", "wrong") == (False, "HTTP 401")
+        assert seen == ["", "Digest"]  # one try, so that the camera does not lock it out
+        assert download.test_image(url) == (False, "HTTP 401")
+        state: dict = {}
+        seen.clear()
+        got = download.fetch_image(url, tmp_path, state, 10**6, "viewer", "secret")
+        assert got is not None and got.read_bytes() == body
+        assert seen == ["", "Digest"] and state["auth"] == ""
+        download.fetch_image(url, tmp_path, state, 10**6, "viewer", "secret")
+        assert "Basic" not in seen  # Digest needs a fresh challenge every time
+    finally:
+        server.shutdown()
 
 
 def test_picture_address_can_disable_tls_verification(monkeypatch):

@@ -221,9 +221,10 @@ def url_key(url: str) -> str:
     return "cam-" + hashlib.sha256(url.encode()).hexdigest()[:8] + "-"
 
 
-def _headers(user: str, password: str) -> dict[str, str]:
+def _headers(user: str, password: str, basic: bool = False) -> dict[str, str]:
+    """Request headers; the password goes along unasked only when ``basic`` (ADR 0063)."""
     headers = {"User-Agent": f"pishow/{VERSION}"}
-    if user:
+    if user and basic:
         token = base64.b64encode(f"{user}:{password}".encode()).decode()
         headers["Authorization"] = f"Basic {token}"
     return headers
@@ -258,8 +259,39 @@ def _ssl_context(verify: bool) -> ssl.SSLContext | None:
     return context
 
 
-def _open_picture(request: urllib.request.Request, timeout: float, verify_tls: bool = True):
+class _Digest(urllib.request.HTTPDigestAuthHandler):
+    """Digest sign-in; leaves every other scheme to the Basic handler instead of failing."""
+
+    def http_error_auth_reqed(self, auth_header, host, req, headers):
+        challenge = (headers.get(auth_header) or "").lower().replace('"', "").replace(" ", "")
+        sent = req.get_header("Authorization") or ""
+        if sent.startswith("Digest ") and "stale=true" not in challenge:
+            return None  # wrong password: one try only (urllib tries 6), cameras lock out
+        try:
+            return super().http_error_auth_reqed(auth_header, host, req, headers)
+        except ValueError:  # the first challenge names another scheme
+            return None
+
+
+class _Basic(urllib.request.HTTPBasicAuthHandler):
+    """Basic sign-in; a challenge without Basic is an ordinary 401, not a crash."""
+
+    def http_error_auth_reqed(self, authreq, host, req, headers):
+        try:
+            return super().http_error_auth_reqed(authreq, host, req, headers)
+        except ValueError:  # no Basic among the challenges
+            return None
+
+
+def _open_picture(request: urllib.request.Request, timeout: float, verify_tls: bool = True,
+                  user: str = "", password: str = ""):
+    """Open a picture address. With a user, answer the server's challenge: Digest or Basic
+    (ADR 0063); the sign-in is never sent to another origin after a redirect."""
     handlers: list[urllib.request.BaseHandler] = [_PictureRedirect()]
+    if user:
+        passwords = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+        passwords.add_password(None, request.full_url, user, password)
+        handlers += [_Digest(passwords), _Basic(passwords)]
     context = _ssl_context(verify_tls)
     if context is not None:
         handlers.append(urllib.request.HTTPSHandler(context=context))
@@ -277,26 +309,35 @@ def _changed_at(last_modified: str | None, now: float) -> float:
     return now
 
 
+def _remember_scheme(request: urllib.request.Request, state: dict[str, Any]) -> None:
+    """Basic worked: send it along next time and save the round trip of the challenge.
+    Digest needs a fresh challenge every time (its nonce)."""
+    sent = request.get_header("Authorization") or ""
+    state["auth"] = "basic" if sent.startswith("Basic ") else ""
+
+
 def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
                 user: str = "", password: str = "", now: float | None = None,
                 timeout: float = TIMEOUT_S, verify_tls: bool = True) -> Path | None:
     """Fetch one picture address into ``dest``. Returns the new file, or None when it did
     not change (``state`` holds what the address answered last)."""
     now = time.time() if now is None else now
-    headers = _headers(user, password)
+    headers = _headers(user, password, basic=state.get("auth") == "basic")
     if state.get("etag"):
         headers["If-None-Match"] = str(state["etag"])
     if state.get("last_modified"):
         headers["If-Modified-Since"] = str(state["last_modified"])
     request = urllib.request.Request(url, headers=headers)
     try:
-        response = _open_picture(request, timeout, verify_tls)
+        response = _open_picture(request, timeout, verify_tls, user, password)
     except urllib.error.HTTPError as exc:
         if exc.code == 304:
+            _remember_scheme(request, state)
             return None
         raise DownloadError(f"HTTP {exc.code}") from exc
     except (urllib.error.URLError, OSError) as exc:
         raise DownloadError(str(getattr(exc, "reason", exc))) from exc
+    _remember_scheme(request, state)
     kind = response.headers.get_content_type()
     suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
     if not imaging.is_image("x" + suffix):
@@ -352,7 +393,7 @@ def test_image(url: str, user: str = "", password: str = "",
     """Ask the picture address once. Returns (ok, message)."""
     request = urllib.request.Request(url, headers=_headers(user, password))
     try:
-        with _open_picture(request, TIMEOUT_S, verify_tls) as response:
+        with _open_picture(request, TIMEOUT_S, verify_tls, user, password) as response:
             kind = response.headers.get_content_type()
             suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
     except urllib.error.HTTPError as exc:
