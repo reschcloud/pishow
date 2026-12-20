@@ -670,6 +670,12 @@ def test_the_live_view_gets_a_copy_of_the_screen_with_the_overlays(app, paths):
     assert path is not None and screenshot.path_for(paths.data_dir, shown + 1000) is None
     with Image.open(path) as img:
         assert img.size == (320, 180)
+    # covered edges: the live view shows only what can be seen on the screen
+    app.cfg.display.edge_left_pct = app.cfg.display.edge_right_pct = 10
+    app._snapshot()
+    app.snapshots.submit(lambda: None).result(timeout=5)
+    with Image.open(path) as img:
+        assert img.size == (256, 180)
 
 
 def test_one_failed_load_does_not_take_a_source_offline():

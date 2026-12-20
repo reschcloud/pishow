@@ -1031,6 +1031,94 @@ def test_image_url_can_disable_certificate_validation(client, paths):
     assert config.load(paths.config_file).source("webcam").verify_tls is False
 
 
+def test_connection_test_of_a_picture_address_shows_the_picture(client, paths):
+    import http.server
+    import threading
+
+    body = make_jpeg(paths.data_dir / "cam.jpg", size=(640, 480)).read_bytes()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if self.path != "/cam.jpg":
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.end_headers()
+                self.wfile.write(b"<html>an error page</html>")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        login(client)
+        client.post("/settings/sources/new?type=image_url", headers=ORIGIN, data={
+            "name": "Webcam", "url": f"{base}/cam.jpg", "verify_tls": "on", "caption": "on"})
+        r = client.post("/settings/sources/webcam/test", headers=ORIGIN)
+        assert r.status_code == 200 and "Connection works" in r.text
+        assert 'src="/settings/sources/webcam/test.jpg?at=' in r.text and "640 × 480" in r.text
+        assert "top level" not in r.text
+        picture = client.get("/settings/sources/webcam/test.jpg")
+        assert picture.status_code == 200 and picture.content[:2] == b"\xff\xd8"
+        assert picture.headers["cache-control"] == "no-store"
+        # a page that claims to be a picture: no connection, the old picture is gone
+        cfg = config.load(paths.config_file)
+        cfg.sources = [replace(x, url=f"{base}/error") if x.id == "webcam" else x
+                       for x in cfg.sources]
+        config.save(cfg, paths.config_file)
+        r = client.post("/settings/sources/webcam/test", headers=ORIGIN)
+        assert "No connection" in r.text and "test.jpg" not in r.text
+        assert client.get("/settings/sources/webcam/test.jpg").status_code == 404
+        # the picture is for the admin only
+        client.post("/settings/sources/webcam/test", headers=ORIGIN)
+        cfg.sources = [replace(x, url=f"{base}/cam.jpg") if x.id == "webcam" else x
+                       for x in cfg.sources]
+        config.save(cfg, paths.config_file)
+        client.post("/settings/sources/webcam/test", headers=ORIGIN)
+        assert (paths.data_dir / "tests" / "webcam.jpg").is_file()
+        client.post("/logout", headers=ORIGIN)
+        assert client.get("/settings/sources/webcam/test.jpg",
+                          follow_redirects=False).status_code in (303, 401, 403)
+        login(client)
+        client.post("/settings/sources/webcam/delete", headers=ORIGIN)
+        assert not (paths.data_dir / "tests" / "webcam.jpg").exists()
+    finally:
+        server.shutdown()
+
+
+def test_the_uploads_source_cannot_be_deleted(client, paths):
+    """ADR 0064: it holds the uploads, the sample pictures and the Telegram photos."""
+    from pishow import uploads
+
+    login(client)
+    page = client.get("/settings/sources/uploads").text
+    assert "/settings/sources/uploads/delete" not in page
+    r = client.post("/settings/sources/uploads/delete", headers=ORIGIN)
+    assert r.status_code == 409
+    core = client.app.state.core
+    cfg = core.config()
+    assert cfg.source(uploads.SOURCE_ID) is not None
+    # a configuration without it (API, restored backup) keeps the old one
+    old = cfg.source(uploads.SOURCE_ID)
+    core.save_config(replace(cfg, sources=[s for s in cfg.sources if s.id != "uploads"]),
+                     base=cfg)
+    assert core.config().source(uploads.SOURCE_ID) == old
+    # deleted by an older version: back at the start, as at the first start
+    cfg = config.load(paths.config_file)
+    cfg.sources = [s for s in cfg.sources if s.id != "uploads"]
+    config.save(cfg, paths.config_file)
+    from pishow.server.core import Core
+
+    again = Core(paths).config().source(uploads.SOURCE_ID)
+    assert again is not None and again.enabled
+
+
 def test_gallery_source_settings_and_connection_test(client, paths, monkeypatch):
     from pishow import config as config_mod
     from pishow.credentials import CredentialStore
@@ -1514,7 +1602,7 @@ def test_sources_are_sorted_by_name(client, paths):
             < page.index('data-source="zeta"'))
     names = [s["name"] for s in client.get(
         "/api/v1/sources", headers={"Authorization": f"Bearer {token(paths)}"}).json()["sources"]]
-    assert names == ["alpha", "Fotos", "Zeta"]
+    assert names == ["alpha", "Fotos", "Uploads", "Zeta"]  # uploads is always there
 
 
 def test_slideshow_weight_slider(client, paths):
@@ -1858,3 +1946,42 @@ def test_hidden_pictures_page_handles_many_words(client, paths):
     c.save_config(replace(cfg, slideshow=replace(cfg.slideshow, exclude="geheimnis")), base=cfg)
     page = client.get(f"/image/{image_id}").text
     assert 'href="/settings/hidden"' in page
+
+
+def test_the_web_interface_is_an_installable_web_app(client, paths):
+    """ADR 0066: manifest with the frame's name, PNG icons, service worker, offline page;
+    all without sign-in, also when the live view needs one."""
+    from PIL import Image
+
+    from pishow.paths import PACKAGE_DIR
+    from pishow.version import VERSION
+
+    cfg = config.load(paths.config_file)
+    cfg.system.name = "Wohnzimmer"
+    cfg.companion.public = "off"
+    config.save(cfg, paths.config_file)
+    r = client.get("/manifest.webmanifest")
+    assert r.status_code == 200 and r.headers["content-type"].startswith(
+        "application/manifest+json")
+    data = r.json()
+    assert data["name"] == "pishow · Wohnzimmer" and data["short_name"] == "Wohnzimmer"
+    assert data["start_url"] == "/" and data["scope"] == "/" and data["id"] == "/"
+    assert data["display"] == "standalone" and data["theme_color"] == "#004225"
+    for item in data["icons"]:
+        file = PACKAGE_DIR / "server" / item["src"].lstrip("/")
+        assert file.is_file(), item["src"]
+        if item["type"] == "image/png":
+            with Image.open(file) as img:
+                assert f"{img.width}x{img.height}" == item["sizes"]
+    assert any(i["purpose"] == "maskable" for i in data["icons"])
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200 and sw.headers["content-type"].startswith("text/javascript")
+    assert sw.headers["cache-control"] == "no-cache"
+    assert f'"{VERSION}"' in sw.text and "__VERSION__" not in sw.text
+    assert "/api/" not in sw.text  # nothing of the API is kept
+    offline = client.get("/offline")
+    assert offline.status_code == 200 and "Wohnzimmer cannot be reached" in offline.text
+    assert "/logout" not in offline.text and "/settings" not in offline.text
+    page = client.get("/login").text
+    assert 'rel="manifest" href="/manifest.webmanifest"' in page
+    assert 'rel="apple-touch-icon"' in page

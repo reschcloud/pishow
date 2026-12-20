@@ -6,7 +6,7 @@
   {% set shape = 'portrait' if portrait else 'landscape' %}
   <div class="frame-wrap">
   {% if current %}
-  <a class="frame {{ shape }}" href="/image/{{ current.id }}" data-focus-key="picture:main"><img src="/api/v1/images/{{ current.id }}/screen?at={{ d.shown_at or 0 }}" alt="{{ current.name }}" decoding="sync"></a>
+  <a class="frame {{ shape }}{% if screen_size %} sized{% endif %}" href="/image/{{ current.id }}" data-focus-key="picture:main"><img src="/api/v1/images/{{ current.id }}/screen?at={{ d.shown_at or 0 }}" alt="{{ current.name }}" decoding="sync"{% if screen_size %} width="{{ screen_size[0] }}" height="{{ screen_size[1] }}"{% endif %}></a>
   {% else %}
   <div class="frame {{ shape }} empty">
     {% if d.ok and not d.display_on and can_control %}

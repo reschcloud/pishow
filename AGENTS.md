@@ -43,6 +43,9 @@ sudo sh install.sh --source .
 # icons: after adding one to src/pishow/server/icons.py
 curl -sL https://registry.npmjs.org/@mdi/svg/-/svg-7.4.47.tgz | tar xz && python tools/mdi_icons.py package
 
+# app icons (PNG for the web app): after changing static/favicon.svg
+.venv/bin/python tools/app_icons.py
+
 # overlay fonts: after adding or replacing one in src/pishow/server/static/fonts/<id>/
 .venv/bin/pip install fonttools && .venv/bin/python tools/fonts.py
 
@@ -91,8 +94,12 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   secrets in `credentials.toml`). The server's thread `queries.Queries` asks them, renders
   the card in Jinja's sandbox and writes `card.json`; the display draws it
   (`render.card_box`). Pages in `server/cards_web.py`.
+- **Web app** (`server/pwa.py`, ADR 0066, 0067): `/manifest.webmanifest`, the service
+  worker `/sw.js` (keeps only versioned static files and `/offline`, never pages,
+  pictures or the API) and PNG icons from `tools/app_icons.py`. No zoom on phones:
+  viewport tag, `touch-action`, `overflow-x: clip`, iOS gesture events in `app.js`.
 - **Live view copy** (`screenshot.py`, ADR 0061): after each picture the display writes a
-  960 px copy of the screen with its overlays (`screen.jpg`); `/api/v1/images/{id}/screen`
+  960 px copy of the screen with its overlays (`screen.jpg`), without the covered edges; `/api/v1/images/{id}/screen`
   serves it to the live view.
 - **Help for queries** (`/help/queries`, `server/templates/help_queries.html`): long help,
   the examples of `cards_web.EXAMPLES` (`/settings/queries/new?example=…` fills them in)
@@ -120,7 +127,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (source `uploads`); the page `/settings/sources/uploads` uploads, pages through and
   deletes them and holds the settings of that source. At the very first start (no `config.toml` yet) it copies the shipped
   pictures (`src/pishow/samples/`) there and creates the source `uploads` enabled (both
-  processes call `uploads.seed` before reading the config).
+  processes call `uploads.seed` before reading the config). The source `uploads` cannot be deleted;
+  `Core.save_config` keeps it in every configuration (`uploads.keep_source`, ADR 0064).
 - **Sources** (`sources/`): local folders are indexed in place. Remote folders
   (`cache.CACHED_TYPES`) are only listed (`rclone lsjson`); `cache.py` loads a picture
   with `rclone cat` when it is needed (the display prepares the next one and loads 2 more
@@ -150,7 +158,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   pictures do not have this option (ADR 0040). `peek_next` reserves the
   pick that `next` returns (ADR 0017). `long_unseen` sorts by the last showing from
   `history` (ADR 0043). `slideshow.duplicates` collapses pictures with equal or similar
-  `images.fingerprint` (ADR 0042). `Playlist.set_adhoc` temporarily overrides the order and
+  `images.fingerprint` (ADR 0042). `slideshow.fit = "matching"` keeps only pictures in the
+  orientation of the screen and square ones (`load_candidates(orientation=…)`, ADR 0065). `Playlist.set_adhoc` temporarily overrides the order and
   filters favorites or `rating >= 4`; the display expires it after the chosen minutes
   (ADR 0047). Favorites and new pictures (`added_at` within 30 days) come
   2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
@@ -256,7 +265,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (303, the result as `?msg=…`), so that reloading the page does not repeat the action.
 - Settings pages stay short: the help of a field or card is an "i" (`m.info` in
   `_macros.html`: tooltip, link to the topic of `/help`), not a paragraph. A save button
-  has `data-save` (app.js turns it on only with a change); a success message has
+  has `data-save` (app.js turns it on only with a change; `data-save="unsaved"` for a
+  form filled in but not saved yet, such as an example); a success message has
   `data-flash` (app.js shows it as a toast and keeps the scroll position). Actions that
   change the device state (restart, shut down, self-update) count down 10 s with a cancel
   (`data-countdown`); actions that destroy data are `danger` and ask, naming the object.

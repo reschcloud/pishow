@@ -23,12 +23,19 @@ WIDTH = 960
 
 def write(data_dir: Path, image_id: int, picture: Any,
           layers: list[tuple[Any, tuple[int, int]]],
-          finish: Callable[[Any], Any] | None = None) -> None:
+          finish: Callable[[Any], Any] | None = None,
+          visible: tuple[tuple[int, int], tuple[int, int]] | None = None) -> None:
     """Scale the picture (Pillow, screen size) with its RGBA layers at their places
     and replace the copy. Layers are scaled one by one: cheaper than the whole screen.
-    ``finish`` draws on the scaled picture last (the ad-hoc badge)."""
+    ``finish`` draws on the scaled picture last (the ad-hoc badge). ``visible`` is the
+    part of the screen that the frame does not cover, (size, top-left offset): the copy
+    shows only that part, without the black covered edges."""
     from PIL import Image
 
+    if visible is not None and visible[0] != picture.size:
+        (w, h), (x0, y0) = visible
+        picture = picture.crop((x0, y0, x0 + w, y0 + h))
+        layers = [(layer, (x - x0, y - y0)) for layer, (x, y) in layers]
     scale = min(1.0, WIDTH / max(1, picture.width))
     size = (max(1, round(picture.width * scale)), max(1, round(picture.height * scale)))
     small = picture.convert("RGB").resize(size, Image.BILINEAR)

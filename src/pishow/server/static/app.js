@@ -1405,6 +1405,8 @@
   document.querySelectorAll("button[data-save]").forEach(function (button) {
     var form = button.form;
     if (!form || form.querySelector(".has-error, .error")) return;
+    // filled in but not saved yet (an example): saving is possible at once
+    if (button.getAttribute("data-save") === "unsaved") return;
     var initial = snapshot(form);
     var check = function () {
       var same = snapshot(form) === initial;
@@ -1523,5 +1525,22 @@
         try { document.execCommand("copy"); done(); } catch (e) { toast(T.failed); }
       }
     });
+  });
+
+  // Installable web app (ADR 0066): the service worker keeps the files of this version
+  // and an offline page. Browsers allow it only in a secure context: HTTPS with a
+  // certificate they trust, or localhost. Over plain HTTP or with the self-signed
+  // certificate the page works as before, without it.
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function () { /* untrusted certificate */ });
+    });
+  }
+
+  // No zoom on phones (ADR 0067). iOS Safari ignores user-scalable=no in the viewport
+  // tag; its own gesture events stop the pinch. Other browsers follow the viewport tag
+  // and touch-action in app.css.
+  ["gesturestart", "gesturechange"].forEach(function (name) {
+    document.addEventListener(name, function (event) { event.preventDefault(); }, { passive: false });
   });
 })();

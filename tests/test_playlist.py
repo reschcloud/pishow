@@ -315,3 +315,31 @@ def test_picture_addresses_are_exempt_from_the_word_filter(tmp_path):
                  "'Webcam local')")
     assert [c.source_id for c in load_candidates(
         conn, ["cam", "local"], ["webcam"], on_demand={"cam"})] == ["cam"]
+
+
+def test_only_matching_formats_and_square_pictures_are_candidates(tmp_path):
+    """ADR 0065: fit "matching" keeps the orientation of the screen and square pictures;
+    pictures of unknown size and picture addresses stay."""
+    from pishow import db
+    from pishow.playlist import load_candidates
+
+    conn = db.open_db(tmp_path / "x.db")
+    sizes = {"wide": (400, 300), "tall": (300, 400), "square": (500, 490), "unknown": None}
+    for name, size in sizes.items():
+        conn.execute("INSERT INTO images (source_id, path, relpath, size, mtime, status, "
+                     "indexed_at, width, height) VALUES ('s', ?, ?, 1, 0, 'ok', '', ?, ?)",
+                     (f"/p/{name}", f"{name}.jpg", *(size or (None, None))))
+    conn.execute("INSERT INTO images (source_id, path, relpath, size, mtime, status, "
+                 "indexed_at, width, height) VALUES ('cam', '/c', 'cam.jpg', 1, 0, 'ok', '', "
+                 "300, 400)")
+
+    def names(orientation):
+        return sorted(c.folder_key for c in load_candidates(
+            conn, ["s", "cam"], on_demand={"cam"}, orientation=orientation))
+
+    assert names(None) == ["cam/cam.jpg", "s/square.jpg", "s/tall.jpg", "s/unknown.jpg",
+                           "s/wide.jpg"]
+    assert names("landscape") == ["cam/cam.jpg", "s/square.jpg", "s/unknown.jpg",
+                                  "s/wide.jpg"]
+    assert names("portrait") == ["cam/cam.jpg", "s/square.jpg", "s/tall.jpg",
+                                 "s/unknown.jpg"]

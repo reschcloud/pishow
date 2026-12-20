@@ -9,8 +9,15 @@
 {% if not is_new and not src.enabled %}<p class="banner warn" role="status">{{ icon('alert') }} <span>{{ t('source_not_in_slideshow') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
 {% if cleared %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_cache_cleared') }}</span></p>{% endif %}
 {% if test %}
-  {% if test[0] %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('test_ok') }}{% if test[1] %} ({{ t('test_found', folders=t('n_folders', n=test[1].split('/')[0] | int), images=t('n_images', n=test[1].split('/')[1] | int)) }}){% endif %}</span></p>
+  {% if test[0] %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('test_ok') }}{% if '/' in test[1] %} ({{ t('test_found', folders=t('n_folders', n=test[1].split('/')[0] | int), images=t('n_images', n=test[1].split('/')[1] | int)) }}){% endif %}</span></p>
   {% else %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('test_failed') }}{% if test[1] %}: {% set tk = 'err_' ~ test[1] %}{{ t(tk) if t(tk) != tk else test[1] }}{% endif %}</span></p>{% endif %}
+{% endif %}
+{% if test_picture %}
+<section class="card test-picture">
+  <h2>{{ t('test_picture_title') }}</h2>
+  <img src="/settings/sources/{{ src.id }}/test.jpg?at={{ test_picture.at }}" alt="{{ t('test_picture_alt', name=src.name) }}">
+  {% if test_picture.width %}<p class="muted">{{ t('test_picture_size', width=test_picture.width, height=test_picture.height) }}</p>{% endif %}
+</section>
 {% endif %}
 {% if uploads_source %}{% include "_uploads.html" %}{% endif %}
 {% if not uploads_only %}
@@ -62,12 +69,14 @@
   </div>
   {% endif %}
 </section>
+{% if not uploads_source %}{# the uploads source cannot be deleted (ADR 0064) #}
 <section class="card">
-  <h2>{{ t('delete_source') }} {{ m.info(t('delete_uploads_help') if uploads_source else (t('delete_files_help') if src.remote else t('delete_local_help')), 'sources') }}</h2>
+  <h2>{{ t('delete_source') }} {{ m.info(t('delete_files_help') if src.remote else t('delete_local_help'), 'sources') }}</h2>
   <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/delete" data-confirm="{{ t('delete_confirm', name=src.name) }}">
     <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('delete') }}</span></button></div>
   </form>
 </section>
+{% endif %}
 {% endif %}
 {% endif %}
 {% endblock %}

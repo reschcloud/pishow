@@ -131,6 +131,16 @@ def with_source(cfg: Config, paths: Paths) -> Config:
     return cfg
 
 
+def keep_source(cfg: Config, old: Config, paths: Paths) -> Config:
+    """The uploads source cannot be deleted (ADR 0064): a configuration without it gets
+    it back, with its old settings, or new as at the first start."""
+    if cfg.source(SOURCE_ID) is not None:
+        return cfg
+    if (src := old.source(SOURCE_ID)) is not None:
+        return replace(cfg, sources=[*cfg.sources, src])
+    return with_source(cfg, paths)
+
+
 def delete(paths: Paths, conn: sqlite3.Connection, image_ids: list[int]) -> int:
     """Delete uploaded pictures (file, row, previews); other pictures are left alone.
     Returns how many were deleted."""

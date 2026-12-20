@@ -104,12 +104,29 @@ def _blurred_background(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return Image.eval(bg, lambda v: int(v * 0.55))
 
 
+SQUARE_TOLERANCE = 0.05  # sides that differ by at most 5 % make a square picture
+
+
+def shape(width: int, height: int) -> str:
+    """"landscape", "portrait" or "square" (ADR 0065)."""
+    if abs(width - height) <= SQUARE_TOLERANCE * max(width, height):
+        return "square"
+    return "landscape" if width > height else "portrait"
+
+
 def compose(img: Image.Image, size: tuple[int, int], fit: str) -> Image.Image:
-    """Lay out ``img`` on a canvas of exactly ``size`` (fit: blur, contain, cover or auto).
+    """Lay out ``img`` on a canvas of exactly ``size`` (fit: blur, contain, cover, auto or
+    matching).
 
     ``auto`` fills the screen with pictures in its orientation (landscape on a landscape
-    screen) and puts the others, and square ones, on a blurred background.
+    screen) and puts the others, and square ones, on a blurred background. ``matching``
+    shows only pictures in the orientation of the screen and square ones (the playlist
+    leaves out the others) and fills the screen with them; a picture of the other
+    orientation that comes anyway (a picture address) gets the blurred background.
     """
+    if fit == "matching":
+        kind = shape(img.width, img.height)
+        fit = "cover" if kind in ("square", shape(*size)) else "blur"
     if fit == "auto":
         same = (img.width > img.height) == (size[0] > size[1]) and img.width != img.height
         fit = "cover" if same else "blur"

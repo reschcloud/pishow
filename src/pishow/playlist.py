@@ -70,19 +70,32 @@ def excluded(row: Mapping[str, Any] | sqlite3.Row, terms: Sequence[str]) -> bool
     return any(term in text for term in terms)
 
 
+def _fits_orientation(width: int | None, height: int | None, orientation: str) -> bool:
+    """Square pictures and those of ``orientation`` fit; unknown sizes too."""
+    if not width or not height:
+        return True
+    if abs(width - height) <= 0.05 * max(width, height):  # imaging.SQUARE_TOLERANCE
+        return True
+    return (width > height) == (orientation == "landscape")
+
+
 def load_candidates(conn: sqlite3.Connection,
                     sources: Mapping[str, int] | Sequence[str],
                     exclude: Sequence[str] = (),
                     offline: Collection[str] = (),
                     on_demand: Collection[str] = (),
-                    duplicates: bool = True) -> list[Candidate]:
+                    duplicates: bool = True,
+                    orientation: str | None = None) -> list[Candidate]:
     """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
 
     ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
     sources that do not answer now; of these only pictures in the cache come. A picture of
     a remote folder whose file was never read (``meta_rev`` 0) passes the rating filter
     until its rating is known (ADR 0018). Sources in ``on_demand`` (picture addresses) are
-    exempt from the word filter (ADR 0038)."""
+    exempt from the word filter (ADR 0038). ``orientation`` ("landscape" or "portrait",
+    the screen's) keeps only pictures of that orientation and square ones (fit
+    "matching", ADR 0065); pictures whose size is not known yet and picture addresses
+    stay."""
     if not isinstance(sources, Mapping):
         sources = dict.fromkeys(sources, 0)
     if not sources:
@@ -96,7 +109,7 @@ def load_candidates(conn: sqlite3.Connection,
         params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
         f"SELECT i.id, i.taken_at, i.source_id, i.remote, i.cached_at, i.favorite, "
-        f"i.rating, i.added_at, i.fingerprint, h.last_shown, "
+        f"i.rating, i.added_at, i.fingerprint, h.last_shown, i.width, i.height, "
         f"{', '.join('i.' + c for c in EXCLUDE_COLUMNS)} "
         "FROM images i LEFT JOIN (SELECT image_id, MAX(shown_at) AS last_shown "
         "FROM history GROUP BY image_id) h ON h.image_id = i.id "
@@ -108,7 +121,9 @@ def load_candidates(conn: sqlite3.Connection,
                      bool(r["remote"]), int(r["rating"] or 0))
            for r in rows
            if (r["source_id"] in on_demand or not excluded(r, exclude))
-           and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)]
+           and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)
+           and (orientation is None or r["source_id"] in on_demand
+                or _fits_orientation(r["width"], r["height"], orientation))]
     return collapse_duplicates(out) if duplicates else out
 
 

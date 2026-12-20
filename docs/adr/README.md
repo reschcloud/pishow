@@ -69,3 +69,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0061](0061-live-view-shows-a-copy-of-the-screen.md) | The live view shows a small copy of the screen | accepted |
 | [0062](0062-covered-edges-in-steps-of-a-tenth-percent.md) | Covered edges in steps of 0.1 % | accepted |
 | [0063](0063-picture-addresses-answer-the-sign-in-challenge.md) | Picture addresses answer the server's sign-in challenge (Digest or Basic) | accepted |
+| [0064](0064-the-uploads-source-cannot-be-deleted.md) | The uploads source cannot be deleted | accepted |
+| [0065](0065-fit-only-matching-formats.md) | Fit "only matching formats": the slideshow leaves out the other orientation | accepted |
+| [0066](0066-installable-web-app.md) | The web interface is an installable web app (PWA) | accepted |
+| [0067](0067-no-zoom-on-phones.md) | No zoom on phones | accepted |

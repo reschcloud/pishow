@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, quote
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import JSONResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from pishow import (
@@ -119,6 +119,7 @@ async def home(request: Request) -> Response:
     card_html = infocards.to_html(infocards.shown_text(cfg, infocards.read(c.paths.data_dir)))
     return render(request, template, status=status, recent=recent, portrait=portrait,
                   card_html=card_html, offline=offline,
+                  screen_size=_screen_copy_size(c, display.get("image_id")),
                   live_key=live_key(c, display),
                   modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
@@ -782,16 +783,22 @@ async def source_edit(request: Request) -> Response:
         f.error = errors.get(f.name, "")
     has_password = src.id in c.credentials.load().source_passwords if src.id else False
     runs = c.sync.runs(src.id) if source_id else []
-    test = None
+    test, test_picture = None, None
     if request.query_params.get("tested") == "1":
         stored = request.session.pop("source_test", None)
         if isinstance(stored, dict) and stored.get("id") == source_id \
                 and isinstance(stored.get("result"), list) and len(stored["result"]) == 2:
             test = (bool(stored["result"][0]), str(stored["result"][1]))
+            if src.type == "image_url" and test[0]:  # the picture it loaded
+                width, _, height = test[1].partition("x")
+                test_picture = {"width": width, "height": height,
+                                "at": int(time.time())} \
+                    if _test_preview(c, src.id).is_file() else None
     return render(request, "source.html", src=src, fields=fields_, is_new=not source_id,
                   drives=cache.drives(),
                   saved=request.query_params.get("saved") == "1", has_password=has_password,
                   cleared=request.query_params.get("cleared") == "1", test=test,
+                  test_picture=test_picture,
                   cached=_source_cache(c, src) if source_id else None, runs=runs,
                   message=message, log=c.sync.log_text(src.id) if source_id else "",
                   syncing=c.sync.current == src.id,
@@ -839,6 +846,12 @@ async def source_action(request: Request) -> Response:
                 result = (False, i18n.t(language(request), "folder_unreadable"))
             else:
                 result = (True, "")
+        elif src.type == "image_url":  # load the picture and show it (test_preview)
+            preview = _test_preview(c, src.id)
+            preview.unlink(missing_ok=True)
+            result = await run_in_threadpool(
+                partial(rclone.run_test, src, c.paths.rclone_config, preview=preview,
+                        max_file=cfg.system.max_file_mb * 1024**2))
         else:
             await run_in_threadpool(c.sync.write_rclone_config)
             result = await run_in_threadpool(rclone.run_test, src, c.paths.rclone_config)
@@ -846,15 +859,52 @@ async def source_action(request: Request) -> Response:
                                           "result": [bool(result[0]), str(result[1])]}
         return _redirect(f"/settings/sources/{src.id}?tested=1")
     if action == "delete":
+        if src.id == uploads.SOURCE_ID:  # it holds the uploads and the Telegram photos
+            raise HTTPException(409, "the uploads source cannot be deleted")
         await run_in_threadpool(
             c.save_config, replace(cfg, sources=[s for s in cfg.sources if s.id != src.id]), True,
             base=cfg, after_write=partial(c.credentials.set_source_password, src.id, None))
+        _test_preview(c, src.id).unlink(missing_ok=True)
         return _redirect("/settings/sources")
     if action == "clear_cache" and cache.is_cached_source(src):
         await run_in_threadpool(cache.clear, c.conn, src.id)
         await run_in_threadpool(_remove_cache_strays, c, src.id)
         return _redirect(f"/settings/sources/{src.id}?cleared=1")
     raise HTTPException(404)
+
+
+def _test_preview(c: Any, source_id: str) -> Path:
+    """The small copy of the picture that the last connection test of a picture address
+    loaded; one file per source, replaced by the next test."""
+    return c.paths.data_dir / "tests" / f"{source_id}.jpg"
+
+
+async def source_test_picture(request: Request) -> Response:
+    require(request, "admin")
+    c = core(request)
+    src = c.config().source(request.path_params["source_id"])
+    path = _test_preview(c, src.id) if src is not None else None
+    if path is None or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+def _screen_copy_size(c: Any, image_id: Any) -> tuple[int, int] | None:
+    """Width and height of the copy of the screen (without the covered edges): the live
+    view gives them to its <img>, so that the frame has the shape of the visible screen."""
+    from PIL import Image
+
+    from pishow import screenshot
+
+    path = screenshot.path_for(c.paths.data_dir, image_id) if isinstance(image_id, int) \
+        else None
+    if path is None:
+        return None
+    try:
+        with Image.open(path) as img:
+            return img.size
+    except (OSError, ValueError):
+        return None
 
 
 UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
@@ -1511,6 +1561,7 @@ routes = [
     Route("/settings/sources/new", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/uploads/remove", uploads_remove, methods=["POST"]),
     Route("/settings/sources/{source_id}", source_edit, methods=["GET", "POST"]),
+    Route("/settings/sources/{source_id}/test.jpg", source_test_picture),
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),
     Route("/settings/system/backup", system_backup, methods=["POST"]),

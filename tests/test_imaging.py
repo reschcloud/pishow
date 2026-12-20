@@ -54,6 +54,21 @@ def test_auto_fills_with_landscape_and_blurs_portrait():
 
 
 
+def test_matching_formats_fill_the_screen_also_square_ones():
+    """ADR 0065: landscape and square pictures fill a landscape screen."""
+    assert imaging.shape(400, 300) == "landscape" and imaging.shape(300, 400) == "portrait"
+    assert imaging.shape(1000, 960) == "square" and imaging.shape(1000, 940) == "landscape"
+    for size in ((400, 300), (300, 300)):
+        out = imaging.compose(Image.new("RGB", size, (255, 0, 0)), (320, 180), "matching")
+        assert out.size == (320, 180) and out.getpixel((0, 90)) == (255, 0, 0)
+    # a portrait picture that comes anyway (a picture address): blurred background
+    out = imaging.compose(Image.new("RGB", (300, 400), (255, 0, 0)), (320, 180), "matching")
+    assert out.getpixel((0, 90)) != (255, 0, 0) and out.getpixel((160, 90)) == (255, 0, 0)
+    # a portrait screen fills with portrait pictures
+    out = imaging.compose(Image.new("RGB", (300, 400), (255, 0, 0)), (180, 320), "matching")
+    assert out.getpixel((90, 0)) == (255, 0, 0)
+
+
 def test_overlay_box_keeps_the_distances_from_the_edges():
     from pishow.display.render import overlay_box
 

@@ -339,6 +339,8 @@ def test_an_example_adds_the_query_and_its_card_in_one_step(client, paths):  # n
     login(client)
     filled = client.get("/settings/queries/new?example=open_meteo").text
     assert 'action="/settings/queries/new?example=open_meteo"' in filled
+    assert 'data-save="unsaved"' in filled  # filled in, not saved: Save works at once
+    assert 'data-save="unsaved"' not in client.get("/settings/queries/new").text
     assert " checked>" in filled.split('name="with_card"')[1].split("<")[0] + ">"
     data = {"id": "wetter", "url": "https://api.open-meteo.com/v1/forecast?latitude=1",
             "interval_min": "30", "verify_tls": "on", "with_card": "on",

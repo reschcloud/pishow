@@ -54,6 +54,10 @@ class Core:
         uploads.seed(paths)
         self._cfg = config_mod.load(paths.config_file)
         self._cfg_mtime = self._mtime()
+        if self._cfg.source(uploads.SOURCE_ID) is None:  # deleted by an older version
+            config_mod.save(uploads.keep_source(self._cfg, self._cfg, paths), paths.config_file)
+            self._cfg = config_mod.load(paths.config_file)
+            self._cfg_mtime = self._mtime()
         self.indexer = Indexer(paths, db.connect(paths.database))
         self.sync = SyncManager(paths, db.connect(paths.database), self.indexer,
                                 self.credentials, self.config)
@@ -149,6 +153,7 @@ class Core:
             old = self.config()
             if base is not None and base is not old:
                 raise ConfigConflict
+            cfg = uploads.keep_source(cfg, old, self.paths)
             config_mod.save(cfg, self.paths.config_file)
             self._cfg = cfg
             self._cfg_mtime = self._mtime()

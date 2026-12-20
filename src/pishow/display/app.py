@@ -238,9 +238,14 @@ class DisplayApp:
     def _candidates(self) -> list[Any]:
         self._offline_seen = self._offline_sources()
         addresses = {s.id for s in self.cfg.sources if s.enabled and s.on_demand}
+        orientation = None
+        if self.cfg.slideshow.fit == "matching":  # only pictures that fill the screen
+            w, h = self._logical_size()
+            orientation = "landscape" if w >= h else "portrait"
         return load_candidates(self.conn, self._sources(), self.cfg.slideshow.exclude_terms(),
                                self._offline_seen, addresses,
-                               duplicates=self.cfg.slideshow.duplicates)
+                               duplicates=self.cfg.slideshow.duplicates,
+                               orientation=orientation)
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()
@@ -834,10 +839,15 @@ class DisplayApp:
 
             finish = adhoc_badge
 
+        from .render import inner_area
+
+        # the live view shows what can be seen: without the covered edges
+        visible = inner_area(prepared.picture.size, self.cfg.display.edges())
+
         def write() -> None:
             try:
                 screenshot.write(self.paths.data_dir, prepared.image_id, prepared.picture,
-                                 layers, finish)
+                                 layers, finish, visible)
             except Exception:  # only the live view misses it
                 log.exception("copy of the screen")
 

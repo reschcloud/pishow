@@ -23,7 +23,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from pishow import system, updatecheck
 from pishow.paths import PACKAGE_DIR, Paths
-from pishow.server import api, cards_web, tls, web
+from pishow.server import api, cards_web, pwa, tls, web
 from pishow.server.common import https_url, is_secure, render, same_origin
 from pishow.server.core import ConfigConflict, Core
 from pishow.version import VERSION
@@ -152,7 +152,7 @@ def create_app(paths: Paths, https_port: int | None = None) -> Starlette:
 
     static = CachedStatic(directory=str(PACKAGE_DIR / "server" / "static"))
     app = Starlette(
-        routes=[*api.routes, *cards_web.routes, *web.routes,
+        routes=[*api.routes, *cards_web.routes, *web.routes, *pwa.routes,
                 Mount("/static", static, name="static")],
         middleware=[
             Middleware(Guard),

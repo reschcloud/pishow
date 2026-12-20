@@ -145,14 +145,17 @@ def test_command(src: Source, conf: Path) -> list[str]:
     return [binary(), "lsf", remote_path(src), "--max-depth", "1", *_common(conf)]
 
 
-def run_test(src: Source, conf: Path, timeout: float = 60) -> tuple[bool, str]:
-    """List the top folder of the source. Returns (ok, message)."""
+def run_test(src: Source, conf: Path, timeout: float = 60, preview: Path | None = None,
+             max_file: int = 100 * 1024**2) -> tuple[bool, str]:
+    """List the top folder of the source. Returns (ok, message). A picture address is
+    loaded; with ``preview`` a small copy of the picture is kept there."""
     if src.type == "image_url":
         from pishow.sources import download
 
         return download.test_image(src.url, src.user,
                                    download._source_password(src.id) if src.user else "",
-                                   verify_tls=src.verify_tls)
+                                   verify_tls=src.verify_tls, preview=preview,
+                                   max_file=max_file)
     if src.type in DOWNLOAD_TYPES:
         from pishow.sources import download
 

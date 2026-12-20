@@ -2,12 +2,16 @@
 <html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#111214">
 <title>{{ frame_name }} · {% block title %}pishow{% endblock %}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<link rel="manifest" href="/static/manifest.json">
+{# installable web app (ADR 0066): manifest and icons; iOS reads its own tags #}
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="{{ frame_name or 'pishow' }}">
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
 <script src="/static/theme.js?v={{ version }}"></script>
 <script src="/static/app.js?v={{ version }}" defer></script>

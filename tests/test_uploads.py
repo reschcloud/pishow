@@ -64,6 +64,7 @@ def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
 
 def test_upload_keeps_existing_source_off(client, paths, tmp_path):  # noqa: F811
     cfg = config.load(paths.config_file)
+    cfg.sources = [s for s in cfg.sources if s.id != "uploads"]  # always there (ADR 0064)
     cfg.sources.append(config.Source(id="uploads", path=str(uploads.folder(paths)), enabled=False))
     config.save(cfg, paths.config_file)
     login(client)

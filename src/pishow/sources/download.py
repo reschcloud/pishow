@@ -388,21 +388,43 @@ def _source_password(source_id: str, paths: Any = None) -> str:
     return CredentialStore(file).load().source_passwords.get(source_id, "")
 
 
-def test_image(url: str, user: str = "", password: str = "",
-               verify_tls: bool = True) -> tuple[bool, str]:
-    """Ask the picture address once. Returns (ok, message)."""
+def test_image(url: str, user: str = "", password: str = "", verify_tls: bool = True,
+               preview: Path | None = None, max_file: int = 100 * 1024**2,
+               preview_px: int = 960) -> tuple[bool, str]:
+    """Ask the picture address once. Returns (ok, message). With ``preview``, load the
+    whole picture, check that it decodes and keep a small copy there; the message is then
+    the size of the picture, "<width>x<height>"."""
     request = urllib.request.Request(url, headers=_headers(user, password))
+    body = b""
     try:
         with _open_picture(request, TIMEOUT_S, verify_tls, user, password) as response:
             kind = response.headers.get_content_type()
             suffix = IMAGE_TYPES.get(kind) or Path(urlsplit(url).path).suffix.lower()
+            if preview is not None and imaging.is_image("x" + suffix):
+                body = response.read(max_file + 1)
     except urllib.error.HTTPError as exc:
         return False, f"HTTP {exc.code}"
     except (urllib.error.URLError, OSError) as exc:
         return False, str(getattr(exc, "reason", exc))
     if not imaging.is_image("x" + suffix):
         return False, f"{kind}, not a picture"
-    return True, ""
+    if preview is None:
+        return True, ""
+    if len(body) > max_file:
+        return False, "larger than the limit"
+    preview.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=preview.parent, prefix=".test-", suffix=suffix)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(body)
+        with Image.open(tmp) as img:
+            width, height = img.size
+        imaging.make_preview(tmp, preview, preview_px)
+    except Exception:  # the content type can lie (error pages)
+        return False, f"{kind}, not a picture"
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+    return True, f"{width}x{height}"
 
 
 def test(url: str) -> tuple[bool, str]:
