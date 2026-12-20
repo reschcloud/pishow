@@ -6,9 +6,14 @@ interface and REST API to set it up and to control it from your phone.
 
 ## Screenshots
 
-<!-- screenshots follow:
-![pishow on a phone: the picture on the frame, controls and the recently shown pictures](docs/screenshots/main.png)
--->
+<a href="docs/screenshots/pishow_screenshot_0.21.1_01.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_01.png" alt="Live view: the picture on the frame with its info, an info card, controls and the spotlight tiles"></a>
+
+<table>
+<tr><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_02.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_02.png" alt="Slideshow settings: interval, fit, favorites and new pictures, weighted sources"></a><br><sub>Slideshow settings: interval, fit, favorites and new pictures, weighted sources</sub></td><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_03.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_03.png" alt="Picture info: the text lines on the screen with date, place and camera"></a><br><sub>Picture info: the text lines on the screen with date, place and camera</sub></td></tr>
+<tr><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_05.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_05.png" alt="Info cards with their schedules on a timeline"></a><br><sub>Info cards with their schedules on a timeline</sub></td><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_06.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_06.png" alt="Screen schedule: one line per weekday on a timeline"></a><br><sub>Screen schedule: one line per weekday on a timeline</sub></td></tr>
+<tr><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_07.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_07.png" alt="Picture sources with their state and the list of source types"></a><br><sub>Picture sources with their state and the list of source types</sub></td><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_09.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_09.png" alt="System: load charts and the storage card with the cache"></a><br><sub>System: load charts and the storage card with the cache</sub></td></tr>
+<tr><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_11.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_11.png" alt="API card with ready-to-copy commands for scripts and home automation"></a><br><sub>API card with ready-to-copy commands for scripts and home automation</sub></td><td width="50%"><a href="docs/screenshots/pishow_screenshot_0.21.1_12.png"><img src="docs/screenshots/pishow_screenshot_0.21.1_12.png" alt="Help page with one topic for each part of the frame"></a><br><sub>Help page with one topic for each part of the frame</sub></td></tr>
+</table>
 
 ## Key features
 
