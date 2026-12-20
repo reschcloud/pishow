@@ -1815,8 +1815,12 @@
       [[W.workdays, [0, 1, 2, 3, 4]], [W.all, [0, 1, 2, 3, 4, 5, 6]]].forEach(function (copy) {
         var b = iconButton("copy", copy[0]);
         b.addEventListener("click", function () {
+          // the days get exactly the windows of this day: merging into what they had
+          // would swallow a changed window in an earlier copy
           var win = weeks[i][d][sel.w];
-          copy[1].forEach(function (day) { weeks[i][day] = weekMerge(weeks[i][day].concat([win.slice()])); });
+          copy[1].forEach(function (day) {
+            if (day !== d) weeks[i][day] = weeks[i][d].map(function (w) { return w.slice(); });
+          });
           select(i, d, win[0]);
           commit(i);
           draw();

@@ -15,12 +15,6 @@ go into an ADR.
 - [ ] Test on real hardware: Pi Zero 2 W, Pi 3, Pi 4, Pi 5 (bookworm and trixie), HDMI TV
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
       Checklist: `docs/hardware-test.md`.
-- [ ] Bug: "Copy to Mon–Fri" and "Copy to all days" in the week timeline (`app.js`,
-      `drawPanel`) work once, then no more (reported for 0.21.1). Cause: the copy merges
-      the window into the target days (`weekMerge` of old + new), so after a window was
-      copied once, a changed (shorter or overlapping) window is swallowed by the old
-      copy; on the card timeline the other days are also not in view. Fix: the target
-      days get exactly the windows of the selected day (replace, not merge); add a test.
 - [ ] Status and info badges (`.badge`, `.pill`): remove the dot in front of the text;
       where an icon says it as clearly, replace words such as "OK" or "Connected" by an
       icon (state in `title` and `aria-label`, colors stay). Keep words where an icon is
