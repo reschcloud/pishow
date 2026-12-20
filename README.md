@@ -1,5 +1,7 @@
 # pishow
 
+![A pishow frame on a shelf showing a photo with place, date, weather card and map, next to a phone with the live view](docs/screenshots/pishow_frame.jpg)
+
 pishow turns a Raspberry Pi with any HDMI display into a digital photo frame: pictures from
 local folders, Nextcloud/WebDAV, SFTP or SMB, their date and title on screen, and a web
 interface and REST API to set it up and to control it from your phone.
