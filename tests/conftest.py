@@ -34,3 +34,12 @@ def make_jpeg(path: Path, size: tuple[int, int] = (64, 48), exif: dict[int, obje
         ex[0x8769] = sub
     img.save(path, "JPEG", exif=ex.tobytes())
     return path
+
+
+@pytest.fixture(autouse=True)
+def _ram_dir(tmp_path_factory, monkeypatch):
+    """Originals wait in memory on the frame (ADR 0069); in tests in a folder of their own,
+    not in the real /dev/shm."""
+    from pishow import cache
+
+    monkeypatch.setattr(cache, "RAM_DIR", tmp_path_factory.mktemp("shm"))

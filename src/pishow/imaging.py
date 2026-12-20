@@ -10,8 +10,10 @@ else happens.
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -155,6 +157,25 @@ def write_jpeg_atomic(img: Image.Image, dest: Path, quality: int = 82) -> None:
         raise
 
 
+def move_file(src: Path, dest: Path) -> None:
+    """``os.replace``, also across file systems (an original in memory, ADR 0069): then
+    copied beside ``dest`` first, so that ``dest`` is never half written."""
+    try:
+        os.replace(src, dest)
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+        fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".move-", suffix=".part")
+        os.close(fd)
+        try:
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dest)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        Path(src).unlink(missing_ok=True)
+
+
 def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int], quality: int = 90) -> None:
     """Write ``src`` as a JPEG that just covers ``screen`` in either orientation (the
     frame may be turned, and "fill" crops). A JPEG that is not larger stays as it is;
@@ -169,7 +190,8 @@ def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int], quality: in
     scale = max(long_side / w, short_side / h)
     if scale >= 1 and fmt == "JPEG":
         if src != dest:
-            os.replace(src, dest)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            move_file(src, dest)
         return
     with Image.open(src) as raw:
         exif = raw.getexif()

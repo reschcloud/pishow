@@ -888,7 +888,8 @@
         "Ordner auf dem Bilderrahmen leer: Der Bilderrahmen darf den Ordner nicht lesen. Die Seite der Bildquelle zeigt das. Für Fortgeschrittene: sudo setfacl -R -m u:pishow:rX <ordner>",
         "Webcam fehlt in der Diashow: Die Adresse hat nicht geantwortet. „Verbindung testen“ auf der Seite der Bildquelle prüft sie.",
         "Bilder per Telegram: Bilder an den Bot aus den eingetragenen Chat-IDs senden. Sie landen unter Bildquellen › Hochgeladene Bilder. Der Bilderrahmen liest nur bei eingeschaltetem Telegram mit.",
-        "Fernseher schaltet nicht: HDMI-CEC im Menü des Fernsehers einschalten. Andere Namen dafür: Anynet+, Bravia Sync, SimpLink."
+        "Fernseher schaltet nicht: HDMI-CEC im Menü des Fernsehers einschalten. Andere Namen dafür: Anynet+, Bravia Sync, SimpLink.",
+        "Viel auf die SD-Karte geschrieben: Einstellungen › System zeigt die Bytes seit dem Start und wie viele davon ausgelagert wurden. Viele MB pro Tag ausgelagert: Der Pi hat zu wenig Speicher für die Bilder. Kleinere Bilder oder einen Pi mit mehr Speicher verwenden."
       ]
     },
     {
@@ -1021,6 +1022,8 @@
   "upload_delete_confirm": "Dieses Bild vom Bilderrahmen löschen?",
   "disk_written": "Auf die SD-Karte geschrieben",
   "disk_written_value": "{since} seit dem Start, etwa {day} pro Tag",
+  "swap_written": "Davon ausgelagert",
+  "swap_written_help": "Speicher, den der Pi in die Auslagerungsdatei auf der Karte schreibt. Viele MB pro Tag: Der Pi hat zu wenig Speicher.",
   "f_overlay_gps_place": "Ort aus GPS-Position",
   "h_overlay_gps_place": "Nennt das Bild keinen Ort, zeigt {place} den nächsten Ort zu seiner GPS-Position. Der Bilderrahmen ermittelt ihn selbst, ohne Internet.",
   "f_slideshow_favorites": "Favoriten",

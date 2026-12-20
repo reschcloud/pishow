@@ -888,7 +888,8 @@
         "Folder on the frame is empty: the frame does not have permission to read the folder. The page of the picture source shows this. For experts: sudo setfacl -R -m u:pishow:rX <folder>",
         "Webcam missing in the slideshow: the address did not answer. “Test connection” on the page of the picture source checks it.",
         "Pictures by Telegram: send photos to the bot from the configured chat IDs. They go to Picture sources › Uploaded pictures. The frame listens only while Telegram is switched on.",
-        "TV does not switch: switch on HDMI-CEC in the menu of the TV. Other names for it: Anynet+, Bravia Sync, SimpLink."
+        "TV does not switch: switch on HDMI-CEC in the menu of the TV. Other names for it: Anynet+, Bravia Sync, SimpLink.",
+        "Much written to the SD card: Settings › System shows the bytes since the start and how many of them the Pi swapped out. Many MB swapped out a day: the Pi has too little memory for the pictures. Use smaller pictures or a Pi with more memory."
       ]
     },
     {
@@ -1021,6 +1022,8 @@
   "upload_delete_confirm": "Delete this picture from the frame?",
   "disk_written": "Written to the SD card",
   "disk_written_value": "{since} since the start, about {day} a day",
+  "swap_written": "Of it swapped out",
+  "swap_written_help": "Memory that the Pi moved to the swap file on the card. Many MB a day: the Pi has too little memory.",
   "f_overlay_gps_place": "Place from GPS position",
   "h_overlay_gps_place": "When the picture names no place, {place} shows the nearest town to its GPS position. The frame looks this up itself, without the internet.",
   "f_slideshow_favorites": "Favorites",

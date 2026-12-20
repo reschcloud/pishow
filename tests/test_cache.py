@@ -419,3 +419,84 @@ def test_the_original_comes_from_the_source_piece_by_piece(paths, remote):
     make_jpeg(remote / "2020" / "a.jpg", size=(900, 700))
     data = b"".join(cache.stream_original(paths, SRC, "2020/a.jpg", chunk=1000))
     assert data == (remote / "2020" / "a.jpg").read_bytes()
+
+
+def test_originals_wait_in_memory_and_only_the_copy_reaches_the_card(paths, conn, remote,
+                                                                     monkeypatch):
+    """ADR 0069: the original goes to the memory folder, the cache gets the scaled copy;
+    also across file systems (EXDEV) and back on the card when memory is short."""
+    import errno
+
+    from pishow import imaging
+
+    make_jpeg(remote / "a.jpg", size=(800, 600))
+    make_jpeg(remote / "small.jpg", size=(200, 150))
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    used: list[str] = []
+    real_mkstemp = cache.tempfile.mkstemp
+
+    def spy(*args, **kwargs):  # only the downloads, not the copies of imaging
+        if str(kwargs.get("prefix", "")).endswith(".jpg."):
+            used.append(str(kwargs.get("dir")))
+        return real_mkstemp(*args, **kwargs)
+
+    monkeypatch.setattr(cache.tempfile, "mkstemp", spy)
+    real_replace = os.replace
+
+    def cross_device(src, dest):  # memory and card are different file systems
+        if str(src).startswith(str(cache.RAM_DIR)):
+            raise OSError(errno.EXDEV, "cross-device link")
+        return real_replace(src, dest)
+
+    monkeypatch.setattr(imaging.os, "replace", cross_device)
+    monkeypatch.setattr(cache, "_available_memory", lambda: 1024**3)
+    rows = {r["relpath"]: r for r in conn.execute("SELECT * FROM images")}
+    big = cache.fetch(conn, paths, cfg(), rows["a.jpg"], screen=(400, 300))
+    small = cache.fetch(conn, paths, cfg(), rows["small.jpg"], screen=(400, 300))
+    ram = cache.RAM_DIR / f"pishow-{os.getuid()}"
+    assert used and all(d == str(ram) for d in used)
+    assert big.is_file() and small.read_bytes() == (remote / "small.jpg").read_bytes()
+    assert list(ram.iterdir()) == []  # nothing stays in memory
+    assert (ram.stat().st_mode & 0o777) == 0o700
+
+    used.clear()
+    monkeypatch.setattr(cache, "_available_memory", lambda: 10 * 1024**2)  # short
+    conn.execute("UPDATE images SET cached_at = NULL")
+    row = conn.execute("SELECT * FROM images WHERE relpath = 'a.jpg'").fetchone()
+    cache.fetch(conn, paths, cfg(), row, screen=(400, 300))
+    assert used == [str(big.parent)]
+
+
+def test_a_foreign_memory_folder_is_not_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(cache, "_available_memory", lambda: 1024**3)
+    folder = cache.RAM_DIR / f"pishow-{os.getuid()}"
+    folder.mkdir(mode=0o777)
+    folder.chmod(0o777)  # open to others: not ours to trust
+    assert cache.scratch_dir(tmp_path, 1000) == tmp_path
+    folder.rmdir()
+    folder.symlink_to(tmp_path / "elsewhere")
+    assert cache.scratch_dir(tmp_path, 1000) == tmp_path
+    folder.unlink()
+    assert cache.scratch_dir(tmp_path, 1000) == folder
+    assert cache.scratch_dir(tmp_path, cache.RAM_MAX_BYTES + 1) == tmp_path
+
+
+def test_the_copy_of_the_screen_lives_in_memory(tmp_path, monkeypatch):
+    """ADR 0069: the live view's copy goes to memory after every picture; with too little
+    memory to the data folder, and the copy in memory no longer answers."""
+    from PIL import Image
+
+    from pishow import screenshot
+
+    picture = Image.new("RGB", (320, 240), (10, 20, 30))
+    monkeypatch.setattr(cache, "_available_memory", lambda: 1024**3)
+    screenshot.write(tmp_path, 7, picture, [])
+    ram = cache.RAM_DIR / f"pishow-{os.getuid()}"
+    assert (ram / screenshot.IMAGE).is_file() and not (tmp_path / screenshot.IMAGE).exists()
+    assert screenshot.path_for(tmp_path, 7) == ram / screenshot.IMAGE
+    monkeypatch.setattr(cache, "_available_memory", lambda: 0)
+    assert screenshot.path_for(tmp_path, 7) == ram / screenshot.IMAGE  # still found
+    screenshot.write(tmp_path, 8, picture, [])
+    assert screenshot.path_for(tmp_path, 8) == tmp_path / screenshot.IMAGE
+    assert screenshot.path_for(tmp_path, 7) is None
+    assert not (ram / screenshot.IMAGE).exists()  # the old copy in memory went

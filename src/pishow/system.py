@@ -256,6 +256,16 @@ def disk_writes(data_dir: Path, sys_root: str = "/sys") -> int | None:
         return None
 
 
+def swap_written(vmstat: str = "/proc/vmstat", page: int = 4096) -> int:
+    """Bytes swapped out since boot (``pswpout``, pages); 0 if unknown. On Pi OS the swap
+    file is on the card, so these bytes are part of what the card gets written."""
+    for line in (_read(vmstat) or "").splitlines():
+        key, _, value = line.partition(" ")
+        if key == "pswpout" and value.strip().isdigit():
+            return int(value) * page
+    return 0
+
+
 def info(data_dir: Path) -> dict[str, Any]:
     temp = _read("/sys/class/thermal/thermal_zone0/temp")
     uptime = _read("/proc/uptime")
@@ -278,6 +288,7 @@ def info(data_dir: Path) -> dict[str, Any]:
         "uptime_s": int(float(uptime.split()[0])) if uptime else None,
         "disk": disk_info,
         "disk_written": disk_writes(data_dir),
+        "swap_written": swap_written(),
         "memory": mem or None,
         "load": os.getloadavg()[0] if hasattr(os, "getloadavg") else None,
         "time_synchronized": time_synchronized(),

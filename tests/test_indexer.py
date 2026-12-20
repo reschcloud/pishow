@@ -45,14 +45,23 @@ def test_missing_folder_keeps_rows(paths, tmp_path):
     assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 3
 
 
-def test_unchanged_scan_marks_rows_in_one_transaction(paths, tmp_path):
-    _, cfg, idx = setup(paths, tmp_path)
+def test_unchanged_scan_writes_nothing(paths, tmp_path):
+    """ADR 0069: a scan of an unchanged folder does not touch the database (it marked
+    every row before, which rewrote the table every 15 min)."""
+    photos, cfg, idx = setup(paths, tmp_path)
     idx.scan(cfg)
     statements = []
     idx.conn.set_trace_callback(statements.append)
     idx.scan(cfg)
-    assert statements.count("BEGIN IMMEDIATE") == statements.count("COMMIT") == 1
-    assert not any("WHERE path =" in sql for sql in statements)
+    writes = [sql for sql in statements if sql.lstrip().upper().startswith(
+        ("UPDATE", "INSERT", "DELETE", "BEGIN"))]
+    assert writes == [] and not any("WHERE path =" in sql for sql in statements)
+    # a removed file still leaves the frame
+    victim = photos / "b.jpeg"
+    count = idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0]
+    victim.unlink()
+    assert idx.scan(cfg).removed == 1
+    assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == count - 1
 
 
 def test_switched_off_source_keeps_its_rows_until_it_is_deleted(paths, tmp_path):

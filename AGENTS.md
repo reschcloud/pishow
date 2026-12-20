@@ -99,7 +99,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   pictures or the API; registered only with a trusted certificate, `data-sw`) and PNG icons from `tools/app_icons.py`. No zoom on phones:
   viewport tag, `touch-action`, `overflow-x: clip`, iOS gesture events in `app.js`.
 - **Live view copy** (`screenshot.py`, ADR 0061): after each picture the display writes a
-  960 px copy of the screen with its overlays (`screen.jpg`), without the covered edges; `/api/v1/images/{id}/screen`
+  960 px copy of the screen with its overlays (`screen.jpg`, in memory, ADR 0069), without the covered edges; `/api/v1/images/{id}/screen`
   serves it to the live view.
 - **Help for queries** (`/help/queries`, `server/templates/help_queries.html`): long help,
   the examples of `cards_web.EXAMPLES` (`/settings/queries/new?example=…` fills them in)
@@ -206,6 +206,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   Deleting a source always deletes its copy or cached pictures. The cache counts a drive
   folder only if it is on another file system than the data folder (an unmounted stick
   must not fill the card).
+- Spare the SD card (ADR 0069): files that live only seconds (originals being scaled,
+  the live view copy) go to `cache.scratch_dir` (`/dev/shm`), without `fsync`; nothing
+  that repeats every picture or every few minutes may rewrite many rows or whole files
+  on the card. An unchanged scan writes nothing.
 - `indexer.META_REV`: raise it when `read_metadata` learns a new field; rows with an older
   revision are read again at the next scan (cached remote pictures: at the next loading)
   without dropping their previews.

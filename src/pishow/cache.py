@@ -58,6 +58,13 @@ AUTO_SHARE_DRIVE = 0.9  # … or 90 % of a drive of its own …
 RESERVE_BYTES = 1024**3  # … and 1 GB stays free
 KEEP_NEWEST = 2  # the shown and the next picture
 THUMB_PX = 480
+# Originals wait in memory, not on the card, while they are scaled (ADR 0069): the card
+# gets only the copy in screen size. A file larger than this, or too little free memory,
+# falls back to the card.
+RAM_DIR = Path("/dev/shm")
+RAM_MAX_BYTES = 64 * 1024**2
+RAM_SPARE_BYTES = 128 * 1024**2  # memory that must stay free besides 3 times the file
+ADDRESS_GUESS_BYTES = 16 * 1024**2  # a picture address does not say its size in advance
 URL_FILE = "picture.jpg"  # the one picture of a picture address (ADR 0033)
 URL_TIMEOUT_S = 20  # a camera that does not answer must not hold up the slideshow
 
@@ -375,7 +382,8 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             return path
         began = time.monotonic()
         try:
-            original = _download(paths, src, row["relpath"], path, timeout, max_bytes)
+            original = _download(paths, src, row["relpath"], path, timeout, max_bytes,
+                                 row["size"] or 0)
         except FetchError as exc:
             if not exc.gone and exc.offline:  # the source did not answer in time or at all
                 stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
@@ -397,14 +405,14 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             made_for: str | None = cached_for_value(screen, cfg.system.cache_scale,
                                                     cfg.system.cache_jpeg_quality)
             if not cfg.system.cache_scale:
-                os.replace(original, path)  # store the original unchanged
+                store(original, path)  # store the original unchanged
             else:
                 try:
                     imaging.scale_for_screen(original, path, screen,
                                              quality=cfg.system.cache_jpeg_quality)
                 except Exception as exc:  # keep the original: the display can still try it
                     log.warning("cannot scale %s: %s", row["relpath"], exc)
-                    os.replace(original, path)
+                    store(original, path)
                     made_for = None
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
@@ -472,7 +480,8 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             original = download.fetch_image(
-                src.url, path.parent, answer, cfg.system.max_file_mb * 1024 * 1024,
+                src.url, scratch_dir(path.parent, ADDRESS_GUESS_BYTES), answer,
+                cfg.system.max_file_mb * 1024 * 1024,
                 src.user, password, timeout=URL_TIMEOUT_S, verify_tls=src.verify_tls)
         except download.DownloadError as exc:
             stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
@@ -490,14 +499,14 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
             made_for: str | None = cached_for_value(screen, cfg.system.cache_scale,
                                                     cfg.system.cache_jpeg_quality)
             if not cfg.system.cache_scale:
-                os.replace(original, path)
+                store(original, path)
             else:
                 try:
                     imaging.scale_for_screen(original, path, screen,
                                              quality=cfg.system.cache_jpeg_quality)
                 except Exception as exc:
                     log.warning("cannot scale the picture of %s: %s", src.id, exc)
-                    os.replace(original, path)
+                    store(original, path)
                     made_for = None
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
@@ -540,14 +549,54 @@ def _lock(path: Path) -> threading.Lock:
         return _locks.setdefault(str(path), threading.Lock())
 
 
+def _available_memory() -> int:
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+def ram_folder() -> Path | None:
+    """The folder of this user in ``RAM_DIR`` (tmpfs), made if missing; None if it cannot
+    be used safely (another user's folder or a link there)."""
+    folder = RAM_DIR / f"pishow-{os.getuid()}"
+    try:
+        with contextlib.suppress(FileExistsError):
+            folder.mkdir(mode=0o700)
+        st = folder.lstat()
+    except OSError:
+        return None
+    if os.path.islink(folder) or not os.path.isdir(folder) or st.st_uid != os.getuid() \
+            or st.st_mode & 0o077:
+        return None
+    return folder
+
+
+def scratch_dir(fallback: Path, size: int) -> Path:
+    """Where a short-lived file of ``size`` bytes goes: the memory folder when it fits
+    into free memory, else ``fallback`` on the card or drive (ADR 0069)."""
+    if size > RAM_MAX_BYTES or _available_memory() < 3 * size + RAM_SPARE_BYTES:
+        return fallback
+    return ram_folder() or fallback
+
+
+def store(original: Path, path: Path) -> None:
+    """Move an original into the cache unchanged; also from memory to the card."""
+    imaging.move_file(original, path)
+
+
 def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: float,
-              max_bytes: int) -> Path:
-    """``rclone cat`` into a temporary file of its own beside ``path``; returns it (the
-    caller scales it into ``path``). A local write error (full card, pulled stick) is not
-    the source's fault: FetchError(offline=False)."""
+              max_bytes: int, size: int = 0) -> Path:
+    """``rclone cat`` into a temporary file of its own, in memory if it fits (ADR 0069),
+    else beside ``path``; returns it (the caller scales it into ``path``). A local write
+    error (full card, pulled stick) is not the source's fault: FetchError(offline=False)."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+        where = scratch_dir(path.parent, size)
+        fd, name = tempfile.mkstemp(dir=where, prefix=f".{path.name}.", suffix=".part")
     except OSError as exc:
         raise FetchError(f"local: {exc}", offline=False) from exc
     tmp = Path(name)
@@ -557,8 +606,8 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
         ) as chunks:
             for data in chunks:
                 out.write(data)
-            out.flush()
-            os.fsync(out.fileno())
+        # no fsync: the file lives a few seconds; a crash loses nothing that the source
+        # does not still have, and the card is spared the write (ADR 0069)
         if tmp.stat().st_size == 0:
             raise FetchError("empty file", offline=False)
     except OSError as exc:

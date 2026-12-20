@@ -68,3 +68,12 @@ def test_charts_geometry():
                         tick=lambda v: f"{v:g} GB").yticks
     assert [label for _, label in ticks] == ["0 GB", "2.5 GB", "5 GB"]
     assert charts.usage(50, 200)["pct"] == 25 and charts.usage(1, 0) is None
+
+
+def test_swapped_out_bytes_come_from_vmstat(tmp_path):
+    from pishow import system
+
+    vmstat = tmp_path / "vmstat"
+    vmstat.write_text("pswpin 10\npswpout 25\npgfault 9\n")
+    assert system.swap_written(str(vmstat)) == 25 * 4096
+    assert system.swap_written(str(tmp_path / "missing")) == 0

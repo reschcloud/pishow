@@ -32,7 +32,6 @@ THUMB_PX = 480
 PREVIEW_PX = {"t": THUMB_PX, "l": 1600, "s": 160, "m": 960}
 PREVIEW_FROM = {"s": ("t", "l"), "m": ("l",)}
 META_REV = 3  # raise when read_metadata learns new fields: rows are read again
-SCAN_BATCH = 500
 LARGE_PX = PREVIEW_PX["l"]
 _SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
 
@@ -71,20 +70,6 @@ class ScanResult:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _mark_seen(conn: sqlite3.Connection, scan: int, ids: list[int]) -> None:
-    if not ids:
-        return
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.executemany("UPDATE images SET scan = ? WHERE id = ?",
-                         ((scan, image_id) for image_id in ids))
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    ids.clear()
 
 
 def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
@@ -169,10 +154,11 @@ class Indexer:
             if not root.is_dir():
                 # an unmounted disk must not empty the slideshow: keep the rows
                 log.warning("index: %s (%s) is not a folder – skipped", root, src.id)
-                conn.execute("UPDATE images SET scan = ? WHERE source_id = ?", (scan, src.id))
                 continue
             new_thumbs: list[tuple[int, Path]] = []
-            seen_ids: list[int] = []
+            # the rows seen in this scan are kept in memory, not marked in the database:
+            # marking rewrote every row of the source each 15 min (SD card wear, ADR 0069)
+            seen_ids: set[int] = set()
             indexed = {r["path"]: r for r in conn.execute(
                 "SELECT id, path, size, mtime, meta_rev FROM images WHERE source_id = ?",
                 (src.id,))}
@@ -189,9 +175,7 @@ class Indexer:
                 same_file = existing is not None and (existing["size"] == st.st_size
                                                       and existing["mtime"] == st.st_mtime)
                 if existing and (unsettled or (same_file and existing["meta_rev"] >= META_REV)):
-                    seen_ids.append(existing["id"])
-                    if len(seen_ids) >= SCAN_BATCH:
-                        _mark_seen(conn, scan, seen_ids)
+                    seen_ids.add(existing["id"])
                     continue
                 if unsettled:
                     continue
@@ -199,17 +183,15 @@ class Indexer:
                 setattr(result, outcome, getattr(result, outcome) + 1)
                 image_id = existing["id"] if existing else conn.execute(
                     "SELECT id FROM images WHERE path = ?", (str(full),)).fetchone()["id"]
+                seen_ids.add(image_id)
                 if same_file:
                     continue  # only the metadata was read again; previews stay valid
                 for kind in PREVIEW_PX:
                     preview_path(self.paths, image_id, kind).unlink(missing_ok=True)
                 if outcome != "broken":
                     new_thumbs.append((image_id, full))
-            _mark_seen(conn, scan, seen_ids)
-            gone = conn.execute(
-                "SELECT id FROM images WHERE source_id = ? AND scan != ?", (src.id, scan)
-            ).fetchall()
-            self._delete(row["id"] for row in gone)
+            gone = [r["id"] for r in indexed.values() if r["id"] not in seen_ids]
+            self._delete(iter(gone))
             result.removed += len(gone)
             for image_id, full in new_thumbs:
                 self.ensure_preview(image_id, full, "t")

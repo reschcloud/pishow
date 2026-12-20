@@ -5,13 +5,13 @@ go into an ADR.
 
 ## Next
 
-- [ ] **Important: SD card wear.** A frame in use showed Ø 951 MB written per hour
-      (22.3 GB in 24 h) under Settings › System, more than 200 times the goal of 100 MB a
-      day. Find what writes (`iotop -ao`, `/proc/<pid>/io` of both services, journald)
-      and cut it: suspects are SQLite WAL checkpoints and `stats`/`history` writes, the
-      cache of remote pictures, `screen.jpg` after every picture, `card.json` and
-      journald (`Storage=volatile`). Compare local-only, a remote folder with 6000
-      pictures and a full cache.
+- [ ] **Important: SD card wear – measure after 0.20.2.** A frame in use showed Ø 951 MB
+      written per hour (22.3 GB in 24 h). 0.20.2 keeps originals and the live view copy
+      in memory and stops the scan from rewriting the table (ADR 0069). Check on the Pi
+      that the chart drops below 100 MB a day; if not, find the rest with `iotop -ao` and
+      "Of it swapped out" under Settings › System (swap, journald with
+      `Storage=volatile`, SQLite WAL checkpoints, `stats`/`history`). Compare local-only,
+      a remote folder with 6000 pictures and a full cache.
 - [ ] Test on real hardware: Pi Zero 2 W, Pi 3, Pi 4, Pi 5 (bookworm and trixie), HDMI TV
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
       Checklist: `docs/hardware-test.md`.
