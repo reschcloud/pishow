@@ -103,13 +103,15 @@ def line(title: str, unit: str, points: Sequence[tuple[int, float | None]], star
 
 def bars(title: str, unit: str, values: Sequence[tuple[int, float | None, str]], start: int,
          end: int, bucket: int, span: str, fmt: Callable[[float], str],
-         when: Callable[[int], str]) -> Chart:
-    """One bar per bucket; ``values``: (bucket start, value, extra text for the tooltip)."""
+         when: Callable[[int], str], top: float | None = None,
+         tick: Callable[[float], str] | None = None) -> Chart:
+    """One bar per bucket; ``values``: (bucket start, value, extra text for the tooltip).
+    ``tick`` labels the axis when it needs another format than the tooltips."""
     chart = Chart(title, unit)
     vals = [(t, v, extra) for t, v, extra in values if v is not None]
     if not vals:
         return chart
-    top = nice_max(max(v for _, v, _ in vals) * 1.05)
+    top = top or nice_max(max(v for _, v, _ in vals) * 1.05)
     chart.empty = False
     slot = (W - LEFT - RIGHT) * bucket / (end - start)
     gap = max(1.0, min(4.0, slot * 0.2))
@@ -120,9 +122,20 @@ def bars(title: str, unit: str, values: Sequence[tuple[int, float | None, str]],
         chart.bars.append((x, y, max(slot - gap, 1.0), chart.base - y, label))
         chart.hits.append((x, TOP, max(slot - gap, 1.0), chart.base - TOP, label))
         chart.rows.append((when(t), fmt(v) + (f" · {extra}" if extra else "")))
-    chart.yticks = _yticks(top, fmt)
+    chart.yticks = _yticks(top, tick or fmt)
     chart.xticks = _xticks(start, end, span, _axis_label(span))
     return chart
+
+
+def bytes_axis(peak: float) -> tuple[int, str, float]:
+    """One unit for a whole axis of bytes: (divisor, unit, upper end in that unit). The
+    middle line gets at most one decimal, so that the labels stay short."""
+    div, unit = next(((d, u) for d, u in ((1024**3, "GB"), (1024**2, "MB"))
+                      if peak >= d / 2), (1024, "KB"))
+    top = nice_max(peak / div * 1.05)
+    if round(top / 2, 1) != top / 2:  # 2.5 -> 5: the middle is 2.5, not 1.25
+        top *= 2
+    return div, unit, top
 
 
 def _axis_label(span: str) -> Callable[[int], str]:

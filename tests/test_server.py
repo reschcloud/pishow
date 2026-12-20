@@ -1985,3 +1985,19 @@ def test_the_web_interface_is_an_installable_web_app(client, paths):
     page = client.get("/login").text
     assert 'rel="manifest" href="/manifest.webmanifest"' in page
     assert 'rel="apple-touch-icon"' in page
+
+
+def test_the_service_worker_needs_a_trusted_certificate(paths):
+    """ADR 0068: with the self-signed certificate the page removes the worker; with an
+    uploaded one (and over plain HTTP, only on localhost) it registers it."""
+    from pishow.server import tls
+
+    app = create_app(paths, https_port=8443)
+    with TestClient(app, base_url="https://pi.test:8443") as c:
+        assert 'data-sw="off"' in c.get("/login").text
+        assert 'data-sw="off"' in c.get("/offline").text  # the old worker's escape
+        tls.custom_marker(paths).parent.mkdir(parents=True, exist_ok=True)
+        tls.custom_marker(paths).touch()
+        assert 'data-sw="on"' in c.get("/login").text
+    with TestClient(create_app(paths)) as c:
+        assert 'data-sw="on"' in c.get("/help").text

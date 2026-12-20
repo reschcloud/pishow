@@ -94,9 +94,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   secrets in `credentials.toml`). The server's thread `queries.Queries` asks them, renders
   the card in Jinja's sandbox and writes `card.json`; the display draws it
   (`render.card_box`). Pages in `server/cards_web.py`.
-- **Web app** (`server/pwa.py`, ADR 0066, 0067): `/manifest.webmanifest`, the service
+- **Web app** (`server/pwa.py`, ADR 0066–0068): `/manifest.webmanifest`, the service
   worker `/sw.js` (keeps only versioned static files and `/offline`, never pages,
-  pictures or the API) and PNG icons from `tools/app_icons.py`. No zoom on phones:
+  pictures or the API; registered only with a trusted certificate, `data-sw`) and PNG icons from `tools/app_icons.py`. No zoom on phones:
   viewport tag, `touch-action`, `overflow-x: clip`, iOS gesture events in `app.js`.
 - **Live view copy** (`screenshot.py`, ADR 0061): after each picture the display writes a
   960 px copy of the screen with its overlays (`screen.jpg`), without the covered edges; `/api/v1/images/{id}/screen`

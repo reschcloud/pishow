@@ -59,4 +59,12 @@ def test_charts_geometry():
     assert h > 0 and w > 0 and "3 pictures" in label
     assert charts.line("x", "", [], 0, 1, 1, "24h", str, when).empty
     assert charts.nice_max(912) == 1000 and charts.nice_max(3.4) == 5
+    # bytes: one unit on the whole axis, the middle line with at most 1 decimal
+    assert charts.bytes_axis(900 * 1024**2) == (1024**3, "GB", 1)
+    assert charts.bytes_axis(2.3 * 1024**3) == (1024**3, "GB", 5)  # not 2.5 (1.25 in the middle)
+    assert charts.bytes_axis(300 * 1024**2) == (1024**2, "MB", 500)
+    assert charts.bytes_axis(0) == (1024, "KB", 1)
+    ticks = charts.bars("W", "GB", [(0, 2.1, "")], 0, 7200, 3600, "24h", str, when, top=5,
+                        tick=lambda v: f"{v:g} GB").yticks
+    assert [label for _, label in ticks] == ["0 GB", "2.5 GB", "5 GB"]
     assert charts.usage(50, 200)["pct"] == 25 and charts.usage(1, 0) is None

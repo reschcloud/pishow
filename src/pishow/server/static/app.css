@@ -153,6 +153,9 @@ input[type=text], input[type=search], input[type=password], input[type=number], 
   width: 100%; min-height: var(--ctl-h); padding: 8px 12px; border: 0;
   border-radius: var(--radius-ctl); background: var(--surface-2); color: var(--text);
 }
+/* iOS Safari gives date and time fields its own minimum width, wider than a phone */
+input[type=time] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; }
+input[type=time]::-webkit-date-and-time-value { text-align: left; }
 textarea { font-family: var(--mono); resize: vertical; }
 ::placeholder { color: var(--muted); opacity: 1; }
 /* secrets that are not the sign-in: text fields, masked (see common.py, secret_input) */
@@ -555,13 +558,17 @@ button.primary.busy::after { border-color: var(--on-accent); border-top-color: t
 @keyframes spin { to { transform: rotate(360deg); } }
 .toast {
   position: fixed; left: 50%; bottom: 20px; z-index: 50; transform: translateX(-50%);
-  max-width: min(92vw, 520px); padding: 10px 16px; border-radius: var(--radius-ctl);
-  background: var(--surface-3); color: var(--text);
+  width: max-content; max-width: min(92vw, 520px); padding: 12px 18px; border-radius: var(--radius-ctl);
+  /* inverted colors: a message stands out from the cards in both themes */
+  background: var(--text); color: var(--bg); font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
+}
+/* phones: near the bottom edge, in the live view above its sticky buttons */
+@media (max-width: 760px) {
+  .toast { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.controls) .toast { bottom: calc(.5rem + var(--ctl-h) + 12px + env(safe-area-inset-bottom, 0px)); }
 }
 /* wide screens: a toast stays out of the way at the bottom right */
-@media (max-width: 760px) {
-  .toast { bottom: 5.5rem; }  /* above the sticky live-view buttons */
-}
 @media (min-width: 761px) {
   .toast { left: auto; right: 20px; transform: none; }
 }

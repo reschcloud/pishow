@@ -73,3 +73,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0065](0065-fit-only-matching-formats.md) | Fit "only matching formats": the slideshow leaves out the other orientation | accepted |
 | [0066](0066-installable-web-app.md) | The web interface is an installable web app (PWA) | accepted |
 | [0067](0067-no-zoom-on-phones.md) | No zoom on phones | accepted |
+| [0068](0068-service-worker-only-with-a-trusted-certificate.md) | The service worker only with a trusted certificate | accepted |

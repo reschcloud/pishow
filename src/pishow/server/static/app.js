@@ -1531,9 +1531,17 @@
   // and an offline page. Browsers allow it only in a secure context: HTTPS with a
   // certificate they trust, or localhost. Over plain HTTP or with the self-signed
   // certificate the page works as before, without it.
+  // The service worker only with a trusted certificate (ADR 0068); otherwise remove one
+  // that an older version registered, so that it cannot show the offline page.
   if ("serviceWorker" in navigator && window.isSecureContext) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/sw.js").catch(function () { /* untrusted certificate */ });
+      if (document.documentElement.dataset.sw === "on") {
+        navigator.serviceWorker.register("/sw.js").catch(function () { /* not allowed */ });
+      } else {
+        navigator.serviceWorker.getRegistrations().then(function (list) {
+          list.forEach(function (r) { r.unregister(); });
+        }).catch(function () { /* nothing to remove */ });
+      }
     });
   }
 

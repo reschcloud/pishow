@@ -17,6 +17,7 @@ from starlette.templating import Jinja2Templates
 
 from pishow import i18n, updatecheck
 from pishow.paths import PACKAGE_DIR
+from pishow.server import tls
 from pishow.server.core import Core
 from pishow.server.icons import icon
 from pishow.version import VERSION
@@ -126,6 +127,16 @@ def frame_name(cfg: Any) -> str:
     return cfg.system.name.strip() or socket.gethostname()
 
 
+def service_worker(request: Request) -> bool:
+    """The web app's service worker only with a certificate the phone trusts (ADR 0068):
+    with the self-signed one, iOS lets the page load after a warning, but the worker's
+    own requests fail and it would show the offline page. Plain HTTP registers it only
+    on localhost (the browser's rule)."""
+    if request.url.scheme != "https":
+        return True
+    return tls.is_custom(core(request).paths)
+
+
 def render(request: Request, name: str, status_code: int = 200, **context: Any) -> Response:
     lang = language(request)
     cfg = core(request).config()
@@ -152,6 +163,7 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "path": request.url.path,
         "password_set": bool(core(request).credentials.load().admin_password),
         "secure": is_secure(request),
+        "service_worker": service_worker(request),
         "login_url": (f"/login?next={request.url.path}" if is_secure(request)
                       else https_url(request, "/login", f"next={request.url.path}")),
         **context,

@@ -5,6 +5,13 @@ go into an ADR.
 
 ## Next
 
+- [ ] **Important: SD card wear.** A frame in use showed Ø 951 MB written per hour
+      (22.3 GB in 24 h) under Settings › System, more than 200 times the goal of 100 MB a
+      day. Find what writes (`iotop -ao`, `/proc/<pid>/io` of both services, journald)
+      and cut it: suspects are SQLite WAL checkpoints and `stats`/`history` writes, the
+      cache of remote pictures, `screen.jpg` after every picture, `card.json` and
+      journald (`Storage=volatile`). Compare local-only, a remote folder with 6000
+      pictures and a full cache.
 - [ ] Test on real hardware: Pi Zero 2 W, Pi 3, Pi 4, Pi 5 (bookworm and trixie), HDMI TV
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
       Checklist: `docs/hardware-test.md`.
@@ -13,10 +20,6 @@ go into an ADR.
 
 ## Later
 
-- [ ] SD card wear on real hardware: Settings › System shows the bytes written since
-      boot and per day. Note the values for local-only, a remote folder with 6000
-      pictures (hourly listing) and a full cache; if more than about 100 MB a day, look at
-      SQLite checkpoints, the history table and journald (`Storage=volatile`).
 - [ ] USB stick (or SSD) as data storage: `library/`, thumbnails and the database on
       it instead of the SD card (setting or installer option, mount by UUID, frame keeps
       running when the stick is missing). Related: automount below.

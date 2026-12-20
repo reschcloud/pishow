@@ -1294,19 +1294,29 @@ def _perf(c: Any, span: str, lang: str) -> dict[str, Any]:
     def secs(v: float) -> str:
         return f"{i18n.number(lang, v, 1)} s"
 
-    def mb(v: float) -> str:  # the axis runs in MB, so that its steps are round
-        return i18n.size(lang, int(v * 1024**2))
+    def secs_tick(v: float) -> str:  # short loads: up to 3 decimals, else all read 0.0 s
+        if v >= 1 or not v:
+            return f"{i18n.number(lang, v, 1)} s"
+        return f"{i18n.number(lang, v, 3).rstrip('0')} s"
+
+    written = [(b, v) for b, v in data["written"] if v is not None]
+    div, unit, top = charts.bytes_axis(max((v for _, v in written), default=0))
+
+    def size(v: float) -> str:  # a bar in the unit of the axis, as MB or GB
+        return i18n.size(lang, int(v * div))
+
+    def tick(v: float) -> str:  # one unit on the whole axis, at most 1 decimal
+        return f"{i18n.number(lang, v, 0 if v == int(v) else 1)} {unit}"
 
     total = data["total"]
     loads = [(b, avg, t("perf_loads_tip", n=n, max=secs(mx), scale=secs(sc or 0)))
              for b, n, avg, mx, sc, _failed in data["loads"]]
     out = {
         "loads": charts.bars(t("perf_load_time"), "s", loads, start, end, bucket, span, secs,
-                             slot),
-        "written": charts.bars(t("perf_written"), "MB",
-                               [(b, v / 1024**2 if v is not None else None, "")
-                                for b, v in data["written"]],
-                               start, end, bucket, span, mb, slot),
+                             slot, tick=secs_tick),
+        "written": charts.bars(t("perf_written"), unit,
+                               [(b, v / div, "") for b, v in written],
+                               start, end, bucket, span, size, slot, top=top, tick=tick),
         "cpu": charts.line(t("cpu_use"), "%", data["cpu"], start, end, step, span, pct, when,
                            top=100),
         "mem": charts.line(t("memory"), "%", data["mem"], start, end, step, span, pct, when,

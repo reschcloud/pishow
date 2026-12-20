@@ -1,7 +1,7 @@
 <!doctype html>
 {# The page an installed web app shows when the frame cannot be reached (ADR 0066). The
    service worker keeps it, so it holds no sign-in state and links only cached files. #}
-<html lang="{{ lang }}">
+<html lang="{{ lang }}" data-sw="{{ 'on' if service_worker else 'off' }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -11,6 +11,8 @@
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
 <script src="/static/theme.js?v={{ version }}"></script>
+{# app.js removes the worker where the certificate is not trusted (ADR 0068) #}
+<script src="/static/app.js?v={{ version }}" defer></script>
 </head>
 <body>
 <main id="main" class="offline">
