@@ -36,8 +36,8 @@ ICONS = [
      "purpose": "any"},
     {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
      "purpose": "maskable"},
-    {"src": "/static/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
 ]
+# no SVG here: iOS may pick it for the home screen and cannot draw it (blank icon)
 
 
 async def manifest(request: Request) -> Response:

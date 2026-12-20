@@ -76,3 +76,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0068](0068-service-worker-only-with-a-trusted-certificate.md) | The service worker only with a trusted certificate | accepted |
 | [0069](0069-short-lived-files-in-memory.md) | Short-lived files in memory, not on the SD card | accepted |
 | [0070](0070-a-service-worker-that-removes-itself.md) | A service worker that removes itself | accepted |
+| [0071](0071-only-png-icons-and-sign-in-across-origins.md) | Only PNG icons, and the sign-in across origins | accepted |

@@ -705,7 +705,7 @@
         "The live view shows the picture that the frame shows now, with date, place and camera. It follows the frame immediately. The dot beside “Live” shows that the slideshow is running; it also shows in the settings.",
         "The buttons show the previous or next picture, pause the slideshow and switch the screen. A pressed button turns until the frame reacts. After a switch, the screen button is locked for up to 8 seconds because the TV needs time to switch.",
         "Who can do this without sign-in: Settings › System › Allowed without sign-in. Settings and shut-down always need the admin password.",
-        "On a phone, add the page to the home screen: iPhone: Share › Add to Home Screen; Android: menu › Install app or Add to home screen. It opens without the address bar, with the frame name as its title. Android installs it as an app only over HTTPS with a trusted certificate (Settings › System › For experts)."
+        "On a phone, add the page to the home screen: iPhone: Share › Add to Home Screen; Android: menu › Install app or Add to home screen. It opens without the address bar, with the frame name as its title. Android installs it as an app only over HTTPS with a trusted certificate (Settings › System › For experts). The sign-in stays in the app only when you add the page from its HTTPS address with a trusted certificate. Else open the settings in the browser."
       ]
     },
     {

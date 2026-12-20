@@ -705,7 +705,7 @@
         "Die Live-Ansicht zeigt das Bild, das der Bilderrahmen gerade zeigt, mit Datum, Ort und Kamera. Sie folgt dem Bilderrahmen sofort. Der Punkt bei „Live“ zeigt, dass die Diashow läuft; er ist auch in den Einstellungen sichtbar.",
         "Die Knöpfe zeigen das vorherige oder nächste Bild, halten die Diashow an und schalten den Bildschirm. Ein gedrückter Knopf dreht sich, bis der Bilderrahmen reagiert. Nach dem Schalten ist der Bildschirmknopf bis zu 8 Sekunden gesperrt, weil der Fernseher Zeit zum Umschalten braucht.",
         "Wer das ohne Anmeldung darf: Einstellungen › System › Ohne Anmeldung erlaubt. Einstellungen und Ausschalten brauchen immer das Admin-Passwort.",
-        "Auf dem Handy die Seite zum Startbildschirm hinzufügen: iPhone: Teilen › Zum Home-Bildschirm; Android: Menü › App installieren oder Zum Startbildschirm hinzufügen. Sie öffnet ohne Adressleiste, mit dem Namen des Bilderrahmens als Titel. Android installiert sie als App nur über HTTPS mit einem vertrauenswürdigen Zertifikat (Einstellungen › System › Für Experten)."
+        "Auf dem Handy die Seite zum Startbildschirm hinzufügen: iPhone: Teilen › Zum Home-Bildschirm; Android: Menü › App installieren oder Zum Startbildschirm hinzufügen. Sie öffnet ohne Adressleiste, mit dem Namen des Bilderrahmens als Titel. Android installiert sie als App nur über HTTPS mit einem vertrauenswürdigen Zertifikat (Einstellungen › System › Für Experten). Die Anmeldung bleibt nur in der App, wenn die Seite über ihre HTTPS-Adresse mit einem vertrauenswürdigen Zertifikat hinzugefügt ist. Sonst die Einstellungen im Browser öffnen."
       ]
     },
     {

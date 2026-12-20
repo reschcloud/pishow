@@ -1974,6 +1974,7 @@ def test_the_web_interface_is_an_installable_web_app(client, paths):
             with Image.open(file) as img:
                 assert f"{img.width}x{img.height}" == item["sizes"]
     assert any(i["purpose"] == "maskable" for i in data["icons"])
+    assert all(i["type"] == "image/png" for i in data["icons"])  # iOS cannot draw SVG
     sw = client.get("/sw.js")
     assert sw.status_code == 200 and sw.headers["content-type"].startswith("text/javascript")
     assert sw.headers["cache-control"] == "no-cache"
