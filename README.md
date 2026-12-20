@@ -4,9 +4,33 @@ pishow turns a Raspberry Pi with any HDMI display into a digital photo frame: pi
 local folders, Nextcloud/WebDAV, SFTP or SMB, their date and title on screen, and a web
 interface and REST API to set it up and to control it from your phone.
 
-<!-- screenshot follows after the hardware test (docs/backlog.md):
+## Screenshots
+
+<!-- screenshots follow:
 ![pishow on a phone: the picture on the frame, controls and the recently shown pictures](docs/screenshots/main.png)
 -->
+
+## Key features
+
+- **Any Raspberry Pi, any HDMI screen** – from the Pi Zero 2 W to the Pi 5, no desktop
+  and no browser on the Pi; TV on and off by HDMI-CEC, weekly schedule on a timeline,
+  night dimming.
+- **Many picture sources** – folders and USB sticks on the Pi, uploads from the browser
+  or Telegram, Nextcloud and Dropbox links, WebDAV, SFTP, SMB, Immich, PhotoPrism and
+  webcams. pishow only reads them.
+- **Large libraries, little storage** – remote pictures load when needed, scaled to the
+  screen, into a cache on the SD card or a USB stick; works on without network.
+- **A slideshow that runs for weeks** – random order without repeats, favorites and new
+  pictures more often, similar pictures only once, sources weighted by hand; a
+  spotlight (newest, favorites, around this time of year …) for a while.
+- **Picture info on the screen** – title, date, place from GPS, map of the country or a
+  QR code, and info cards with values from your own queries (weather, Home Assistant).
+- **Live view on your phone** – the current picture, back, pause, next, screen on/off and
+  the recently shown pictures; installable as a web app.
+- **Set up in the browser** – German and English, help for every setting, Wi-Fi and
+  setup network, HTTPS, settings backup and factory reset.
+- **Runs without attention** – self-updates with rollback, notifications by Telegram,
+  load charts and a check of the writes to the SD card, REST API for scripts.
 
 ## Quickstart
 
