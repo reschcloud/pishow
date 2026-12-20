@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
+import base64
 import json
 
 import pytest
@@ -64,7 +65,10 @@ def test_encrypted_backup_needs_the_password_and_detects_changes():
         backup.load(data, "wrong-pass")
     assert err.value.code == "wrong_password"
     obj = json.loads(data)
-    obj["ciphertext"] = "A" + obj["ciphertext"][1:]
+    # flip one bit: replacing a character could leave it as it was (1 time in 64)
+    raw = bytearray(base64.b64decode(obj["ciphertext"]))
+    raw[0] ^= 0x01
+    obj["ciphertext"] = base64.b64encode(bytes(raw)).decode()
     with pytest.raises(backup.BackupError) as err:
         backup.load(json.dumps(obj).encode(), "backup-pass")
     assert err.value.code == "wrong_password"
