@@ -21,7 +21,7 @@ from starlette.routing import Mount
 from starlette.staticfiles import StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from pishow import system, updatecheck
+from pishow import factory, system, updatecheck
 from pishow.paths import PACKAGE_DIR, Paths
 from pishow.server import api, cards_web, pwa, tls, web
 from pishow.server.common import https_url, is_secure, render, same_origin
@@ -215,6 +215,7 @@ def main(paths: Paths) -> None:
     host = os.environ.get("PISHOW_BIND", "::")
     http_port = int(os.environ.get("PISHOW_PORT", "80"))
     https_port = int(os.environ.get("PISHOW_HTTPS_PORT", "443"))
+    factory.apply_pending(paths)  # a reset deletes the certificate too (ADR 0074)
     certs = tls.ensure(paths) if https_port else None
     app = create_app(paths, https_port if certs else None)
     common = {"log_level": "info", "access_log": False, "proxy_headers": False,

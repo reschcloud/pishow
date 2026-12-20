@@ -37,6 +37,8 @@
   <span class="unit-input"><input id="f-{{ f.name }}" name="{{ f.name }}" type="number" inputmode="{{ 'numeric' if f.step == '1' else 'decimal' }}" value="{{ nv }}" step="{{ f.step }}"{% if f.minimum is not none %} min="{{ f.minimum }}"{% endif %}{% if f.maximum is not none %} max="{{ f.maximum }}"{% endif %} {{ no_pm_input }}{{ aria }}>{% if f.unit %}<span class="unit">{{ f.unit }}</span>{% endif %}</span>
   {% elif f.widget == 'textarea' %}
   <textarea id="f-{{ f.name }}" name="{{ f.name }}" rows="4" spellcheck="false" {{ no_pm_input }}{{ aria }}>{{ f.value }}</textarea>
+  {% elif f.widget == 'week' %}
+  {{ week_editor('days', [(f.name, label, f.value, True)], aria) }}
   {% elif f.widget == 'time' %}
   <input id="f-{{ f.name }}" name="{{ f.name }}" type="time" value="{{ f.value }}" {{ no_pm_input }}{{ aria }}>
   {% elif f.widget == 'password' %}
@@ -53,6 +55,24 @@
   {% endif %}
   {% endif %}
   {% if f.error %}<p class="error" id="e-{{ f.name }}">{{ t('err_' ~ f.error) }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{# A weekly schedule (ADR 0072): text fields "mon-fri 07:00-23:00" that app.js turns into
+   a timeline. mode "days": one field, a row per day; "rows": one row per field (the info
+   cards) for the day of a tab. rows: (name, label, value, on). #}
+{% macro week_editor(mode, rows, aria='', errors={}) %}
+{% set texts = {'days': t('week_days'), 'daysLong': t('week_days_long'), 'add': t('week_add'),
+   'start': t('week_start'), 'end': t('week_end'), 'remove': t('week_delete'),
+   'workdays': t('week_copy_workdays'), 'all': t('week_copy_all'), 'hint': t('week_hint'),
+   'covered': t('week_covered'), 'day': t('week_day'), 'off': t('card_off'), 'none': t('week_none')} %}
+<div class="week" data-week="{{ mode }}" data-week-text='{{ texts | tojson }}'>
+  <template data-week-icon="add">{{ icon('add') }}</template><template data-week-icon="delete">{{ icon('delete') }}</template><template data-week-icon="copy">{{ icon('copy') }}</template>
+  {% for name, label, value, on in rows %}
+  {% if mode == 'rows' %}<div class="field week-source{% if errors.get(name) %} has-error{% endif %}"><label for="f-{{ name }}">{{ label }}</label>{% endif %}
+  <textarea id="f-{{ name }}" name="{{ name }}" rows="3" spellcheck="false" placeholder="mon-fri 07:00-23:00" data-week-input data-week-label="{{ label }}"{% if not on %} data-week-off{% endif %} {{ no_pm_input }}{{ aria }}>{{ value }}</textarea>
+  {% if mode == 'rows' %}{% if errors.get(name) %}<p class="error">{{ t('err_' ~ errors.get(name)) }}</p>{% endif %}</div>{% endif %}
+  {% endfor %}
 </div>
 {% endmacro %}
 

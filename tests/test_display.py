@@ -26,13 +26,13 @@ def app(paths, tmp_path, monkeypatch):
     (tmp_path / "p" / "bad.jpg").write_bytes(b"\xff\xd8 broken")
     cfg = config.Config(sources=[config.Source(id="p", name="P", path=str(tmp_path / "p"))])
     cfg.display.startup_info_s = 0
-    cfg.slideshow.order = "oldest"
-    cfg.slideshow.transition = "none"
+    monkeypatch.setattr(config, "FADE_S", 0)  # no cross-fade: the tests run faster
     config.save(cfg, paths.config_file)
     Indexer(paths, db.open_db(paths.database)).scan(cfg)
     from pishow.display.app import DisplayApp
 
     a = DisplayApp(paths)
+    a.playlist.set_order("oldest")  # the slideshow shuffles; the tests need a fixed order
     yield a
     a.screen.close()
     a.executor.shutdown(wait=False, cancel_futures=True)
@@ -629,8 +629,7 @@ def test_the_info_card_shows_top_right_while_its_time_is_on(app, paths):
 
     run(app)
     cfg = config.load(paths.config_file)
-    cfg.cards = [config.Card(id="w", name="W", text="x", schedule_weekdays="00:00-00:00",
-                             schedule_weekend="00:00-00:00")]
+    cfg.cards = [config.Card(id="w", name="W", text="x", schedule="mon-sun 00:00-24:00")]
     config.save(cfg, paths.config_file)
     infocards.write(paths.data_dir, "w", "# Wetter\n**21 °C**")
     app.handle({"cmd": "reload"})

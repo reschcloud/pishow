@@ -2,14 +2,14 @@
 
 Base: `https://<pi>/api/v1` (over HTTP, GET answers 308 to HTTPS and other methods 403;
 ADR 0019). All
-answers are JSON unless noted. Settings › API shows the token and lists the most used commands ready to copy.
+answers are JSON unless noted. Settings › System › API shows the token and lists the most used commands ready to copy.
 
 ## Authentication
 
 | Level | How | Allows |
 |---|---|---|
-| admin | header `Authorization: Bearer <token>` (Settings › API token, or `sudo pishow token`), or a signed-in browser session | everything |
-| control | without sign-in, if Settings › System › "Without sign-in" is "View and control" (default) | view + slideshow and display control |
+| admin | header `Authorization: Bearer <token>` (Settings › System › API, or `sudo pishow token`), or a signed-in browser session | everything |
+| control | without sign-in, if Settings › System › "Live view without sign-in" is on (default) | view + slideshow and display control |
 | view | without sign-in, if that setting is "View pictures" | reading status and images |
 
 The levels view and control (without a token) also work over HTTP. The token and the
@@ -61,7 +61,7 @@ Answers `{"ok": true}`, or `503` when the display process is not running.
 
 | Method | Path | Level | Answer |
 |---|---|---|---|
-| GET | `/images/recent?limit=N` | view | `{"images": [...]}`: the last N different pictures shown, newest first, each with `shown_at` and `adhoc` (selected by an ad-hoc session) |
+| GET | `/images/recent?limit=N` | view | `{"images": [...]}`: the last N different pictures shown, newest first, each with `shown_at` and `adhoc` (selected by a spotlight) |
 | GET | `/images/{id}` | view | `id`, `source_id`, `relpath`, `taken_at`, `width`, `height`, `camera`, `artist`, `lens`, `exposure_time`, `f_number`, `iso`, `focal_length`, `gps_lat`, `gps_lon`, `title`, `description`, `keywords` (list), `rating`, `place`, `favorite`, `hidden`, `urls` |
 | PATCH | `/images/{id}` | control | `{"favorite": true}` and/or `{"hidden": true}` (or `false`): favorites come more often in shuffle; `hidden` adds the picture's path to the word filter `slideshow.exclude` (or removes it), and such pictures are never shown; picture addresses (`image_url`) are never hidden and answer `409` for `"hidden": true`; answers the picture |
 | DELETE | `/images/{id}` | admin | delete an uploaded picture (file, previews, index); `409` for pictures of other sources |

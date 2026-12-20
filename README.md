@@ -66,7 +66,7 @@ curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install
 
 pishow checks once a day whether a new release exists and shows it next to the version
 number in the web interface (for signed-in admins). Instead of the command you can also
-click **Update now** under Settings › System › pishow updates, or let pishow install new
+click **Update now** under Settings › System › Updates, or let pishow install new
 releases by itself in a nightly time window (off until you switch it on). Updates from
 the web interface return to the previous version by themselves if the new one does not
 start; the result and the log are shown there. Settings and pictures stay.
@@ -98,15 +98,13 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   frame lists it at an interval, loads each picture when it shows it and removes what was
   deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
-- Slideshow: shuffle (every picture once before repeating), newest/oldest first, by
-  folder, "around this time of year" (same day, then one and two weeks before and after),
-  "long unseen"; temporary ad-hoc modes in the live view (newest, long unseen, oldest,
-  favorites, around this time of year, 4 stars and up) for 30 minutes to 6 hours, ending
-  early when all their pictures were shown, with a party icon on their pictures; similar
-  pictures shown only once; sources mixed
-  by weight with a slider and a bar of the shares;
-  a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 2 or 4
-  times as often; hide single pictures from the live view; cross-fade; whole picture with a blurred background, black bars
+- Slideshow: shuffle (every picture once before repeating) with a cross-fade of 3 s;
+  a spotlight in the live view (newest, long unseen, oldest, favorites, around this time
+  of year, 4 stars and up) for 30 minutes to 6 hours, ending early when all its pictures
+  were shown, with a party icon on its pictures; similar pictures shown only once; sources
+  weighted by hand with a slider and a bar of the shares;
+  a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 4
+  times as often (a switch each); hide single pictures from the live view; whole picture with a blurred background, black bars
   or cropped, or landscape filling the screen and portrait on a blurred background;
   rotation for portrait screens (Settings › Display › Rotation).
 - Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
@@ -118,18 +116,18 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 - Info cards top right: text in Markdown with values from web APIs, for example the
   weather, the next waste collection or a sensor of your home automation. Queries work
   like the REST sensors of Home Assistant (Jinja templates over `value_json`); each card
-  has its own times, one card shows at a time (Settings › Picture info › Info cards; help with examples at `/help/queries`).
+  has its own schedule, one card shows at a time (Settings › Info cards, all schedules on one timeline; help with examples at `/help/queries`).
 - Live view for the phone: the current picture with date, place, camera and source,
   previous / pause / next / screen off, and the recently shown pictures as a list with
-  the start and end of ad-hoc sessions. It follows the frame in real time and shows at
+  the start and end of spotlights. It follows the frame in real time and shows at
   once that a button works. The dot beside “Live” shows on every page, including the
   settings, that the slideshow is running. Installable as an app.
 - Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
-  schedule with separate windows for weekdays and weekends and several windows per day;
+  weekly schedule with its own time windows for each day, set on a timeline;
   can dim the picture at night. On a Raspberry Pi 5 it can also put the whole Pi to sleep
   while the display is off ([Sleep](#sleep-raspberry-pi-5)).
 - REST API for scripts and home automation, including shutdown and restart
-  ([docs/api.md](docs/api.md)); Settings › API shows the token and lists the most used commands ready to copy.
+  ([docs/api.md](docs/api.md)); Settings › System › API shows the token and lists the most used commands ready to copy.
 - Large remote folders: the frame reads only the list and loads each picture when it
   needs it, by default scaled to the screen, into a cache on the SD card or a USB stick
   with a size you set; scaling and JPEG quality are settings ([Cache](#cache)). Its use
@@ -149,16 +147,19 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   shows no pictures, an automatic update starts or an update ended (Settings › System ›
   Notifications; off until you set it up). Photos sent to the bot from the configured
   chats go to “Uploaded pictures”.
-- Settings › Logs shows the important events of the last 30 days: source connection
-  errors and recoveries, updates, sign-ins, ad-hoc modes, order changes and system
-  warnings.
+- Settings › System › Logs shows the important events of the last 30 days: source
+  connection errors and recoveries, updates, sign-ins, spotlights and system warnings.
 - Settings › System shows the use of SD card, memory, cache, CPU and temperature as bars,
-  and charts of the last 24 hours or 30 days: loading time from picture sources, data
-  written to the SD card, CPU, memory and temperature.
+  whether the frame writes much to the SD card (“High” above 2 GB a day), and charts of
+  the last 24 hours or 30 days (Load): loading time from picture sources, data written to
+  the SD card, CPU, memory and temperature.
+- Factory reset (Settings › System › Restart and reset), possible only after you
+  downloaded the settings: deletes all settings, passwords, pictures, the cache, the logs
+  and the WLAN networks, and restarts the frame as after the installation.
 - IPv4 and IPv6: the web interface answers on both; Settings › System lists the
   addresses.
-- A name for each frame in the title bar and the browser tab (Settings › System; default
-  the host name).
+- A name for each frame in the title bar and the browser tab (Settings › System ›
+  Appearance; default the host name).
 - A help page in the web interface (Help in the menu) explains every setting.
 - German and English, light and dark theme. Nothing is loaded from the internet except
   the optional daily update check; Telegram messages and the queries of info cards only
@@ -180,9 +181,10 @@ Service settings are in `/etc/pishow.env` (after a change:
 | `PISHOW_UPDATE_CHECK` | `true` | daily check for new releases on GitHub |
 | `LANG` | system locale | language on the frame when not set in the web interface |
 
-Access without signing in (**Settings › System**): nothing, view pictures, or view and
-control the slideshow (default). Settings, sources, the API token and shutdown always need
-the admin password or the API token.
+Access without signing in (**Settings › System › Access and password › Live view without
+sign-in**): on (default) lets everyone in the network view the pictures and control the
+slideshow; off asks for the sign-in. Settings, sources, the API token and shutdown always
+need the admin password or the API token.
 
 **Nextcloud, read-only (recommended):** in Nextcloud, share the folder with a link, set
 the permission to "Read only" (or "View only") and copy the link. In pishow, add a source
@@ -204,14 +206,15 @@ source. To show a webcam regularly between the photos, set
 "Fetch every … pictures" for it under **Settings › Slideshow**; the overlay
 placeholder `{age}` shows "5 min ago".
 
-**Mixing sources:** under **Settings › Slideshow**, "Mix in shuffle" by weight gives each
-source its share however many pictures it has: a slider per source (rare … often), and a
-bar shows the share of each source while you move it.
+**Mixing sources:** under **Settings › Slideshow**, "Weight the sources by hand" gives
+each source its share however many pictures it has: a slider per source (rare … often),
+and a bar shows the share of each source while you move it. Off, every picture comes
+equally often.
 
 **Favorites and hidden pictures:** the heart in the live view or on the picture page marks
-a favorite; in shuffle, favorites come 2 times as often (Settings › Slideshow › Favorites:
-also 4 times or as often as the others). "New pictures" does the same for the 30 days
-after a picture came to the frame. "Hide" takes a picture out of the slideshow: its path goes
+a favorite; favorites come 4 times as often (Settings › Slideshow › Show favorites more
+often, on by default). "Show new pictures more often" does the same for the 30 days after
+a picture came to the frame. "Hide" takes a picture out of the slideshow: its path goes
 into "Hide pictures with these words" (Settings › Slideshow); delete the line or select
 "Show again" on the picture page to bring it back.
 
@@ -327,7 +330,7 @@ there. The live view (also from the QR code on the screen) and the API without a
 also work over HTTP, so that guests meet no certificate warning. The Pi creates
 its own certificate at the first start (valid 10 years, renewed by itself). Browsers do
 not know it and warn once per device: compare the fingerprint under **Settings › System ›
-HTTPS certificate** and accept it. Scripts use `curl -k` (see Settings › API). To avoid
+HTTPS certificate** and accept it. Scripts use `curl -k` (see Settings › System › API). To avoid
 the warning, upload your own certificate and key (PEM) on the same page, for example from
 your own certificate authority for the name of the frame.
 
@@ -342,13 +345,14 @@ cached pictures. What is deleted at the source leaves the frame at the next sync
 when it is most of the folder. The page of a source shows how many of its pictures are
 cached and empties its part of the cache; deleting a source deletes its pictures on the
 frame.
-**Settings › System › Cache** sets on/off, the size (0: automatic, half the card), the
+**Settings › System › Storage** sets on/off, the size (0: automatic, half the card), the
 storage place (SD card or USB drive), whether pictures are scaled down before storing and
-the JPEG quality (1–100, default 90) used for that. Without scaling, the cache keeps the
+the JPEG quality (1–100, default 90) used for that, and the largest picture file the
+frame loads from any source. Without scaling, the cache keeps the
 original files. Changing scaling or quality loads cached pictures again when needed.
 
 **A USB stick or disk as cache drive** spares the SD card: plug it in and choose
-**Settings › System › USB drive for the cache › Erase and use as cache drive**. The frame
+**Settings › System › Storage › USB drive for the cache › Erase and use as cache drive**. The frame
 erases it (ext4, label `pishow-cache`) and uses it only for the cache; from then on it is
 mounted whenever it is plugged in, also after a restart. Before you pull it out, choose
 **Remove safely**; without the drive the frame uses the SD card until it is back. Only USB

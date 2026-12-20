@@ -119,7 +119,7 @@ def test_stale_settings_snapshot_is_not_saved(client, paths):
 
 def test_settings_pages_render_and_save(client, paths):
     login(client)
-    page = client.get("/settings/api").text
+    page = client.get("/settings/system").text  # the card API (ADR 0073)
     assert "curl -X POST http://testserver/api/v1/slideshow/next" in page
     assert "Bearer $TOKEN&#34; http://testserver/api/v1/system/poweroff" in page
     for url in ("/settings", "/settings/slideshow", "/settings/overlay", "/settings/display",
@@ -127,14 +127,14 @@ def test_settings_pages_render_and_save(client, paths):
                 "/settings/sources/new?type=webdav", "/settings/sources/new?type=smb"):
         assert client.get(url).status_code == 200, url
     r = client.post("/settings/slideshow", headers=ORIGIN, data={
-        "interval_s": "45", "order": "newest", "transition": "none", "transition_s": "1",
-        "fit": "contain", "sources": ["local", "ghost"]})
+        "interval_s": "45", "fit": "contain", "weighted": "on", "sources": ["local", "ghost"]})
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
-    assert (cfg.slideshow.interval_s, cfg.slideshow.order) == (45, "newest")
+    assert (cfg.slideshow.interval_s, cfg.slideshow.weighted) == (45, True)
+    assert not cfg.slideshow.favorites  # a switch that was not sent is off
     assert [s.id for s in cfg.sources if s.enabled] == ["local"]
     r = client.post("/settings/display", headers=ORIGIN, data={
-        "schedule_weekdays": "99:00-23:00"})
+        "schedule": "mon 99:00-23:00"})
     assert r.status_code == 422
 
 
@@ -203,7 +203,7 @@ def test_settings_subpages_link_back_and_sources_explain_the_slideshow(client, p
     cfg.sources[0].enabled = False
     config.save(cfg, paths.config_file)
     page = client.get("/settings/sources").text
-    assert "Not in the slideshow" in page and 'badge warn' in page
+    assert "Disabled" in page and 'badge idle' in page and "Synced" not in page
     page = client.get(f"/settings/sources/{cfg.sources[0].id}").text
     assert "The slideshow does not show this picture source" in page
     assert 'href="/settings/slideshow"' in without_side_nav(page)
@@ -289,7 +289,7 @@ def test_adhoc_modes_in_live_view(client, monkeypatch):
 
     monkeypatch.setattr(Core, "display", display)
     page = client.get("/").text
-    assert 'action="/control/mode"' in page and "Ad-hoc mode" in page
+    assert 'action="/control/mode"' in page and "Spotlight" in page
     assert "Long unseen" in page and "4 stars and up" in page
     assert 'name="minutes"' in page and 'value="360"' in page
     ok = client.post("/control/mode", headers={**ORIGIN, "X-Requested-With": "fetch"},
@@ -382,7 +382,7 @@ def test_settings_pages_are_compact(client, paths, monkeypatch):
     # the sections beside the page, help behind an "i" that links to the help page
     assert 'href="/settings/slideshow" aria-current="page"' in page
     assert '<a class="info" href="/help#slideshow">' in page
-    assert 'data-show-when="order=newest|oldest|folder|long_unseen"' in page
+    assert 'data-show-when="weighted=on"' in page and 'name="order"' not in page
     assert 'class="primary" data-save>' in page  # app.js turns it on with a change
     r = client.post("/settings/overlay", headers=ORIGIN, data={
         "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
@@ -391,7 +391,14 @@ def test_settings_pages_are_compact(client, paths, monkeypatch):
     page = client.get("/settings/system").text
     assert ">Host name</dt>" in page and 'id="appearance"' in page
     assert 'data-countdown="poweroff-countdown"' in page and "Cancel shutdown" in page
-    assert 'data-confirm="' not in page.split('id="perf"')[0]  # no question before power
+    power = page.split('id="power"')[1].split('data-countdown="reset-countdown"')[0]
+    assert 'data-confirm="' not in power  # restart and shutdown count down, they do not ask
+    # the cards from Updates on are closed (ADR 0073); the power card is the last one
+    for card in ("update", "notify", "backup", "security", "api", "logs", "power"):
+        assert f'<details class="card fold" id="{card}"' in page, card
+        assert re.search(f'<details class="card fold" id="{card}"[^>]*\\bopen\\b', page) is None
+    assert page.index('id="perf"') < page.index('id="cache"') < page.index('id="update"')
+    assert page.rindex("<details") == page.index('id="power"') - len('<details class="card fold" ')
 
 
 def test_auto_updates(client, paths, monkeypatch):
@@ -409,10 +416,16 @@ def test_auto_updates(client, paths, monkeypatch):
     monkeypatch.setattr(system, "set_auto_updates", fake_set)
     login(client)
     page = client.get("/settings/system").text
-    assert "Switch on" in page or "Einschalten" in page
-    r = client.post("/settings/system", headers=ORIGIN, data={"form": "auto_updates",
-                                                               "state": "on"})
-    assert r.status_code == 200 and switched == [True]
+    on = ' checked aria-describedby="h-auto-updates"'
+    assert 'name="auto_updates"' in page and on not in page  # a switch, off
+    form = {"form": "updates", "update_from": "03:00", "update_until": "05:00",
+            "auto_updates_shown": "1"}
+    r = client.post("/settings/system", headers=ORIGIN, data={**form, "auto_updates": "on"})
+    assert r.status_code == 200 and switched == [True] and on in r.text
+    client.post("/settings/system", headers=ORIGIN, data={**form, "auto_updates": "on"})
+    assert switched == [True]  # unchanged: apt is not asked again
+    client.post("/settings/system", headers=ORIGIN, data=form)  # off sends nothing
+    assert switched == [True, False]
     headers = {"Authorization": f"Bearer {token(paths)}"}
     r = client.post("/api/v1/system/auto-updates/off", headers=headers)
     assert r.status_code == 200 and r.json()["enabled"] is False
@@ -497,39 +510,36 @@ def test_sleep_setting_only_where_supported(client, paths, monkeypatch):
     assert 'name="sleep"' in client.get("/settings/display").text
     r = client.post("/settings/display", headers=ORIGIN, data={
         "rotation": "0", "schedule_enabled": "on",
-        "schedule_weekdays": "07:00-12:00\n14:00-23:00", "schedule_weekend": "08:00-23:00",
-        "sleep": "on", "startup_info_s": "15"})
+        "schedule": "mon-fri 07:00-12:00 14:00-23:00", "sleep": "on", "startup_info_s": "15"})
     assert r.status_code == 200
     saved = config.load(paths.config_file).display
-    assert saved.sleep and saved.schedule_weekdays == "07:00-12:00\n14:00-23:00"
+    assert saved.sleep and saved.schedule == "mon-fri 07:00-12:00 14:00-23:00"
     # saving without the field (Pi without suspend) keeps the value
     monkeypatch.setattr(system, "suspend_available", lambda: False)
     client.post("/settings/display", headers=ORIGIN, data={
-        "rotation": "0", "schedule_weekdays": "07:00-23:00",
-        "schedule_weekend": "08:00-23:00", "startup_info_s": "15"})
+        "rotation": "0", "schedule": "mon-sun 07:00-23:00", "startup_info_s": "15"})
     assert config.load(paths.config_file).display.sleep
 
 
 def test_dim_and_extended_schedule_settings(client, paths):
     login(client)
     page = client.get("/settings/display").text
-    assert 'name="schedule_weekdays"' in page and 'name="schedule_weekend"' in page
+    assert 'name="schedule"' in page and 'data-week="days"' in page
     assert 'name="dim_enabled"' in page and 'name="dim_pct"' in page
     assert 'data-show-when="dim_enabled=on"' in page
     r = client.post("/settings/display", headers=ORIGIN, data={
         "rotation": "0", "schedule_enabled": "on",
-        "schedule_weekdays": "06:30-09:00\n17:00-23:30", "schedule_weekend": "08:00-01:00",
+        "schedule": "mon-fri 06:30-09:00 17:00-23:30\r\nsat 08:00-24:00\nsun 00:00-01:00",
         "dim_enabled": "on", "dim_from": "22:00", "dim_to": "07:00", "dim_pct": "55",
         "startup_info_s": "15"})
     assert r.status_code == 200
     d = config.load(paths.config_file).display
-    assert (d.schedule_weekdays, d.schedule_weekend) == (
-        "06:30-09:00\n17:00-23:30", "08:00-01:00")
+    assert d.schedule == "mon-fri 06:30-09:00 17:00-23:30\nsat 08:00-24:00\nsun 00:00-01:00"
     assert d.dim_enabled and (d.dim_from, d.dim_to, d.dim_pct) == (
         "22:00", "07:00", 55)
     r = client.post("/settings/display", headers=ORIGIN, data={
-        "schedule_weekdays": "07:00"})
-    assert r.status_code == 422
+        "schedule": "mon 07:00"})
+    assert r.status_code == 422 and "mon-fri 07:00-09:00 17:00-23:00" in r.text
     r = client.post("/settings/display", headers=ORIGIN, data={
         "dim_pct": "95", "startup_info_s": "15"})
     assert r.status_code == 422
@@ -650,13 +660,13 @@ def test_slideshow_weights_and_picture_addresses(client, paths):
                     data={"name": "Kaputt", "url": "ftp://x/a.jpg"})
     assert r.status_code == 422 and "Enter 1 address with http:// or https://." in r.text
     form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
-            "fit": "blur", "mix": "weights", "sources": ["local", "webcam"],
+            "fit": "blur", "weighted": "on", "sources": ["local", "webcam"],
             "weight_local": "often", "every_n_local": "0", "weight_webcam": "normal",
             "every_n_webcam": "10"}
     r = client.post("/settings/slideshow", headers=ORIGIN, data=form)
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
-    assert cfg.slideshow.mix == "weights" and cfg.source("local").weight == "often"
+    assert cfg.slideshow.weighted and cfg.source("local").weight == "often"
     assert cfg.source("webcam").every_n == 10
     r = client.post("/settings/slideshow", headers=ORIGIN, data={**form, "every_n_local": "x"})
     assert r.status_code == 422 and config.load(paths.config_file).source("local").every_n == 0
@@ -761,10 +771,13 @@ def test_wifi_scan_redirects_and_keeps_the_neutral_choice(client, monkeypatch):
     assert '<option value="" selected>' in r.text  # no foreign network preselected
 
 
-def test_transition_duration_only_with_fade(client):
+def test_no_order_and_transition_settings(client):
+    """Always shuffled, always a cross-fade of 3 s (ADR 0073)."""
     login(client)
     page = client.get("/settings/slideshow").text
-    assert 'data-show-when="transition=fade"' in page
+    for gone in ('name="order"', 'name="transition"', 'name="transition_s"', 'name="mix"'):
+        assert gone not in page, gone
+    assert config.FADE_S == 3
 
 
 def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
@@ -949,10 +962,16 @@ def test_system_page_groups_and_automatic_cache_size(client, paths):
     login(client)
     page = client.get("/settings/system").text
     assert 'data-show-when="cache=on&amp;cache_size=custom"' in page
-    assert '<details class="card advanced"' not in page  # HTTPS is off: no certificate section
-    assert "data-secret" not in page and "data-show-when=\"cache=on\"" in page
-    settings = client.get("/settings").text
-    assert settings.index('href="/settings/api"') < settings.index('href="/settings/system"')
+    assert 'id="certificate"' not in page  # HTTPS is off: no certificate card
+    assert "data-show-when=\"cache=on\"" in page and 'name="max_file_mb"' in page
+    settings = client.get("/settings").text  # API and logs are cards of System (ADR 0073)
+    assert 'href="/settings/api"' not in settings and 'href="/settings/logs"' not in settings
+    for old, card in (("/settings/api", "api"), ("/settings/logs", "logs")):
+        r = client.get(old, follow_redirects=False)
+        assert r.status_code == 308 and r.headers["location"] == f"/settings/system#{card}"
+    client.post("/settings/system", headers=ORIGIN, data={
+        "form": "cache", "cache": "on", "cache_size": "auto", "max_file_mb": "42"})
+    assert config.load(paths.config_file).system.max_file_mb == 42
     client.post("/settings/system", headers=ORIGIN, data={
         "form": "cache", "cache": "on", "cache_size": "custom", "cache_gb": "3"})
     assert config.load(paths.config_file).system.cache_gb == 3
@@ -961,29 +980,27 @@ def test_system_page_groups_and_automatic_cache_size(client, paths):
     assert config.load(paths.config_file).system.cache_gb == 0
 
 
-def test_api_token_lives_on_api_page_and_can_be_renewed(client, paths):
+def test_api_token_lives_on_the_api_card_and_can_be_renewed(client, paths):
     from pishow.credentials import CredentialStore
 
     login(client)
     old = CredentialStore(paths.credentials_file).load().api_token
-    system = client.get("/settings/system").text
-    assert old not in system and 'value="token"' not in system
-    page = client.get("/settings/api").text
-    assert old in page and 'action="/settings/api"' in page
-    assert 'href="/settings/api" aria-current="page"' in page
-    assert page.index('href="/settings/api"') < page.index('href="/settings/system"')
-    r = client.post("/settings/api", headers=ORIGIN, data={"form": "token"},
+    page = client.get("/settings/system").text
+    card = page.split('id="api"')[1].split("</details>")[0]
+    assert old in card and "data-secret" in card and 'value="token"' in card
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "token"},
                     follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/settings/api?msg=token_renewed"
+    assert r.status_code == 303
+    assert r.headers["location"] == "/settings/system?msg=token_renewed&at=api#api"
     new = CredentialStore(paths.credentials_file).load().api_token
     assert new != old
     page = client.get(r.headers["location"]).text
     assert new in page and "New API token created." in page and "data-flash" in page
+    assert '<details class="card fold" id="api" open>' in page
     assert client.get("/api/v1/config", headers={"Authorization": f"Bearer {old}"}
                       ).status_code == 401
     assert client.get("/api/v1/config", headers={"Authorization": f"Bearer {new}"}
                       ).status_code == 200
-    assert client.post("/settings/api", headers=ORIGIN, data={"form": "other"}).status_code == 400
 
 
 def test_cache_scaling_and_jpeg_quality_settings(client, paths):
@@ -1146,17 +1163,15 @@ def test_gallery_source_settings_and_connection_test(client, paths, monkeypatch)
     assert config_mod.load(paths.config_file).source("prism") is None
 
 
-def test_long_unseen_and_duplicate_settings(client, paths):
+def test_duplicate_setting(client, paths):
     login(client)
     page = client.get("/settings/slideshow").text
-    assert 'name="duplicates"' in page and "Long unseen" in page
-    form = {"interval_s": "30", "order": "long_unseen", "transition": "fade",
-            "transition_s": "1", "fit": "blur", "mix": "pictures",
-            "duplicates": "on", "sources": ["local"]}
+    assert 'name="duplicates"' in page and "Long unseen" not in page
+    form = {"interval_s": "30", "fit": "blur", "duplicates": "on", "sources": ["local"]}
     r = client.post("/settings/slideshow", headers=ORIGIN, data=form)
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
-    assert cfg.slideshow.order == "long_unseen" and cfg.slideshow.duplicates
+    assert cfg.slideshow.duplicates
 
 
 def test_cache_of_one_source_and_deleting_a_source_takes_its_pictures(client, paths,
@@ -1301,7 +1316,8 @@ def test_system_actions_redirect_and_errors_keep_what_was_entered(client, monkey
     monkeypatch.setattr(system, "power", lambda what: calls.append(what) or True)
     r = client.post("/settings/system", headers=ORIGIN, data={"form": "reboot"},
                     follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/settings/system?msg=reboot_started"
+    assert r.status_code == 303
+    assert r.headers["location"] == "/settings/system?msg=reboot_started&at=power#power"
     assert "msg=" in r.headers["location"] and calls == ["reboot"]
     page = client.get(r.headers["location"]).text  # a reload shows the result only
     assert calls == ["reboot"] and 'role="status"' in page
@@ -1352,7 +1368,7 @@ def test_password_managers_only_see_sign_in_fields(client, tmp_path, monkeypatch
         assert r.status_code == 200, url
         page = r.text
         for form in re.findall(r"<form\b[^>]*>", page):
-            if form == '<form method="post" class="form sub">':
+            if form == '<form method="post" action="#security" class="form sub">':
                 continue  # the password change form is a sign-in form
             for marker in form_markers:
                 assert marker in form, (url, form, marker)
@@ -1611,12 +1627,12 @@ def test_slideshow_weight_slider(client, paths):
     assert 'type="range" name="weight_local"' in page and 'data-mix-bar' in page
     assert 'width="100.0"' in page
     form = {"interval_s": "30", "order": "shuffle", "transition": "fade", "transition_s": "1",
-            "fit": "blur", "mix": "weights", "favorites": "often", "new_pictures": "more",
+            "fit": "blur", "weighted": "on", "new_pictures": "on",
             "weight_local": "3", "every_n_local": "0", "sources": "local"}
     assert client.post("/settings/slideshow", headers=ORIGIN, data=form).status_code == 200
     cfg = config.load(paths.config_file)
     assert cfg.source("local").weight == "more"
-    assert cfg.slideshow.favorites == "often" and cfg.slideshow.new_pictures == "more"
+    assert not cfg.slideshow.favorites and cfg.slideshow.new_pictures  # switches (ADR 0073)
 
 
 def test_slideshow_mix_fields_live_in_sources_card_with_reset(client, paths):
@@ -1624,11 +1640,13 @@ def test_slideshow_mix_fields_live_in_sources_card_with_reset(client, paths):
     page = client.get("/settings/slideshow").text
     marker = page.index('aria-labelledby="mix-label"')
     before, card = page[:marker], page[marker:]
-    for name in ("mix", "favorites", "new_pictures"):
+    for name in ("weighted", "favorites", "new_pictures"):
         assert f'name="{name}"' not in before
-        assert card.count(f'name="{name}"') == 1
-    assert 'data-mix-reset=' in card and '"mix": "pictures"' in card
-    assert '"favorites": "more"' in card and '"weight_step": 2' in card
+        assert card.count(f'name="{name}" ') == 1 and 'type="checkbox"' in card
+    assert 'data-mix-reset=' in card and '"weighted": false' in card
+    assert '"favorites": true' in card and '"weight_step": 2' in card
+    # a source that is not ticked is grey; its name leads to its settings
+    assert '<a href="/settings/sources/local"><strong>' in card
     assert "Reset mixing to defaults" in card
     # picture addresses show no picture count ("1 picture" is for real folders)
     c = client.app.state.core
@@ -1720,7 +1738,7 @@ def test_check_update_stays_at_its_card_and_starts_a_due_update(client, paths, m
     page = client.get("/settings/system").text
     assert 'action="#update"><input type="hidden" name="form" value="check_update">' in page
     page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
-    update = page[page.index('id="update"'):page.index('id="cache"')]
+    update = page[page.index('id="update"'):page.index('id="notify"')]
     assert 'class="banner ok"' in update and woken == []
     assert "data-countdown-auto" not in update
     assert 'class="banner ok"' not in page[:page.index('id="update"')]
@@ -1728,7 +1746,7 @@ def test_check_update_stays_at_its_card_and_starts_a_due_update(client, paths, m
     monkeypatch.setattr(updatecheck, "available", lambda current: release)
     monkeypatch.setattr(core.updater, "due", lambda now: object())  # in the time window
     page = client.post("/settings/system", headers=ORIGIN, data={"form": "check_update"}).text
-    update = page[page.index('id="update"'):page.index('id="cache"')]
+    update = page[page.index('id="update"'):page.index('id="notify"')]
     # no immediate start: the page starts the 10 s countdown whose button cancels it
     assert woken == [] and "Update found." in update
     assert ('data-countdown="update-countdown" data-countdown-auto' in update
@@ -1866,38 +1884,39 @@ def test_recent_list_shows_adhoc_sessions_and_marks_their_pictures(client):
         (image_id, started, session_id))
     page = client.get("/", headers={"accept-language": "en"}).text
     recent = page[page.index('<ul class="history card">'):]
-    assert "Ad-hoc mode started: Favorites" in recent
-    assert "Ad-hoc mode ended: Favorites" in recent and "all pictures shown" in recent
-    assert 'class="adhoc-mark"' in recent and "From an ad-hoc session" in recent
+    assert "Spotlight started: Favorites" in recent
+    assert "Spotlight ended: Favorites" in recent and "all pictures shown" in recent
+    assert 'class="adhoc-mark"' in recent and "From a spotlight" in recent
     data = client.get("/api/v1/images/recent").json()["images"]
     assert data[0]["id"] == image_id and data[0]["adhoc"] is True
 
 
-def test_logs_page_lists_events_of_the_last_30_days(client):
+def test_logs_card_lists_events_of_the_last_30_days(client):
     from datetime import UTC, datetime, timedelta
 
     from pishow import logbook
 
+    def logs():
+        page = client.get("/settings/system").text
+        return page.split('id="logs"')[1].split("</details>")[0]
+
     login(client)
-    page = client.get("/settings").text
-    assert 'href="/settings/logs"' in page
     c = client.app.state.core
-    page = client.get("/settings/logs").text
-    assert "Signed in from testclient." in page
+    assert "Signed in from testclient." in logs()
     old = (datetime.now(UTC) - timedelta(days=31)).isoformat()
     logbook.record(c.conn, "login_failed", "warn", at=old, ip="10.0.0.9")
     logbook.record(c.conn, "source_error", "error", name="Fotos", message="offline")
-    page = client.get("/settings/logs").text
-    assert "10.0.0.9" not in page  # older than 30 days is not shown
-    assert "Connection to picture source “Fotos” failed." in page and "offline" in page
+    card = logs()
+    assert "10.0.0.9" not in card  # older than 30 days is not shown
+    assert "Connection to picture source “Fotos” failed." in card and "offline" in card
     client.post("/logout", headers=ORIGIN)
-    assert client.get("/settings/logs", follow_redirects=False).status_code == 303
+    assert client.get("/settings/system", follow_redirects=False).status_code == 303
     login(client)
-    assert "Signed out from" in client.get("/settings/logs").text
+    assert "Signed out from" in logs()
 
 
-def test_source_and_order_changes_are_logged(client, paths):
-    from pishow import config
+def test_source_changes_are_logged(client, paths):
+    from pishow import logbook
 
     login(client)
     c = client.app.state.core
@@ -1909,17 +1928,11 @@ def test_source_and_order_changes_are_logged(client, paths):
         "SELECT kind, level FROM events WHERE kind LIKE 'source_%' ORDER BY id").fetchall()
     assert [(r["kind"], r["level"]) for r in rows] == [
         ("source_error", "error"), ("source_ok", "ok")]
-    r = client.post("/settings/slideshow", headers=ORIGIN, data={
-        "interval_s": "45", "order": "newest", "transition": "none", "transition_s": "1",
-        "fit": "contain", "sources": ["local"]})
-    assert r.status_code == 200
-    assert config.load(paths.config_file).slideshow.order == "newest"
-    row = c.conn.execute(
-        "SELECT * FROM events WHERE kind = 'order_changed' ORDER BY id DESC LIMIT 1").fetchone()
-    assert row is not None and "newest" in row["data"]
-    page = client.get("/settings/logs").text
+    page = client.get("/settings/system").text
     assert "Picture source “Fotos” works again." in page
-    assert "Slideshow order set to “Newest first”." in page
+    # an entry of an older release still reads well
+    logbook.record(c.conn, "order_changed", "info", order="newest")
+    assert "Slideshow order set to “Newest first”." in client.get("/settings/system").text
 
 
 def test_hidden_pictures_page_handles_many_words(client, paths):
@@ -2006,3 +2019,85 @@ def test_the_service_worker_needs_a_trusted_certificate(paths):
         assert "unregister()" not in c.get("/sw.js").text
     with TestClient(create_app(paths)) as c:
         assert 'data-sw="on"' in c.get("/help").text
+
+
+def test_factory_reset_only_after_a_backup(client, paths, monkeypatch):
+    """ADR 0074: the server leaves a mark and restarts; the reset runs at the next start."""
+    from pishow import factory
+    from pishow.server import web
+
+    restarts = []
+    monkeypatch.setattr(web, "_factory_restart", lambda: restarts.append(True))
+    login(client)
+    page = client.get("/settings/system").text
+    card = page.split('id="power"')[1]
+    assert 'data-needs-backup disabled' in card and "data-backup-hint>" in card
+    assert 'data-countdown="reset-countdown"' in card and "Delete all settings" in card
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "factory_reset"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/settings/system?msg=factory_reset_failed&at=power#power"
+    assert not factory.mark(paths).exists() and restarts == []
+    assert client.post("/settings/system/backup", headers=ORIGIN,
+                       data={"action": "export_plain"}).status_code == 200
+    page = client.get("/settings/system").text
+    assert "data-needs-backup>" in page and "data-backup-hint hidden" in page
+    r = client.post("/settings/system", headers=ORIGIN, data={"form": "factory_reset"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/settings/system?msg=factory_reset_started&at=power#power"
+    for _ in range(100):  # the restart runs in a thread
+        if restarts:
+            break
+        time.sleep(0.01)
+    assert factory.mark(paths).exists() and restarts == [True]
+
+
+def test_writes_to_the_sd_card_are_judged(client, monkeypatch):
+    from pishow import stats, system
+
+    login(client)
+    monkeypatch.setattr(system, "info", lambda data_dir: {"hostname": "pi", "uptime_s": 60,
+                                                          "disk_written": 10**9})
+    page = client.get("/settings/system").text
+    assert "Writes to the SD card" in page and "Measuring" in page  # too short to judge
+    c = client.app.state.core
+    now = int(time.time())
+    for i in range(12 * 6):  # 6 hours of samples, 10 MB each: 2.8 GB a day
+        c.conn.execute("INSERT INTO stats (ts, written) VALUES (?, ?)",
+                       (now - i * stats.SAMPLE_S, 10 * 1024**2))
+    c.conn.commit()
+    page = client.get("/settings/system").text
+    row = page.split("Writes to the SD card")[1].split("</dd>")[0]
+    assert 'badge warn' in row and "High" in row and "2.8 GB" in row
+    c.conn.execute("UPDATE stats SET written = ?", (1024**2,))
+    c.conn.commit()
+    row = client.get("/settings/system").text.split("Writes to the SD card")[1].split("</dd>")[0]
+    assert 'badge ok' in row and "Normal" in row
+
+
+def test_picture_sources_show_one_state(client, paths, monkeypatch):
+    from pishow.server.core import Core
+
+    offline = []
+    monkeypatch.setattr(Core, "display", lambda self, cmd, **a: {"offline_sources": offline})
+    login(client)
+    page = client.get("/settings/sources").text
+    assert '<span class="end"><span class="badge ok"><span class="dot"></span>OK</span>' in page
+    offline.append("local")
+    page = client.get("/settings/sources").text
+    assert "badge err" in page and "Error" in page
+    # every kind of source in one closed card
+    assert '<details class="card fold">' in page and "?type=photoprism" in page
+
+
+def test_wifi_status_only_without_a_saved_connection(client, monkeypatch):
+    from pishow import wifi
+
+    st = wifi.State(available=True, device=True, connected_ssid="Heim", saved=["Heim"])
+    monkeypatch.setattr(wifi, "state", lambda: st)
+    login(client)
+    page = client.get("/settings/wifi").text
+    assert "<h2>Status</h2>" not in page  # the saved networks mark the connected one
+    fallback = page.index('value="fallback"')
+    assert page.rindex("<form") == page.rindex("<form", 0, fallback)  # the setup network last
+    st.connected_ssid = "Nachbar"
+    assert "<h2>Status</h2>" in client.get("/settings/wifi").text

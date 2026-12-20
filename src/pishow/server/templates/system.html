@@ -17,7 +17,8 @@
     {% if info.addresses %}<dt>IPv4</dt><dd>{% for a in info.addresses %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     {% if info.addresses6 %}<dt>IPv6</dt><dd>{% for a in info.addresses6 %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen and display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
-    {% if info.disk_written is not none and info.uptime_s %}<dt>{{ t('disk_written') }}</dt><dd>{{ t('disk_written_value', since=size(info.disk_written), day=size(info.disk_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
+    {# a simple judgement of the writes to the SD card (ADR 0069) #}
+    <dt>{{ t('sd_wear') }} {{ m.info(t('sd_wear_help', limit=size(sd_wear.limit)), 'trouble') }}</dt><dd>{% if sd_wear.state == 'measuring' %}{{ m.badge('idle', t('sd_wear_measuring')) }}{% else %}{{ m.badge('ok' if sd_wear.state == 'ok' else 'warn', t('sd_wear_' ~ sd_wear.state)) }} <span class="muted">{{ t('sd_wear_day', day=size(sd_wear.day | int)) }}</span>{% endif %}</dd>
     {% if info.swap_written and info.uptime_s %}<dt>{{ t('swap_written') }} {{ m.info(t('swap_written_help'), 'trouble') }}</dt><dd>{{ t('disk_written_value', since=size(info.swap_written), day=size(info.swap_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
@@ -38,20 +39,6 @@
     {% endfor %}
   </ul>
   {% endif %}
-  <form {{ no_pm }} method="post" class="form sub">
-    <input type="hidden" name="form" value="name">
-    {% for f in name_fields %}{{ m.field(f, 'system', placeholder=info.hostname) }}{% endfor %}
-    <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
-  </form>
-  <div class="sub">
-    <h3>{{ t('power') }}</h3>
-    <div class="actions">
-      <form {{ no_pm }} method="post" data-countdown="reboot-countdown"><input type="hidden" name="form" value="reboot"><button type="submit" data-cancel="{{ t('reboot_cancel') }}">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
-      <form {{ no_pm }} method="post" data-countdown="poweroff-countdown"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger" data-cancel="{{ t('poweroff_cancel') }}">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
-    </div>
-    <p class="help" id="reboot-countdown" aria-live="polite" hidden>{{ t('reboot_countdown') }}</p>
-    <p class="help" id="poweroff-countdown" aria-live="polite" hidden>{{ t('poweroff_countdown') }}</p>
-  </div>
 </section>
 <section class="card" id="appearance">
   <h2>{{ t('s_appearance') }}</h2>
@@ -74,6 +61,11 @@
       </div>
     </fieldset>
   </div>
+  <form {{ no_pm }} method="post" action="#appearance" class="form sub">
+    <input type="hidden" name="form" value="name">
+    {% for f in name_fields %}{{ m.field(f, 'system', placeholder=info.hostname) }}{% endfor %}
+    <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  </form>
 </section>
 <section class="card" id="perf">
   <h2>{{ t('perf_title') }}</h2>
@@ -82,54 +74,8 @@
   <div class="charts">{% for c in perf.charts %}{{ ch.chart(c) }}{% endfor %}</div>
   {% endif %}
 </section>
-<section class="card" id="update"{% if self_update.running or message == 'self_update_started' %} data-update-running="/api/v1/system/update"{% endif %}>
-  <h2>{{ t('updates_title') }}</h2>
-  {% if message_at == 'update' %}{{ message_banner() }}{% endif %}
-  <dl class="meta">
-    <dt>{{ t('version') }}</dt><dd>pishow {{ version }}{% if update_available %} · {{ m.badge('warn', t('update_available', version=update_available.version)) }} <a href="{{ update_available.url }}" target="_blank" rel="noopener">{{ t('release_notes') }}</a>{% endif %}</dd>
-    {% if self_update.running %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('warn', t('self_update_running')) }}</dd>
-    {% elif update_due or message == 'self_update_due' %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('accent', t('self_update_due')) }}</dd>
-    {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
-  </dl>
-  {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
-  {% set updating = self_update.running or message == 'self_update_started' %}
-  {% if self_update.log or updating %}<details class="howto"{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
-  <div class="actions">
-    {% if update_available and self_update.available and not self_update.running %}
-    <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"{% if message == 'self_update_due' %} data-countdown-auto{% endif %}><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
-    {% endif %}
-    <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('update') }}<span>{{ t('check_update') }}</span></button></form>
-  </div>
-  {% if update_available and self_update.available and not self_update.running %}<p class="help" id="update-countdown" aria-live="polite" hidden>{{ t('self_update_countdown', version=update_available.version) }}</p>{% endif %}
-  {% if not self_update.available %}<p>{{ m.badge('warn', t('self_update_unavailable')) }}{% if update_available %} <code>{{ update_command }}</code>{% endif %}</p>{% endif %}
-<form {{ no_pm }} method="post" action="#update" class="form sub">
-  <h3>{{ t('self_update_settings') }}</h3>
-  <input type="hidden" name="form" value="updates">
-  {% for f in update_fields %}{{ m.field(f, 'system') }}{% endfor %}
-  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
-</form>
-<div class="sub">
-  <h3>{{ t('auto_updates') }} {{ m.info(t('auto_updates_help'), 'updates') }}</h3>
-  {% if auto_updates.available %}
-  <p>
-    {% if auto_updates.enabled %}{{ m.badge('ok', t('auto_updates_state_on')) }}{% else %}{{ m.badge('idle', t('auto_updates_state_off')) }}{% endif %}
-    {% if auto_updates.last_run %}<span class="muted">{{ t('auto_updates_last_run') }} <time data-local="{{ auto_updates.last_run }}">{{ auto_updates.last_run }}</time></span>{% endif %}
-  </p>
-  <form {{ no_pm }} method="post" action="#update" class="actions">
-    <input type="hidden" name="form" value="auto_updates">
-    {% if auto_updates.enabled %}
-    <input type="hidden" name="state" value="off"><button type="submit">{{ icon('switch_off') }}<span>{{ t('auto_updates_switch_off') }}</span></button>
-    {% else %}
-    <input type="hidden" name="state" value="on"><button type="submit">{{ icon('switch_on') }}<span>{{ t('auto_updates_switch_on') }}</span></button>
-    {% endif %}
-  </form>
-  {% else %}
-  <p>{{ m.badge('warn', t('auto_updates_unavailable')) }}</p>
-  {% endif %}
-</div>
-</section>
 <section class="card" id="cache">
-  <h2>{{ t('cache_title') }} {{ m.info(t('cache_help'), 'sources') }}</h2>
+  <h2>{{ t('storage_title') }} {{ m.info(t('cache_help'), 'sources') }}</h2>
   {% if message_at == 'cache' %}{{ message_banner() }}{% endif %}
 <form {{ no_pm }} method="post" action="#cache" class="form">
   <input type="hidden" name="form" value="cache">
@@ -170,6 +116,7 @@
     </select>
   </div>
   {{ m.field(cache_fields[3], 'system', show_when='cache=on&cache_size=custom') }}
+  {{ m.field(cache_fields[4], 'system') }}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% if usb.available %}
@@ -203,8 +150,50 @@
 </div>
 {% endif %}
 </section>
-<form {{ no_pm }} method="post" action="#notify" class="card form" id="notify">
-  <h2>{{ t('notify_title') }} {{ m.info(t('notify_help'), 'trouble') }}</h2>
+<details class="card fold" id="update"{% if self_update.running or message == 'self_update_started' %} data-update-running="/api/v1/system/update"{% endif %}{% if message_at == 'update' or self_update.running or update_due or message in ('self_update_due', 'self_update_started') %} open{% endif %}>
+  <summary><h2>{{ t('updates_title') }}</h2></summary>
+  {% if message_at == 'update' %}{{ message_banner() }}{% endif %}
+  <dl class="meta">
+    <dt>{{ t('version') }}</dt><dd>pishow {{ version }}{% if update_available %} · {{ m.badge('warn', t('update_available', version=update_available.version)) }} <a href="{{ update_available.url }}" target="_blank" rel="noopener">{{ t('release_notes') }}</a>{% endif %}</dd>
+    {% if self_update.running %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('warn', t('self_update_running')) }}</dd>
+    {% elif update_due or message == 'self_update_due' %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('accent', t('self_update_due')) }}</dd>
+    {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
+  </dl>
+  {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
+  {% set updating = self_update.running or message == 'self_update_started' %}
+  {% if self_update.log or updating %}<details class="howto"{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
+  <div class="actions">
+    {% if update_available and self_update.available and not self_update.running %}
+    <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"{% if message == 'self_update_due' %} data-countdown-auto{% endif %}><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>
+    {% endif %}
+    <form {{ no_pm }} method="post" action="#update"><input type="hidden" name="form" value="check_update"><button type="submit">{{ icon('update') }}<span>{{ t('check_update') }}</span></button></form>
+  </div>
+  {% if update_available and self_update.available and not self_update.running %}<p class="help" id="update-countdown" aria-live="polite" hidden>{{ t('self_update_countdown', version=update_available.version) }}</p>{% endif %}
+  {% if not self_update.available %}<p>{{ m.badge('warn', t('self_update_unavailable')) }}{% if update_available %} <code>{{ update_command }}</code>{% endif %}</p>{% endif %}
+<form {{ no_pm }} method="post" action="#update" class="form sub">
+  <h3>{{ t('self_update_settings') }}</h3>
+  <input type="hidden" name="form" value="updates">
+  {% for f in update_fields %}{{ m.field(f, 'system') }}{% endfor %}
+  {# the security updates: their state lives in apt, not in config.toml (ADR 0009) #}
+  {% if auto_updates.available %}
+  <input type="hidden" name="auto_updates_shown" value="1">
+  <div class="field">
+    <div class="label-row"><label class="switch"><input type="checkbox" name="auto_updates" {{ no_pm_input }}{% if auto_updates.enabled %} checked{% endif %} aria-describedby="h-auto-updates"><span class="switch-track"></span><span>{{ t('auto_updates') }}</span></label>{{ m.info(t('auto_updates_help'), 'updates', 'h-auto-updates') }}</div>
+    {% if auto_updates.last_run %}<p class="help">{{ t('auto_updates_last_run') }} <time data-local="{{ auto_updates.last_run }}">{{ auto_updates.last_run }}</time></p>{% endif %}
+  </div>
+  {% endif %}
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% if not auto_updates.available %}
+<div class="sub">
+  <h3>{{ t('auto_updates') }} {{ m.info(t('auto_updates_help'), 'updates') }}</h3>
+  <p>{{ m.badge('warn', t('auto_updates_unavailable')) }}</p>
+</div>
+{% endif %}
+</details>
+<details class="card fold" id="notify"{% if message_at == 'notify' or notify_error or errors.telegram_token or errors.chat_ids %} open{% endif %}>
+<summary><h2>{{ t('notify_title') }} {{ m.info(t('notify_help'), 'trouble') }}</h2></summary>
+<form {{ no_pm }} method="post" action="#notify" class="form">
   {% if message_at == 'notify' %}{{ message_banner() }}{% endif %}
   {% if notify_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('notify_test_failed') }}: {{ notify_error }}</span></p>{% endif %}
   <input type="hidden" name="form" value="notify">
@@ -224,8 +213,9 @@
     <button type="submit" name="form" value="notify_test" formnovalidate>{{ icon('send') }}<span>{{ t('notify_test') }}</span></button>
   </div>
 </form>
-<section class="card" id="backup">
-  <h2>{{ t('backup_title') }} {{ m.info(t('backup_help'), 'updates') }}</h2>
+</details>
+<details class="card fold" id="backup"{% if message_at == 'backup' or backup_error %} open{% endif %}>
+  <summary><h2>{{ t('backup_title') }} {{ m.info(t('backup_help'), 'updates') }}</h2></summary>
   {% if message_at == 'backup' %}{{ message_banner() }}{% endif %}
   {% if backup_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('backup_err_' ~ backup_error) }}</span></p>{% endif %}
   <form {{ no_pm }} method="post" action="/settings/system/backup" class="form" data-download>
@@ -246,16 +236,16 @@
     <div class="field"><label for="backup-restore-password">{{ t('f_backup_restore_password') }}</label><input id="backup-restore-password" name="password" type="text" class="secret keeper-ignore" {{ secret_input }}></div>
     <div class="actions"><button type="submit" class="danger" data-confirm-button="{{ t('backup_restore_confirm') }}">{{ icon('upload') }}<span>{{ t('backup_restore') }}</span></button></div>
   </form>
-</section>
-<section class="card">
-  <h2>{{ t('security_title') }}</h2>
-<form {{ no_pm }} method="post" class="form">
-  <h3>{{ t('s_access') }}</h3>
+</details>
+<details class="card fold" id="security"{% if message_at == 'security' or errors.current or errors.password or errors.password2 or errors.public %} open{% endif %}>
+  <summary><h2>{{ t('security_title') }}</h2></summary>
+  {% if message_at == 'security' %}{{ message_banner() }}{% endif %}
+<form {{ no_pm }} method="post" action="#security" class="form">
   <input type="hidden" name="form" value="access">
   {% for f in fields %}{{ m.field(f, 'system') }}{% endfor %}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
-<form method="post" class="form sub">
+<form method="post" action="#security" class="form sub">
   <h3>{{ t('change_password') }}</h3>
   <input type="hidden" name="form" value="password">
   <div class="field{% if errors.current %} has-error{% endif %}"><label for="current">{{ t('current_password') }}</label><input id="current" name="current" type="password" autocomplete="current-password">{% if errors.current %}<p class="error">{{ t('err_' ~ errors.current) }}</p>{% endif %}</div>
@@ -263,12 +253,11 @@
   <div class="field{% if errors.password2 %} has-error{% endif %}"><label for="password2">{{ t('repeat_password') }}</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8">{% if errors.password2 %}<p class="error">{{ t('err_' ~ errors.password2) }}</p>{% endif %}</div>
   <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('change_password') }}</span></button></div>
 </form>
-</section>
+</details>
 {% if tls_info %}
-<details class="card advanced"{% if errors.cert or message in ('cert_installed', 'cert_reset') %} open{% endif %}>
-  <summary><h2>{{ t('advanced') }}</h2></summary>
-<section class="sub" id="certificate">
-  <h3>{{ t('cert_title') }}</h3>
+<details class="card fold" id="certificate"{% if message_at == 'certificate' or errors.cert %} open{% endif %}>
+  <summary><h2>{{ t('cert_title') }}</h2></summary>
+  {% if message_at == 'certificate' %}{{ message_banner() }}{% endif %}
   <dl class="meta">
     <dt>{{ t('cert_kind') }}</dt><dd>{{ m.badge('ok' if tls_info.custom else 'idle', t('cert_custom' if tls_info.custom else 'cert_own')) }}{% if tls_info.expired %}{{ m.badge('err', t('cert_expired')) }}{% endif %}</dd>
     {% if tls_info.names %}<dt>{{ t('cert_names') }}</dt><dd>{% for n in tls_info.names %}<code>{{ n }}</code> {% endfor %}</dd>{% endif %}
@@ -276,7 +265,7 @@
     {% if tls_info.ends %}<dt>{{ t('cert_ends') }}</dt><dd><time data-local="{{ tls_info.ends }}">{{ tls_info.ends }}</time></dd>{% endif %}
     <dt>{{ t('tls_fingerprint') }}</dt><dd><code>{{ tls_info.fingerprint }}</code>{% if not tls_info.custom %} {{ m.info(t('tls_fingerprint_help'), 'security') }}{% endif %}</dd>
   </dl>
-  <form {{ no_pm }} method="post" enctype="multipart/form-data" class="form">
+  <form {{ no_pm }} method="post" action="#certificate" enctype="multipart/form-data" class="form">
     <input type="hidden" name="form" value="certificate">
     <p class="muted">{{ m.info(t('cert_upload_help'), 'security') }} {{ t('cert_formats') }}</p>
     <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required {{ no_pm_input }}>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
@@ -286,9 +275,62 @@
     </div>
   </form>
   {% if tls_info.custom %}
-  <form {{ no_pm }} method="post" class="actions" data-confirm="{{ t('cert_reset_confirm') }}"><input type="hidden" name="form" value="certificate_reset"><button type="submit" class="danger">{{ icon('reset') }}<span>{{ t('cert_reset') }}</span></button></form>
+  <form {{ no_pm }} method="post" action="#certificate" class="actions" data-confirm="{{ t('cert_reset_confirm') }}"><input type="hidden" name="form" value="certificate_reset"><button type="submit" class="danger">{{ icon('reset') }}<span>{{ t('cert_reset') }}</span></button></form>
   {% endif %}
-</section>
 </details>
 {% endif %}
+<details class="card fold" id="api"{% if message_at == 'api' %} open{% endif %}>
+  <summary><h2>{{ t('s_api') }} {{ m.info(t('api_token_help'), 'api') }}</h2></summary>
+  {% if message_at == 'api' %}{{ message_banner() }}{% endif %}
+  <p>{{ t('api_intro') }}</p>
+  <p><code class="token" data-secret tabindex="0" title="{{ t('token_show') }}">{{ token }}</code></p>
+  <form {{ no_pm }} method="post" action="#api" class="actions" data-confirm="{{ t('token_renew_confirm') }}"><input type="hidden" name="form" value="token"><button type="submit" class="danger">{{ icon('key') }}<span>{{ t('token_renew') }}</span></button></form>
+  <p class="help">{{ t('api_open_' ~ api_level) }} <a href="#security">{{ t('security_title') }}</a></p>
+  <div class="sub">
+    <h3>{{ t('api_commands') }}{% if has_https %} {{ m.info(t('api_k_help'), 'api') }}{% endif %}</h3>
+    <dl class="api">
+      {% for key, cmd, anonymous in api_rows %}
+      <dt>{{ t(key) }}{% if not anonymous %} {{ m.badge('idle', t('api_needs_token')) }}{% endif %}</dt>
+      <dd><code>{{ cmd }}</code></dd>
+      {% endfor %}
+    </dl>
+    <p class="help">{{ t('api_more') }} <a href="https://github.com/reschcloud/pishow/blob/main/docs/api.md" target="_blank" rel="noopener">docs/api.md</a></p>
+  </div>
+</details>
+<details class="card fold" id="logs">
+  <summary><h2>{{ t('s_logs') }} {{ m.info(t('logs_help', days=30), 'start') }}</h2></summary>
+  {% if events %}
+  <ol class="event-list">
+    {% for e in events %}
+    <li class="event {{ e.level }}">
+      <span class="event-icon" aria-hidden="true">{{ icon(e.icon) }}</span>
+      <span class="event-body">
+        <span>{{ e.text }}</span>
+        {% if e.detail %}<span class="event-detail">{{ e.detail }}</span>{% endif %}
+        <time class="muted" data-local="{{ e.at }}">{{ e.at }}</time>
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="muted">{{ t('logs_empty') }}</p>
+  {% endif %}
+</details>
+<details class="card fold" id="power"{% if message_at == 'power' %} open{% endif %}>
+  <summary><h2>{{ t('power') }}</h2></summary>
+  {% if message_at == 'power' %}{{ message_banner() }}{% endif %}
+    <div class="actions">
+      <form {{ no_pm }} method="post" action="#power" data-countdown="reboot-countdown"><input type="hidden" name="form" value="reboot"><button type="submit" data-cancel="{{ t('reboot_cancel') }}">{{ icon('reboot') }}<span>{{ t('reboot') }}</span></button></form>
+      <form {{ no_pm }} method="post" action="#power" data-countdown="poweroff-countdown"><input type="hidden" name="form" value="poweroff"><button type="submit" class="danger" data-cancel="{{ t('poweroff_cancel') }}">{{ icon('power') }}<span>{{ t('poweroff') }}</span></button></form>
+    </div>
+    <p class="help" id="reboot-countdown" aria-live="polite" hidden>{{ t('reboot_countdown') }}</p>
+    <p class="help" id="poweroff-countdown" aria-live="polite" hidden>{{ t('poweroff_countdown') }}</p>
+  {# deletes everything, also the WLANs and the admin password; only after a backup (ADR 0074) #}
+  <div class="sub">
+    <h3>{{ t('factory_reset_title') }} {{ m.info(t('factory_reset_help'), 'updates') }}</h3>
+    <form {{ no_pm }} method="post" action="#power" class="actions" data-countdown="reset-countdown" data-confirm="{{ t('factory_reset_confirm', name=(system_name or info.hostname)) }}"><input type="hidden" name="form" value="factory_reset"><button type="submit" class="danger" data-cancel="{{ t('factory_reset_cancel') }}" data-needs-backup{% if not backup_ready %} disabled{% endif %}>{{ icon('delete') }}<span>{{ t('factory_reset') }}</span></button></form>
+    <p class="help" data-backup-hint{% if backup_ready %} hidden{% endif %}>{{ t('factory_reset_backup_first') }} <a href="#backup">{{ t('backup_title') }}</a></p>
+    <p class="help" id="reset-countdown" aria-live="polite" hidden>{{ t('factory_reset_countdown') }}</p>
+  </div>
+</details>
 {% endblock %}

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -26,12 +26,12 @@ from pishow.server import forms
 from pishow.server.common import core, language, render, require
 from pishow.server.web import _need, _redirect, _slug
 
-CARD_FIELDS = ["name", "enabled", "text", "schedule_weekdays", "schedule_weekend"]
+CARD_FIELDS = ["name", "enabled", "text"]  # the schedules are on /settings/cards (ADR 0072)
 QUERY_FIELDS = ["url", "headers", "password", "interval_min", "verify_tls", "values"]
 CORNER_FIELDS = ["width_pct", "size_pct", "background_pct", "margin_x_pct", "margin_y_pct"]
 MAX_PATHS = 150  # lines of the answer shown under a query
 LIST_ITEMS = 3  # items of a list in the answer that are shown
-MESSAGES = {"saved", "order_saved", "card_deleted", "query_deleted"}
+MESSAGES = {"saved", "order_saved", "card_deleted", "query_deleted", "schedule_saved"}
 
 # ready queries for /settings/queries/new?example=… and the help page; the card text of
 # each is the locale key qx_<example>_card
@@ -95,12 +95,6 @@ def answer_paths(data: Any, prefix: str = "value_json") -> tuple[list[tuple[str,
     return out, cut
 
 
-def _schedule(card: Card) -> str:
-    def short(text: str) -> str:
-        return ", ".join(ln.strip() for ln in text.splitlines() if ln.strip()) or "–"
-    return f"{short(card.schedule_weekdays)} · {short(card.schedule_weekend)}"
-
-
 def _values(c: Any, cfg: Any) -> list[dict[str, Any]]:
     """What a card can use: the values of every query with their current content."""
     fresh = c.queries.current(cfg)
@@ -124,7 +118,9 @@ async def cards_page(request: Request) -> Response:
     c = core(request)
     cfg = c.config()
     errors: dict[str, str] = {}
+    schedule_errors: dict[str, str] = {}
     corner = cfg.infocard
+    cards = cfg.cards
     if request.method == "POST":
         form = await request.form()
         what = form.get("form")
@@ -133,6 +129,23 @@ async def cards_page(request: Request) -> Response:
             if not errors:
                 await run_in_threadpool(c.save_config, replace(cfg, infocard=corner), base=cfg)
                 return _redirect("/settings/cards?msg=saved#corner")
+        elif what == "schedule":  # the schedules of all cards in one form (ADR 0072)
+            field = next(f for f in fields(Card) if f.name == "schedule")
+            cards = []
+            for card in cfg.cards:
+                name = f"schedule-{card.id}"
+                if name not in form:  # a card added since the page loaded
+                    cards.append(card)
+                    continue
+                try:
+                    week = config_mod._coerce(field, str(form[name]), name)
+                except config_mod.ConfigError as exc:
+                    schedule_errors[name] = exc.message
+                    week = str(form[name])
+                cards.append(replace(card, schedule=week))
+            if not schedule_errors:
+                await run_in_threadpool(c.save_config, replace(cfg, cards=cards), base=cfg)
+                return _redirect("/settings/cards?msg=schedule_saved#schedule")
         elif what == "move":
             cards = list(cfg.cards)
             index = next((i for i, x in enumerate(cards) if x.id == form.get("id")), None)
@@ -156,11 +169,13 @@ async def cards_page(request: Request) -> Response:
     for q in cfg.queries:
         last = c.queries.last.get(q.id)
         query_rows.append({"query": q, "host": urlsplit(q.url).hostname or "", "last": last})
+    schedule_rows = [(f"schedule-{x.id}", x.name, x.schedule, x.enabled) for x in cards]
     return render(request, "cards.html", cards=cfg.cards, active=active,
-                  schedule=_schedule, preview=preview, preview_error=preview_error,
+                  schedule_rows=schedule_rows, schedule_errors=schedule_errors,
+                  preview=preview, preview_error=preview_error,
                   corner_fields=corner_fields, query_rows=query_rows,
                   msg=msg if (msg := request.query_params.get("msg", "")) in MESSAGES else "",
-                  status_code=422 if errors else 200)
+                  status_code=422 if errors or schedule_errors else 200)
 
 
 async def card_edit(request: Request) -> Response:

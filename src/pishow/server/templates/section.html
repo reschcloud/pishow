@@ -3,12 +3,8 @@
 {% block title %}{{ t('s_' ~ section) }} · pishow{% endblock %}
 {% macro one(f) %}
   {% if f.name == 'edge_top_pct' and section == 'display' %}{% include '_edges.html' %}{% endif %}
-  {% if f.name.startswith('edge_') or (section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures')) %}
-  {% else %}{{ m.field(f, section, sources=sources, show_when=('transition=fade' if section == 'slideshow' and f.name == 'transition_s' else ('order=shuffle' if section == 'slideshow' and f.name in ('mix', 'favorites', 'new_pictures') else ('schedule_enabled=on' if section == 'display' and f.name in ('schedule_weekdays', 'schedule_weekend', 'sleep') else ('dim_enabled=on' if section == 'display' and f.name in ('dim_from', 'dim_to', 'dim_pct') else ('corner=map|qr' if section == 'overlay' and f.name.startswith('corner_') else ('corner=qr' if section == 'overlay' and f.name == 'qr_text' else ''))))))) }}{% endif %}
-  {% if f.name == 'order' and section == 'slideshow' %}
-  <p class="note" data-show-when="order=newest|oldest|folder|long_unseen">{{ m.info(t('order_start_help'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
-  <p class="note" data-show-when="order=on_this_day">{{ m.info(t('order_start_help_on_this_day'), 'slideshow') }} <span>{{ t('order_start') }}</span></p>
-  {% endif %}
+  {% if f.name.startswith('edge_') or (section == 'slideshow' and f.name in ('weighted', 'favorites', 'new_pictures')) %}
+  {% else %}{{ m.field(f, section, sources=sources, show_when=('schedule_enabled=on' if section == 'display' and f.name in ('schedule', 'sleep') else ('dim_enabled=on' if section == 'display' and f.name in ('dim_from', 'dim_to', 'dim_pct') else ('corner=map|qr' if section == 'overlay' and f.name.startswith('corner_') else ('corner=qr' if section == 'overlay' and f.name == 'qr_text' else ''))))) }}{% endif %}
   {% if f.name == 'template' and placeholders %}
   <details class="placeholders more" data-placeholders="f-template" open>
     <summary>{{ t('placeholders_title') }}</summary>
@@ -44,6 +40,16 @@
     <fieldset class="group" data-group="corner"><legend>{{ t('overlay_edit_corner') }}</legend>
     {% for f in fields if f.name.startswith('corner') or f.name == 'qr_text' %}{{ one(f) }}{% endfor %}
     </fieldset>
+  {% elif section == 'display' %}
+  {# switching on and off: schedule, sleep and the TV together, the TV last (also by hand) #}
+  {% set power = ('schedule_enabled', 'schedule', 'sleep', 'cec') %}
+  {% for f in fields %}
+    {% if f.name == 'cec' %}
+    <fieldset class="group power"><legend>{{ t('display_power') }}</legend>
+    {% for name in power %}{% for g in fields if g.name == name %}{{ one(g) }}{% endfor %}{% endfor %}
+    </fieldset>
+    {% elif f.name not in power %}{{ one(f) }}{% endif %}
+  {% endfor %}
   {% else %}
   {% for f in fields %}{{ one(f) }}{% endfor %}
   {% endif %}
@@ -59,11 +65,4 @@
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
   {% if section == 'overlay' %}</div>{% endif %}
 </form>
-{% if section == 'overlay' %}
-<section class="card">
-  <h2>{{ t('s_cards') }} {{ m.info(t('cards_help'), 'infocards') }}</h2>
-  <p class="muted">{{ t('s_cards_text') }}</p>
-  <div class="actions"><a class="button" href="/settings/cards">{{ icon('edit') }}<span>{{ t('cards_manage') }}</span></a></div>
-</section>
-{% endif %}
 {% endblock %}

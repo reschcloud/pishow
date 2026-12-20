@@ -1,6 +1,6 @@
 # 0050 – “Around this time of year” widens from days to weeks
 
-- Status: accepted
+- Status: accepted; as a slideshow order superseded by 0073 (it stays a spotlight)
 - Date: 2026-12-19
 
 ## Context

@@ -1,6 +1,6 @@
 # 0047 – Temporary ad-hoc modes in the live view
 
-- Status: accepted, extended by 0049 and 0050
+- Status: accepted, extended by 0049 and 0050, renamed “Spotlight” and the configured order replaced by the shuffle in 0073
 - Date: 2026-12-18
 
 ## Context

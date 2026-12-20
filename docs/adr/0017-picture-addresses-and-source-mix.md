@@ -2,7 +2,7 @@
 
 - Status: accepted; the three weights are extended to five steps on a slider by 0027;
   the part about the source type `image_url` is superseded by 0033; every-N is limited to
-  one-picture sources by 0040
+  one-picture sources by 0040; the choice of the mix superseded by a switch in 0073
 - Date: 2026-12-16
 
 ## Context

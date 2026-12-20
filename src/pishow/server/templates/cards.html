@@ -2,10 +2,10 @@
 {% import "_macros.html" as m with context %}
 {% block title %}{{ t('s_cards') }} · pishow{% endblock %}
 {% block content %}
-{{ m.back('/settings/overlay', t('s_overlay')) }}
+{{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_cards') }} {{ m.info(t('cards_help'), 'infocards') }}</h1>
 {% if msg %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_' ~ msg) }}</span></p>{% endif %}
-{{ m.error_summary(corner_fields | selectattr('error') | list) }}
+{{ m.error_summary((corner_fields | selectattr('error') | list) or schedule_errors) }}
 <section class="card">
   <h2>{{ t('cards_list') }} {{ m.info(t('cards_order_help'), 'infocards') }}</h2>
   {% if cards %}
@@ -13,7 +13,7 @@
     {% for c in cards %}
     <li>
       <a href="/settings/cards/{{ c.id }}">{{ icon('cards') }}
-        <span><strong>{{ c.name }}</strong><span class="muted">{{ schedule(c) }}</span></span>
+        <span><strong>{{ c.name }}</strong></span>
         <span class="end">{% if active and active.id == c.id %}{{ m.badge('ok', t('card_on_now')) }}{% elif not c.enabled %}{{ m.badge('idle', t('card_off')) }}{% endif %}</span>
       </a>
       <form {{ no_pm }} method="post" action="/settings/cards" class="move">
@@ -27,6 +27,14 @@
   {% else %}<p class="muted">{{ t('no_cards') }}</p>{% endif %}
   <div class="actions"><a class="button primary" href="/settings/cards/new">{{ icon('add') }}<span>{{ t('add_card') }}</span></a><a class="button" href="/settings/queries/new#examples">{{ icon('copy') }}<span>{{ t('qx_from_example') }}</span></a></div>
 </section>
+{% if cards %}
+<form {{ no_pm }} method="post" action="/settings/cards#schedule" class="card form" id="schedule">
+  <h2>{{ t('cards_schedule') }} {{ m.info(t('cards_schedule_help'), 'infocards') }}</h2>
+  <input type="hidden" name="form" value="schedule">
+  {{ m.week_editor('rows', schedule_rows, errors=schedule_errors) }}
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+</form>
+{% endif %}
 {% if active %}
 <section class="card">
   <h2>{{ t('card_now', name=active.name) }}</h2>

@@ -17,6 +17,7 @@ from typing import Any
 from pishow import (
     cache,
     db,
+    factory,
     i18n,
     ipc,
     logbook,
@@ -46,6 +47,7 @@ class ConfigConflict(Exception):
 class Core:
     def __init__(self, paths: Paths) -> None:
         self.paths = paths
+        factory.apply_pending(paths)  # before anything opens the database (ADR 0074)
         paths.ensure()
         self.credentials = CredentialStore(paths.credentials_file)
         self.credentials.ensure()
@@ -157,9 +159,6 @@ class Core:
             config_mod.save(cfg, self.paths.config_file)
             self._cfg = cfg
             self._cfg_mtime = self._mtime()
-            if old.slideshow.order != cfg.slideshow.order:
-                logbook.record_path(self.paths.database, "order_changed", "info",
-                                    order=cfg.slideshow.order)
             if after_write is not None:
                 after_write()
         kept = {s.id for s in cfg.sources}

@@ -16,7 +16,7 @@ from pishow.credentials import CredentialStore
 
 from .test_server import ORIGIN, client, login  # noqa: F401  (fixture)
 
-ALWAYS = {"schedule_weekdays": "00:00-00:00", "schedule_weekend": "00:00-00:00"}
+ALWAYS = {"schedule": "mon-sun 00:00-24:00"}
 WEATHER = {"main": {"temp": 21.34}, "weather": [{"description": "sonnig **x**"}],
            "list": [{"t": 1}, {"t": 5}, {"t": 3}]}
 
@@ -79,8 +79,7 @@ def test_html_is_escaped():
 # ------------------------------------------------------------------ schedule
 def test_the_first_card_whose_time_it_is_wins():
     cfg = cfg_with([
-        {"id": "morning", "name": "M", "text": "m", "schedule_weekdays": "06:00-09:00",
-         "schedule_weekend": ""},
+        {"id": "morning", "name": "M", "text": "m", "schedule": "mon-fri 06:00-09:00"},
         {"id": "all", "name": "A", "text": "a", **ALWAYS},
         {"id": "off", "name": "O", "text": "o", "enabled": False, **ALWAYS}])
     monday = datetime(2026, 12, 14, 7, 0)
@@ -280,6 +279,19 @@ def test_settings_pages_for_queries_and_cards(client, paths):  # noqa: F811
     assert [c.id for c in config.load(paths.config_file).cards] == ["abend", "wetter"]
     overview = client.get("/settings/cards")
     assert overview.status_code == 200 and "Abend" in overview.text
+    # the schedules of all cards: one timeline form on the overview (ADR 0072)
+    assert 'data-week="rows"' in overview.text and 'name="schedule-abend"' in overview.text
+    assert 'name="schedule' not in client.get("/settings/cards/abend").text
+    r = client.post("/settings/cards", headers=ORIGIN, data={
+        "form": "schedule", "schedule-abend": "mon 18:00-22:00", "schedule-wetter": "mon 7"})
+    assert r.status_code == 422 and 'mon 7</textarea>' in r.text
+    assert config.load(paths.config_file).cards[0].schedule == config.Card().schedule
+    r = client.post("/settings/cards", headers=ORIGIN, follow_redirects=False, data={
+        "form": "schedule", "schedule-abend": "tue 18:00-22:00\nmon 18:00-22:00",
+        "schedule-wetter": ""})
+    assert r.status_code == 303 and "schedule_saved" in r.headers["location"]
+    assert [c.schedule for c in config.load(paths.config_file).cards] == [
+        "mon-tue 18:00-22:00", ""]
     client.post("/settings/cards/abend/delete", headers=ORIGIN)
     client.post("/settings/queries/owm/delete", headers=ORIGIN)
     cfg = config.load(paths.config_file)
@@ -315,10 +327,12 @@ def test_the_api_names_the_card_on_the_screen(client, paths):  # noqa: F811
 
 def test_query_examples_help_and_text_for_an_ai_model(client):  # noqa: F811
     login(client)
-    overlay = client.get("/settings/overlay").text  # the cards are part of picture info
-    assert 'href="/settings/cards"' in overlay and 'href="/settings/overlay" aria-current' in \
-        client.get("/settings/cards").text
-    assert 'class="back" href="/settings/overlay"' in client.get("/settings/cards").text
+    # a menu item of their own, also on the pages of the queries
+    assert 'href="/settings/cards"' in client.get("/settings").text
+    assert 'href="/settings/cards" aria-current' in client.get("/settings/cards").text
+    assert 'href="/settings/cards" aria-current' in client.get("/settings/queries/new").text
+    assert client.get("/settings/overlay").text.count('href="/settings/cards"') == 1  # menu
+    assert 'class="back" href="/settings"' in client.get("/settings/cards").text
     new = client.get("/settings/queries/new").text
     assert "/settings/queries/new?example=open_meteo" in new and 'href="/help/queries"' in new
     filled = client.get("/settings/queries/new?example=open_meteo").text

@@ -137,7 +137,7 @@ async def recent(request: Request) -> Response:
     require(request, "view")
     c = core(request)
     try:
-        limit = int(request.query_params.get("limit", c.config().companion.recent_count))
+        limit = int(request.query_params.get("limit", config_mod.RECENT_COUNT))
     except ValueError as exc:
         raise HTTPException(400, "limit must be a number") from exc
     rows = c.recent(max(1, min(limit, 500)))

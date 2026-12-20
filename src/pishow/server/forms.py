@@ -17,8 +17,7 @@ from starlette.datastructures import FormData
 from pishow import config as config_mod
 
 # several lines: the time windows of a schedule are one per line
-TEXTAREAS = {"template", "exclude", "text", "headers", "values", "schedule_weekdays",
-             "schedule_weekend"}
+TEXTAREAS = {"template", "exclude", "text", "headers", "values", "schedule"}
 SOURCE_FIELDS = {
     "local": ["name", "path", "min_rating"],
     "nextcloud_share": ["name", "url", "password", "path", "interval_min",
@@ -39,7 +38,7 @@ SOURCE_FIELDS = {
 @dataclass
 class Field:
     name: str
-    widget: str  # select, checkbox, number, text, textarea, time, password, multi
+    widget: str  # select, checkbox, number, text, textarea, time, password, multi, week
     value: Any
     choices: tuple[Any, ...] = ()
     minimum: float | None = None
@@ -66,6 +65,8 @@ def _widget(f: Any) -> Field:
                      step="1" if kind == "int" else "0.1", unit=unit)
     if kind == "list[str]":
         return Field(f.name, "multi", None)
+    if f.name == "schedule":  # a week of time windows: a timeline (ADR 0072)
+        return Field(f.name, "week", None)
     if "pattern" in meta and meta["pattern"] is config_mod._TIME:
         return Field(f.name, "time", None)
     return Field(f.name, "textarea" if f.name in TEXTAREAS else "text", None)

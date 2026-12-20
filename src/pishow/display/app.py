@@ -29,6 +29,7 @@ from PIL import Image
 from pishow import (
     cache,
     db,
+    factory,
     i18n,
     imaging,
     infocards,
@@ -131,6 +132,7 @@ class Prepared:
 class DisplayApp:
     def __init__(self, paths: Paths) -> None:
         self.paths = paths
+        factory.apply_pending(paths)  # before anything opens the database (ADR 0074)
         paths.ensure()
         uploads.seed(paths)
         self.cfg = config_mod.load(paths.config_file)
@@ -152,8 +154,7 @@ class DisplayApp:
         self._address_pending: int | None = None  # a picture address waits for its time
         self.health = SourceHealth()  # sources that do not answer (ADR 0060)
         self._offline_seen: frozenset[str] = frozenset()
-        self.playlist = Playlist(self._candidates, self.cfg.slideshow.order, **self._mix(),
-                                 **self._boost())
+        self.playlist = Playlist(self._candidates, "shuffle", **self._mix(), **self._boost())
         self.running = True
         self.paused = False
         self.manual_on: bool | None = None  # set by the API; reset at the next schedule switch
@@ -216,15 +217,15 @@ class DisplayApp:
 
     def _mix(self) -> dict[str, Any]:
         """How the playlist mixes the sources (ADR 0017)."""
-        return {"mix": self.cfg.slideshow.mix,
+        return {"mix": "weights" if self.cfg.slideshow.weighted else "pictures",
                 "weights": {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in self.cfg.sources},
                 "every": {s.id: s.every_n for s in self.cfg.sources if s.every_n > 0}}
 
     def _boost(self) -> dict[str, Any]:
         """How much more often favorites and new pictures come (ADR 0027)."""
         show = self.cfg.slideshow
-        return {"favorite": config_mod.BOOST_VALUES[show.favorites],
-                "new": config_mod.BOOST_VALUES[show.new_pictures],
+        return {"favorite": config_mod.BOOST if show.favorites else 1.0,
+                "new": config_mod.BOOST if show.new_pictures else 1.0,
                 "new_days": config_mod.NEW_DAYS}
 
     @property
@@ -490,7 +491,6 @@ class DisplayApp:
     def _reload(self) -> None:
         old = self.cfg
         self.cfg = config_mod.load(self.paths.config_file)
-        self.playlist.set_order(self.cfg.slideshow.order)
         self.playlist.set_mix(**self._mix())
         self.playlist.set_boost(**self._boost())
         self.playlist.refresh()
@@ -770,7 +770,7 @@ class DisplayApp:
         duration = self.cfg.overlay.duration_s
         self.overlay_visible = self.frame_overlay is not None
         self.overlay_until = now + duration if duration else float("inf")
-        if old is not None and self.cfg.slideshow.transition == "fade":
+        if old is not None and config_mod.FADE_S > 0:  # always a cross-fade (ADR 0073)
             new = self._visible_frame(copy=True)
             if new is not None:
                 self._fade(old, new)
@@ -907,7 +907,7 @@ class DisplayApp:
         import pygame
 
         surface = self.screen.surface
-        duration = self.cfg.slideshow.transition_s
+        duration = config_mod.FADE_S
         start = time.monotonic()
         clock = pygame.time.Clock()
         shade = self._dim_overlay(surface.get_size())
@@ -1088,8 +1088,10 @@ class DisplayApp:
         d = self.cfg.display
         self._update_dim()
         if d.schedule_enabled and system.time_synchronized():
-            wanted = schedule.wanted_on_schedule(
-                datetime.now(), d.schedule_weekdays, d.schedule_weekend)
+            try:
+                wanted = schedule.wanted_on_week(datetime.now(), d.schedule)
+            except ValueError:  # cannot happen after config.load; stay on
+                wanted = True
             if self.schedule_wanted is not None and wanted != self.schedule_wanted:
                 self.manual_on = None  # a schedule switch ends a manual override
             self.schedule_wanted = wanted
@@ -1129,8 +1131,7 @@ class DisplayApp:
             return
         s = self.cfg.system
         window = (s.update_from, s.update_until) if s.auto_update and s.update_check else None
-        seconds = schedule.sleep_seconds_schedule(
-            datetime.now(), d.schedule_weekdays, d.schedule_weekend, window)
+        seconds = schedule.sleep_seconds_week(datetime.now(), d.schedule, window)
         if seconds is None or not system.suspend_available():
             return
         log.info("suspending for %d s", seconds)

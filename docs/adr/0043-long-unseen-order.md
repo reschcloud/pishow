@@ -1,6 +1,6 @@
 # 0043 – Slideshow order “Long unseen”
 
-- Status: accepted
+- Status: accepted; as a slideshow order superseded by 0073 (it stays a spotlight)
 - Date: 2026-12-18
 
 ## Context

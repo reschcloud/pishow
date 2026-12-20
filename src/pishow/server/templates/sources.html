@@ -11,36 +11,19 @@
   <li><a href="/settings/sources/{{ r.src.id }}">{{ icon(type_icon.get(r.src.type, 'folder')) }}
     <span><strong>{{ r.src.name }}</strong>
       <span class="muted">{{ t('uploads_type') if r.src.id == 'uploads' else t('o_type_' ~ r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
-    <span class="end">
-      {% if not r.src.enabled %}{{ m.badge('warn', t('not_in_slideshow')) }}
-      {% elif r.syncing %}{{ m.badge('accent', t('state_syncing')) }}
-      {% elif r.last and r.last.status == 'error' %}{{ m.badge('err', t('sync_failed')) }}
-      {% elif r.last and r.last.status == 'ok' %}{{ m.badge('ok', t('sync_ok')) }}
-      {% endif %}
-    </span></a></li>
+    <span class="end">{{ m.badge({'off': 'idle', 'error': 'err', 'ok': 'ok'}[r.state], t('source_state_' ~ r.state)) }}</span></a></li>
   {% endfor %}
 </ul>
 {% else %}
 <p class="card muted">{{ t('no_sources') }}</p>
 {% endif %}
-<form {{ no_pm }} method="post" action="/settings/sources#limits" class="card form" id="limits">
-  <h2>{{ t('sources_limits') }}</h2>
-  {% if limit_saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
-  {{ m.field(limit_field, 'system') }}
-  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
-</form>
-<section class="card">
-  <h2>{{ t('add_source') }}</h2>
-  {% set main = ['local', 'nextcloud_share', 'dropbox_link', 'smb'] %}
+{# all kinds of sources behind one closed card: the list above stays in view #}
+<details class="card fold"{% if not rows %} open{% endif %}>
+  <summary><h2>{{ t('add_source') }}</h2></summary>
   <ul class="menu">
     <li><a href="/settings/sources/uploads">{{ icon('upload') }}<span><strong>{{ t('upload') }}</strong><span class="muted">{{ t('d_upload') }}</span></span></a></li>
-    {% for ty in types if ty in main %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
+    {% set main = ['local', 'nextcloud_share', 'dropbox_link', 'smb'] %}
+    {% for ty in main + (types | reject('in', main) | list) %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
   </ul>
-  <details class="more">
-    <summary>{{ t('more_types') }}</summary>
-    <ul class="menu">
-      {% for ty in types if ty not in main %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
-    </ul>
-  </details>
-</section>
+</details>
 {% endblock %}

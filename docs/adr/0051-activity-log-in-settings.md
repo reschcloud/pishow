@@ -1,6 +1,6 @@
 # 0051 – Activity log in Settings › Logs
 
-- Status: accepted
+- Status: accepted; the page superseded by a card of Settings › System in 0073
 - Date: 2026-12-19
 
 ## Context

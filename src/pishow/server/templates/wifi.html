@@ -10,20 +10,20 @@
 {% elif not st.device %}
 <p class="banner info">{{ icon('info') }} <span>{{ t('wifi_no_device') }}</span></p>
 {% else %}
+{% set saved_ssids = [] %}{% for n in st.saved %}{% set _ = saved_ssids.append(st.ssids.get(n) or n) %}{% endfor %}
+{# the saved networks mark the connected one: the status names it only when it is not there #}
+{% set connected_elsewhere = st.connected_ssid and st.connected_ssid not in saved_ssids %}
+{% if connected_elsewhere or not st.connected_ssid or st.ap.active or st.result %}
 <section class="card">
   <h2>{{ t('s_status') }}</h2>
   <dl class="meta">
-    <dt>{{ t('wifi_connected') }}</dt><dd>{% if st.connected_ssid %}{{ m.badge('ok', st.connected_ssid) }}{% else %}{{ m.badge('idle', t('wifi_not_connected')) }}{% endif %}</dd>
+    {% if connected_elsewhere %}<dt>{{ t('wifi_connected') }}</dt><dd>{{ m.badge('ok', st.connected_ssid) }}</dd>
+    {% elif not st.connected_ssid %}<dt>{{ t('wifi_connected') }}</dt><dd>{{ m.badge('idle', t('wifi_not_connected')) }}</dd>{% endif %}
     {% if st.ap.active %}<dt>{{ t('wifi_setup_network') }}</dt><dd>{{ m.badge('warn', st.ap.ssid) }}</dd>{% endif %}
     {% if st.result %}<dt>{{ t('wifi_last_attempt') }}</dt><dd>{{ m.badge('ok' if st.result[0] == 'ok' else 'err', st.result[2]) }} {{ t('wifi_result_' ~ st.result[0]) }} <time class="muted" data-local="{{ st.result[1] }}">{{ st.result[1] }}</time></dd>{% endif %}
   </dl>
-  <form {{ no_pm }} method="post" class="form sub">
-    <h3>{{ t('wifi_setup_network') }}</h3>
-    <input type="hidden" name="form" value="fallback">
-    <div class="label-row"><label class="switch"><input type="checkbox" name="fallback" {{ no_pm_input }}{% if st.fallback %} checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>{{ m.info(t('wifi_fallback_help'), 'wifi') }}</div>
-    <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
-  </form>
 </section>
+{% endif %}
 <section class="card">
   <h2>{{ t('wifi_saved') }} {{ m.info(t('wifi_saved_help', n=max_networks), 'wifi') }}</h2>
   {% if st.saved %}
@@ -39,7 +39,6 @@
   {% else %}<p class="muted">{{ t('wifi_none_saved') }}</p>{% endif %}
 </section>
 {% set full = st.saved | length >= max_networks %}
-{% set saved_ssids = [] %}{% for n in st.saved %}{% set _ = saved_ssids.append(st.ssids.get(n) or n) %}{% endfor %}
 <form {{ no_pm }} method="post" id="wifi-scan" hidden><input type="hidden" name="form" value="scan"></form>
 <form {{ no_pm }} method="post" class="card form">
   <h2>{{ t('wifi_add') }}</h2>
@@ -69,6 +68,12 @@
     <button type="submit" name="form" value="connect" class="primary" data-confirm-button="{{ t('wifi_connect_confirm') }}">{{ icon('wifi') }}<span>{{ t('wifi_connect_button') }}</span></button>
     <button type="submit" name="form" value="add"{% if full %} disabled{% endif %}>{{ icon('add') }}<span>{{ t('wifi_add_button') }}</span></button>
   </div>
+</form>
+<form {{ no_pm }} method="post" class="card form">
+  <h2>{{ t('wifi_setup_network') }}</h2>
+  <input type="hidden" name="form" value="fallback">
+  <div class="label-row"><label class="switch"><input type="checkbox" name="fallback" {{ no_pm_input }}{% if st.fallback %} checked{% endif %}><span class="switch-track"></span><span>{{ t('wifi_fallback') }}</span></label>{{ m.info(t('wifi_fallback_help'), 'wifi') }}</div>
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>
 {% endif %}
 {% endblock %}

@@ -10,7 +10,7 @@
 {% if template_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('card_template_error') }}: <code>{{ template_error }}</code></span></p>{% endif %}
 <form {{ no_pm }} method="post" action="{{ '/settings/cards/new' if is_new else '/settings/cards/' ~ card.id }}" class="card form">
   {% for f in fields %}{{ m.field(f, 'card', topic='infocards') }}{% endfor %}
-  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
+  <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button>{% if not is_new %}<a class="button ghost" href="/settings/cards#schedule">{{ icon('clock') }}<span>{{ t('card_schedule_edit') }}</span></a>{% endif %}</div>
 </form>
 {% if not is_new %}
 <section class="card">

@@ -27,7 +27,7 @@ from typing import Any
 
 from markupsafe import Markup, escape
 
-from pishow.schedule import wanted_on_schedule
+from pishow.schedule import wanted_on_week
 
 CARD_FILE = "card.json"
 LEAD_S = 5 * 60  # the queries of a card are asked this long before its time starts
@@ -53,7 +53,7 @@ def active_card(cfg: Any, now: datetime | None = None) -> Any:
         if not card.enabled or not card.text.strip():
             continue
         try:
-            if wanted_on_schedule(now, card.schedule_weekdays, card.schedule_weekend):
+            if wanted_on_week(now, card.schedule):
                 return card
         except ValueError:  # a bad schedule: the card is off
             continue

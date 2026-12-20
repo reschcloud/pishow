@@ -92,7 +92,7 @@ def access(request: Request) -> str:
         creds = core(request).credentials.load()
         if creds.admin_password and session == creds.admin_session:
             return "admin"
-    return core(request).config().companion.public
+    return core(request).config().companion.level
 
 
 def allowed(request: Request, level: str) -> bool:

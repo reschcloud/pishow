@@ -24,11 +24,11 @@ import tomli_w
 
 log = logging.getLogger(__name__)
 
-ORDERS = ("shuffle", "newest", "oldest", "folder", "on_this_day", "long_unseen")
-# temporary modes in the live view; the configured order returns after the duration
+# the slideshow always shuffles and fades (ADR 0073); a spotlight in the live view shows
+# one of these for a while, then the shuffle returns
 ADHOC_MODES = ("newest", "long_unseen", "oldest", "favorites", "on_this_day", "top_rated")
 ADHOC_MINUTES = (30, 60, 180, 360)
-TRANSITIONS = ("fade", "none")
+FADE_S = 3.0  # the cross-fade between two pictures, fixed (ADR 0073)
 FITS = ("blur", "contain", "cover", "auto", "matching")
 POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")  # older releases
 CORNERS = ("off", "map", "qr")  # bottom right: nothing, the map of the country, the QR code
@@ -39,13 +39,13 @@ GALLERY_TYPES = ("immich", "photoprism")
 DOWNLOAD_TYPES = ("dropbox_link",)  # fetched by sources/download.py, not rclone
 # no sync: the display loads the picture just before it shows it (ADR 0033)
 ON_DEMAND_TYPES = ("image_url",)
-MIXES = ("pictures", "weights")  # shuffle: every picture equally often, or by source weight
 # a slider with 5 steps (ADR 0027); rare, normal and often keep their values of ADR 0017
 WEIGHTS = ("rare", "less", "normal", "more", "often")
 WEIGHT_VALUES = {"rare": 1.0, "less": 2.0, "normal": 3.0, "more": 5.0, "often": 9.0}
-# favorites and new pictures in shuffle: how many times as often as the other pictures
-BOOSTS = ("normal", "more", "often")
-BOOST_VALUES = {"normal": 1.0, "more": 2.0, "often": 4.0}
+# favorites and new pictures, when their switch is on: how many times as often as the
+# other pictures (ADR 0027, 0073)
+BOOST = 4.0
+RECENT_COUNT = 24  # pictures in the "Recently shown" list of the live view, fixed
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5
 # distances of the picture info and the QR code from the edges ("Reset" in the settings)
@@ -54,7 +54,6 @@ MARGIN_X_PCT, MARGIN_Y_PCT = 6, 8
 FONTS = ("", "atkinson", "cabin", "crimson", "arvo", "comic")
 SYNC_MODES = ("mirror", "copy")
 WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
-PUBLIC_ACCESS = ("off", "view", "control")
 LANGUAGES = ("", "de", "en")  # "" = follow the system locale (display) / browser (web)
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
@@ -85,13 +84,11 @@ def _range(lo: float, hi: float) -> dict[str, Any]:
 class Slideshow:
     # at least MIN_INTERVAL_S: loading, scaling and caching the next pictures run meanwhile
     interval_s: int = field(default=30, metadata=_range(MIN_INTERVAL_S, 86400))
-    order: str = field(default="shuffle", metadata=_choice(*ORDERS))
-    transition: str = field(default="fade", metadata=_choice(*TRANSITIONS))
-    transition_s: float = field(default=1.0, metadata=_range(0.2, 5))
     fit: str = field(default="blur", metadata=_choice(*FITS))
-    mix: str = field(default="pictures", metadata=_choice(*MIXES))
-    favorites: str = field(default="more", metadata=_choice(*BOOSTS))  # shuffle only
-    new_pictures: str = field(default="normal", metadata=_choice(*BOOSTS))  # shuffle only
+    # off: every picture equally often; on: each source its share by weight (ADR 0073)
+    weighted: bool = False
+    favorites: bool = True  # BOOST times as often
+    new_pictures: bool = False  # BOOST times as often for NEW_DAYS days
     duplicates: bool = True  # show similar pictures only once (ADR 0042)
     # one text per line: pictures whose name, path or metadata hold one of them (any case)
     # are not loaded and not shown
@@ -128,8 +125,7 @@ class Display:
     rotation: int = field(default=0, metadata=_choice(*ROTATIONS))
     cec: bool = True
     schedule_enabled: bool = False
-    schedule_weekdays: str = "07:00-23:00"  # one window "HH:MM-HH:MM" per line
-    schedule_weekend: str = "07:00-23:00"
+    schedule: str = "mon-sun 07:00-23:00"  # a week of time windows (schedule.py, ADR 0072)
     sleep: bool = False  # suspend the Pi while the schedule has the display off (ADR 0011)
     dim_enabled: bool = False  # darker picture at night (ADR 0044)
     dim_from: str = field(default="22:00", metadata={"pattern": _TIME})
@@ -151,8 +147,13 @@ class Display:
 
 @dataclass
 class Companion:
-    recent_count: int = field(default=24, metadata=_range(1, 200))
-    public: str = field(default="control", metadata=_choice(*PUBLIC_ACCESS))
+    # the live view, its pictures and its controls without signing in (ADR 0053, 0073)
+    public: bool = True
+
+    @property
+    def level(self) -> str:
+        """What a visitor who is not signed in may do: "control" or "off"."""
+        return "control" if self.public else "off"
 
 
 @dataclass
@@ -246,8 +247,7 @@ class Card:
     name: str = field(default="", metadata={"pattern": _LABEL})
     enabled: bool = True
     text: str = ""
-    schedule_weekdays: str = "06:00-22:00"
-    schedule_weekend: str = "07:00-22:00"
+    schedule: str = "mon-fri 06:00-22:00\nsat-sun 07:00-22:00"  # ADR 0072
 
 
 @dataclass
@@ -343,13 +343,13 @@ def _coerce(f: Any, value: Any, name: str) -> Any:
             value = [str(v) for v in value]
     except (TypeError, ValueError, OverflowError) as exc:
         raise ConfigError(name, "invalid") from exc
-    if name.endswith(("schedule_weekdays", "schedule_weekend")):
-        from pishow.schedule import parse_windows
+    if f.name == "schedule":  # a week of time windows (ADR 0072)
+        from pishow.schedule import normalize
 
         try:
-            parse_windows(str(value))
+            value = normalize(str(value))
         except ValueError as exc:
-            raise ConfigError(name, "invalid") from exc
+            raise ConfigError(name, "invalid_schedule") from exc
     meta = f.metadata
     if "choices" in meta and value not in meta["choices"]:
         raise ConfigError(name, "invalid_choice")
@@ -385,6 +385,22 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
             overlay["background_pct"] = round(float(overlay.pop("background")) * 100)
         data = {**data, "overlay": overlay}
     show = data.get("slideshow")
+    if isinstance(show, dict) and ("mix" in show or isinstance(show.get("favorites"), str)
+                                   or isinstance(show.get("new_pictures"), str)):
+        # before 0.21: choices instead of switches (ADR 0073)
+        show = dict(show)
+        if "mix" in show and "weighted" not in show:
+            show["weighted"] = show.pop("mix") == "weights"
+        for name in ("favorites", "new_pictures"):
+            if isinstance(show.get(name), str) and show[name] in ("normal", "more", "often"):
+                show[name] = show[name] != "normal"
+        data = {**data, "slideshow": show}
+    companion = data.get("companion")
+    if isinstance(companion, dict) and isinstance(companion.get("public"), str) and (
+            companion["public"] in ("off", "view", "control")):
+        # before 0.21: three levels; "view" alone is no longer offered, so it closes
+        data = {**data, "companion": {**companion, "public": companion["public"] == "control"}}
+    show = data.get("slideshow")
     if not strict and isinstance(show, dict) and "interval_s" in show:  # older: from 3 s
         with contextlib.suppress(TypeError, ValueError):
             if float(show["interval_s"]) < MIN_INTERVAL_S:
@@ -417,8 +433,23 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
         on = str(display.get("on_time", "07:00"))
         off = str(display.get("off_time", "23:00"))
         window = f"{on}-{off}"
-        data = {**data, "display": {**display, "schedule_weekdays": window,
-                                    "schedule_weekend": window}}
+        display = {**display, "schedule_weekdays": window, "schedule_weekend": window}
+        data = {**data, "display": display}
+    if isinstance(display, dict) and "schedule" not in display and (
+            "schedule_weekdays" in display or "schedule_weekend" in display):
+        week = _legacy_week(display, Display())
+        if week is not None:
+            data = {**data, "display": {**display, "schedule": week}}
+    if isinstance(data.get("cards"), list) and any(
+            isinstance(c, dict) and "schedule" not in c and "schedule_weekdays" in c
+            for c in data["cards"]):  # before 0.21: weekdays and weekend (ADR 0072)
+        cards = []
+        for raw in data["cards"]:
+            if isinstance(raw, dict) and "schedule" not in raw:
+                week = _legacy_week(raw, Card())
+                raw = raw if week is None else {**raw, "schedule": week}
+            cards.append(raw)
+        data = {**data, "cards": cards}
     if isinstance(display, dict) and display.get("language"):  # older: the screen only
         system = data.get("system") if isinstance(data.get("system"), dict) else {}
         if "language" not in system:
@@ -444,6 +475,20 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
             sources.append(raw)
         data = {**data, "sources": sources}
     return data
+
+
+def _legacy_week(raw: dict[str, Any], default: Any) -> str | None:
+    """The week of the two fields before ADR 0072; None if they do not fit."""
+    from pishow.schedule import from_weekdays_weekend
+
+    # the defaults of the two fields back then
+    days, end = ("07:00-23:00", "07:00-23:00") if isinstance(default, Display) else (
+        "06:00-22:00", "07:00-22:00")
+    try:
+        return from_weekdays_weekend(str(raw.get("schedule_weekdays", days)),
+                                     str(raw.get("schedule_weekend", end)))
+    except ValueError:
+        return None
 
 
 def from_dict(data: dict[str, Any], strict: bool = False) -> Config:

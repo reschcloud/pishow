@@ -67,9 +67,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time,
   in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034).
-  It also does the weekday/weekend on/off schedule with several windows per day, night
+  It also does the weekly on/off schedule (`schedule.py`, one line per day, ADR 0072), night
   dimming (`dim_*`, ADR 0044), temporary ad-hoc modes (ADR 0047), suspend while the screen is off on the Pi 5
-  (`schedule.sleep_seconds_schedule`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
+  (`schedule.sleep_seconds_week`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
   screen when `/sys/class/drm/*/status` changes) and writes `history`.
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
   process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, live view and API without token; admin pages redirect to HTTPS, ADR 0053) and HTTPS (`PISHOW_HTTPS_PORT`,
@@ -93,7 +93,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   templates over `config.queries` (GET requests like REST sensors of Home Assistant,
   secrets in `credentials.toml`). The server's thread `queries.Queries` asks them, renders
   the card in Jinja's sandbox and writes `card.json`; the display draws it
-  (`render.card_box`). Pages in `server/cards_web.py`.
+  (`render.card_box`). Pages in `server/cards_web.py`, a menu item of their own; the
+  schedules of all cards are one timeline form on `/settings/cards` (ADR 0072).
 - **Web app** (`server/pwa.py`, ADR 0066–0068, 0070, 0071; PNG icons only): `/manifest.webmanifest`, the service
   worker `/sw.js` (keeps only versioned static files and `/offline`, never pages,
   pictures or the API; registered only with a trusted certificate, `data-sw`; else
@@ -153,8 +154,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   off is not synced and keeps its rows (ADR 0032). `sync.py` runs one
   job at a time in a thread, then re-indexes; the display notices index changes itself
   (polls a count/max signature every 30 s).
-- **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; shuffle
-  shows every image once per round. `mix = "weights"` picks the source by weight first,
+- **Playlist** (`playlist.py`): pure logic, browser-like back/forward history; the
+  slideshow always shuffles (ADR 0073), every image once per round; the other orders run
+  only as a spotlight. `slideshow.weighted` (mix `"weights"`) picks the source by weight first,
   `every_n` brings a single-picture source's picture after N others; sources with several
   pictures do not have this option (ADR 0040). `peek_next` reserves the
   pick that `next` returns (ADR 0017). `long_unseen` sorts by the last showing from
@@ -162,8 +164,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `images.fingerprint` (ADR 0042). `slideshow.fit = "matching"` keeps only pictures in the
   orientation of the screen and square ones (`load_candidates(orientation=…)`, ADR 0065). `Playlist.set_adhoc` temporarily overrides the order and
   filters favorites or `rating >= 4`; the display expires it after the chosen minutes
-  (ADR 0047). Favorites and new pictures (`added_at` within 30 days) come
-  2 or 4 times as often in shuffle from a bag of their own (ADR 0027). "Hide" puts the
+  (ADR 0047; called “Spotlight” in the interface, ADR 0073). Favorites and new pictures
+  (`added_at` within 30 days) come `config.BOOST` = 4 times as often when their switch is on,
+  from a bag of their own (ADR 0027, 0073). "Hide" puts the
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
   addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038).
 - **Install** (`install.sh`): apt packages (checked with `dpkg-query`; apt runs only for
@@ -216,8 +219,16 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   without dropping their previews.
 - Mirror syncs of copies (Dropbox links) pass `--max-delete` (half the
   local files, at least 20) so that a wrong path cannot wipe them.
+- Schedules (`display.schedule`, `Card.schedule`) use the week text of `schedule.py`
+  (ADR 0072). The timeline in `app.js` (`weekParse`, `weekFormat`) must read and write
+  exactly what `schedule.parse_week` and `schedule.format_week` do.
 - The display time has a fixed minimum of 15 s (`config.MIN_INTERVAL_S`, ADR 0021); do not
-  make it a setting.
+  make it a setting. Fixed too (ADR 0073): the shuffle, the cross-fade of
+  `config.FADE_S` = 3 s, the boost of 4× and 24 pictures in the live view list.
+- Factory reset (ADR 0074): the server only writes the mark `factory.MARK` and restarts;
+  `factory.apply_pending` must run in both processes before anything opens the database or
+  reads the configuration (server: also before `tls.ensure`). The reset needs a settings
+  backup of the same session within `factory.BACKUP_VALID_S`.
 - SDL's kmsdrm driver needs Mesa EGL/GBM, `libGL.so.1` (its default renderer) and the
   vc4/v3d DRI driver; Pi OS Lite has none of them, so `install.sh` installs them and
   `screen.gl_problems` reports what is missing. Without them the screen stays black or on
@@ -236,8 +247,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - HTTPS for the admin pages when the server has it (ADR 0019, 0053): `Guard` answers
   HTTP GET/HEAD to `/settings…`, `/login`, `/logout`, `/setup` (`app.SECURE_PATHS`) with
   308 to HTTPS and other methods with 403. The live view, picture pages, help, static
-  files and the API without a token also answer over HTTP at the `companion.public`
-  level; admin rights never count over HTTP (cookie `https_only`, token over HTTP → 403).
+  files and the API without a token also answer over HTTP at the `companion.level`; admin rights never count over HTTP (cookie `https_only`, token over HTTP → 403).
   A new admin page goes under `/settings`. HTTPS sends `Strict-Transport-Security:
   max-age=0`. The on-screen QR code points to HTTP with the IP address
   (`overlay.qr_text` overrides it).
@@ -247,7 +257,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   never writes there. The display shows the setup screen while `public/ap` is active.
 - POST/PUT from browsers must be same-origin (`Guard` in `server/app.py`); scripts use
   `Authorization: Bearer <token>` (= admin). Live-view access without sign-in follows
-  `companion.public` (`off`/`view`/`control`); shutdown and settings always need admin.
+  the switch `companion.public` (`Companion.level`: `control` or `off`, ADR 0073);
+  shutdown and settings always need admin.
 - Admin cookies are bound to a credential revision. Setting, resetting or restoring the
   admin password revokes other sessions. Sign-in and setup accept only bounded URL-encoded
   forms; run password checks outside the event loop.

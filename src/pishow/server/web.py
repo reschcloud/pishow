@@ -8,6 +8,7 @@ import asyncio
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
 from dataclasses import fields, replace
@@ -27,6 +28,7 @@ from pishow import (
     backup,
     cache,
     db,
+    factory,
     i18n,
     infocards,
     logbook,
@@ -94,7 +96,7 @@ async def home(request: Request) -> Response:
     c = core(request)
     cfg = c.config()
     status = await status_data(request)
-    recent = c.recent_entries(cfg.companion.recent_count)
+    recent = c.recent_entries(config_mod.RECENT_COUNT)
     for entry in recent:
         if entry["kind"] == "image":
             row = entry["image"]
@@ -584,7 +586,7 @@ async def section(request: Request) -> Response:
                      weights=config_mod.WEIGHTS,
                      weight_values=config_mod.WEIGHT_VALUES,
                      mix_defaults={
-                         "mix": defaults.mix, "favorites": defaults.favorites,
+                         "weighted": defaults.weighted, "favorites": defaults.favorites,
                          "new_pictures": defaults.new_pictures,
                          "weight_step": config_mod.WEIGHTS.index(source_defaults.weight),
                          "every_n": source_defaults.every_n})
@@ -647,7 +649,7 @@ def _mix_rows(c: Any, cfg: Any, show: Any,
     active = {s.id: counts.get(s.id, 0) for s in sources if s.enabled}
     share = shares(active, {s.id: config_mod.WEIGHT_VALUES[s.weight] for s in sources},
                    {s.id: s.every_n for s in sources},
-                   weighted=show.order == "shuffle" and show.mix == "weights")
+                   weighted=show.weighted)
 
     def pct(value: float | None) -> str:
         if value is None:
@@ -678,28 +680,18 @@ async def sources(request: Request) -> Response:
     if (r := _need(request, "admin")) is not None:
         return r
     c = core(request)
-    limit_saved, limit_errors = False, {}
-    if request.method == "POST":  # the limit for all sources (ADR 0033)
-        cfg = c.config()
-        system, limit_errors = forms.parse(await request.form(), config_mod.System,
-                                           ["max_file_mb"], cfg.system)
-        if not limit_errors:
-            await run_in_threadpool(c.save_config, replace(cfg, system=system), base=cfg)
-            return _redirect("/settings/sources?limit=saved#limits")
-    else:
-        limit_saved = request.query_params.get("limit") == "saved"
-    limit_field = forms.section_fields(c.config().system, ["max_file_mb"])[0]
-    limit_field.error = limit_errors.get("max_file_mb", "")
     counts = c.counts()
+    display = await run_in_threadpool(c.display, "status")
+    offline = set((display or {}).get("offline_sources") or [])
     rows = []
-    cfg_has_uploads = c.config().source(uploads.SOURCE_ID) is not None
     for src in config_mod.sorted_sources(c.config().sources):
+        last = c.sync.last_run(src.id)
+        # one state only: off, error (last sync failed or the frame cannot reach it) or ok
+        state = "off" if not src.enabled else (
+            "error" if src.id in offline or (last and last["status"] == "error") else "ok")
         rows.append({"src": src, "images": counts.get(src.id, 0),
-                     "broken": counts.get(f"{src.id}:broken", 0),
-                     "last": c.sync.last_run(src.id), "syncing": c.sync.current == src.id})
-    return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
-                  has_uploads=cfg_has_uploads, limit_field=limit_field,
-                  limit_saved=limit_saved, status_code=422 if limit_errors else 200)
+                     "broken": counts.get(f"{src.id}:broken", 0), "state": state})
+    return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES)
 
 
 # where the pictures of a source come from; a change makes the local copy obsolete
@@ -910,7 +902,10 @@ def _screen_copy_size(c: Any, image_id: Any) -> tuple[int, int] | None:
 UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
 NOTIFY_FIELDS = ["telegram", "chat_ids"]
 TELEGRAM_TOKEN = re.compile(r"^\d{5,20}:[A-Za-z0-9_-]{30,60}$")  # as @BotFather gives it
-CACHE_FIELDS = ["cache", "cache_scale", "cache_jpeg_quality", "cache_gb"]
+# the card "Storage": the cache and the largest file the frame loads from any source
+CACHE_FIELDS = ["cache", "cache_scale", "cache_jpeg_quality", "cache_gb", "max_file_mb"]
+WRITE_WARN_PER_DAY = 2 * 1024**3  # more written to the SD card a day: "high" (ADR 0069)
+WRITE_MEASURE_S = 6 * 3600  # figures of at least this long before the frame judges
 
 
 def _cache_info(c: Any) -> dict[str, Any]:
@@ -964,8 +959,8 @@ async def system_page(request: Request) -> Response:
         base = cfg
         message_at = MESSAGE_AT.get(str(what), "")
         if what == "access":
-            companion, errors = forms.parse(form, config_mod.Companion,
-                                            ["public", "recent_count"], cfg.companion)
+            companion, errors = forms.parse(form, config_mod.Companion, ["public"],
+                                            cfg.companion)
             shown_companion = companion
             if not errors:
                 cfg = replace(cfg, companion=companion)
@@ -1093,6 +1088,14 @@ async def system_page(request: Request) -> Response:
                 cfg = replace(cfg, system=system_cfg)
                 await run_in_threadpool(c.save_config, cfg, base=base)
                 message = "saved"
+                # the security updates: a switch in this form, their state lives in apt
+                if form.get("auto_updates_shown"):
+                    on = form.get("auto_updates") == "on"
+                    state = await run_in_threadpool(system.auto_updates)
+                    if state["available"] and on != state["enabled"]:
+                        ok = await run_in_threadpool(system.set_auto_updates, on)
+                        message = ("auto_updates_on" if on else "auto_updates_off") if ok \
+                            else "auto_updates_failed"
         elif what == "self_update":
             outcome = await run_in_threadpool(c.updater.install_now)
             message = "self_update_" + ("failed" if outcome == "unavailable" else outcome)
@@ -1106,16 +1109,24 @@ async def system_page(request: Request) -> Response:
         elif what in ("poweroff", "reboot"):
             ok = await run_in_threadpool(system.power, what)
             message = f"{what}_started" if ok else "power_failed"
-        elif what == "auto_updates":
-            on = form.get("state") == "on"
-            ok = await run_in_threadpool(system.set_auto_updates, on)
-            message = ("auto_updates_on" if on else "auto_updates_off") if ok else \
-                "auto_updates_failed"
+        elif what == "token":
+            await run_in_threadpool(c.credentials.update, api_token=new_token())
+            logbook.record(c.conn, "token_renewed", "info")
+            message = "token_renewed"
+        elif what == "factory_reset":
+            if not _backup_ready(request):  # only after a settings backup (ADR 0074)
+                message = "factory_reset_failed"
+            else:
+                await run_in_threadpool(factory.request, c.paths)
+                c.sync.cancel()
+                threading.Thread(target=_factory_restart, name="factory-reset",
+                                 daemon=True).start()
+                message = "factory_reset_started"
         if not errors and not usb_error and not notify_error and message in SYSTEM_MESSAGES:
             # a reload or Back must not send the action again (reboot, token, format …)
             at = f"&at={message_at}#{message_at}" if message_at else ""
             return _redirect(f"/settings/system?msg={message}{at}")
-    fields_ = forms.section_fields(shown_companion, ["public", "recent_count"])
+    fields_ = forms.section_fields(shown_companion, ["public"])
     cache_fields = forms.section_fields(shown_system, CACHE_FIELDS)
     update_fields = forms.section_fields(shown_system, UPDATE_FIELDS)
     name_fields = forms.section_fields(shown_system, ["name"])
@@ -1127,17 +1138,24 @@ async def system_page(request: Request) -> Response:
     # independent probes (subprocesses, IPC, their own database connection) run side by
     # side: one after the other they made the page take seconds on a small Pi
     has_usb = usb.available()
-    info, perf, display, auto_updates, self_update, drives, due = await asyncio.gather(
+    info, perf, display, auto_updates, self_update, drives, due, day = await asyncio.gather(
         run_in_threadpool(system.info, c.paths.data_dir),
         run_in_threadpool(_perf, c, span, language(request)),
         run_in_threadpool(c.display, "status"),
         run_in_threadpool(system.auto_updates),
         run_in_threadpool(selfupdate.state),
         run_in_threadpool(usb.drives) if has_usb else _nothing([]),
-        run_in_threadpool(c.updater.due, datetime.now()))
+        run_in_threadpool(c.updater.due, datetime.now()),
+        run_in_threadpool(_written_day, c))
     cache_info = _cache_info(c)
+    if day is None and info.get("disk_written") is not None and (
+            info.get("uptime_s") or 0) >= WRITE_MEASURE_S:  # no figures yet: since the start
+        day = info["disk_written"] * 86400 / info["uptime_s"]
+    lang = language(request)
+    events = [{**e, **dict(zip(("text", "detail"), _event_text(lang, e), strict=True)),
+               "icon": EVENT_ICONS.get(e["kind"], "info")} for e in logbook.recent(c.conn)]
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
-                  system_language=cfg.system.language,
+                  system_language=cfg.system.language, system_name=cfg.system.name,
                   info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
                   perf=perf, span=span, message_at=message_at, usage=_usage(info, cache_info, perf),
                   auto_updates=auto_updates, self_update=self_update,
@@ -1151,8 +1169,52 @@ async def system_page(request: Request) -> Response:
                   update_due=not self_update["running"] and due is not None,
                   update_command=updatecheck.UPDATE_COMMAND,
                   tls_info=tls.info(c.paths) if request.app.state.https_port else {},
-                  backup_error=backup_error,
+                  backup_error=backup_error, events=events,
+                  sd_wear={"day": day, "limit": WRITE_WARN_PER_DAY,
+                           "state": "measuring" if day is None else (
+                               "high" if day > WRITE_WARN_PER_DAY else "ok")},
+                  backup_ready=_backup_ready(request), **_api_context(request, cfg),
                   status_code=422 if errors else 200)
+
+
+def _written_day(c: Any) -> float | None:
+    """Bytes written to the SD card in a day, from the figures of the last 24 hours;
+    None if they cover less than WRITE_MEASURE_S."""
+    conn = db.connect(c.paths.database)
+    try:
+        written, samples = conn.execute(
+            "SELECT SUM(written), COUNT(written) FROM stats WHERE ts >= ?",
+            (time.time() - 86400,)).fetchone()
+    finally:
+        conn.close()
+    covered = (samples or 0) * stats.SAMPLE_S
+    if written is None or covered < WRITE_MEASURE_S:
+        return None
+    return written * 86400 / covered
+
+
+def _backup_ready(request: Request) -> bool:
+    """A settings backup was downloaded in this session within the last hour."""
+    at = request.session.get("backup_at")
+    return isinstance(at, int) and 0 <= time.time() - at < factory.BACKUP_VALID_S
+
+
+def _factory_restart() -> None:
+    """After the answer reached the browser: forget the WLANs and restart the Pi; the
+    reset itself runs at the next start (ADR 0074)."""
+    time.sleep(3)
+    try:
+        st = wifi.state()
+        if st.available:
+            for name in st.saved:
+                wifi.forget(name)
+            if not st.fallback:
+                wifi.set_fallback(True)
+    except Exception:  # the reset of the frame matters more than the WLAN
+        log.exception("factory reset: WLAN")
+    if not system.power("reboot"):
+        log.error("factory reset: restart failed; it happens at the next start")
+
 
 
 BACKUP_ERRORS = {"no_file", "too_large", "invalid_file", "unsupported_version", "invalid_config",
@@ -1204,6 +1266,7 @@ async def system_backup(request: Request) -> Response:
     form = await request.form()
     action = str(form.get("action", ""))
     if action == "export_plain":
+        request.session["backup_at"] = int(time.time())  # allows the factory reset
         return _backup_response(backup.export(c.config()), False)
     if action == "export_secrets":
         password, password2 = str(form.get("password", "")), str(form.get("password2", ""))
@@ -1212,6 +1275,7 @@ async def system_backup(request: Request) -> Response:
         if error:
             return _redirect(f"/settings/system?backup_error={error}&at=backup#backup")
         data = backup.export(c.config(), c.credentials.load(), password)
+        request.session["backup_at"] = int(time.time())  # allows the factory reset
         return _backup_response(data, True)
     if action != "restore":
         raise HTTPException(400)
@@ -1246,13 +1310,16 @@ SYSTEM_MESSAGES = {
     "self_update_disk_full",
     "update_checked", "self_update_due", "poweroff_started", "reboot_started",
     "power_failed", "auto_updates_on", "auto_updates_off", "auto_updates_failed",
-    "backup_restored"}
+    "backup_restored", "token_renewed", "factory_reset_started", "factory_reset_failed"}
 # form of Settings › System -> the card (id) it belongs to; its forms post to that anchor
-MESSAGE_AT = {"language": "appearance", "check_update": "update", "self_update": "update",
-              "updates": "update", "auto_updates": "update", "cache": "cache",
-              "clear_cache": "cache",
+MESSAGE_AT = {"language": "appearance", "name": "appearance", "check_update": "update",
+              "self_update": "update", "updates": "update", "auto_updates": "update",
+              "cache": "cache", "clear_cache": "cache",
               "notify": "notify", "notify_test": "notify", "usb_format": "usb",
-              "usb_eject": "usb", "usb_mount": "usb", "backup": "backup"}
+              "usb_eject": "usb", "usb_mount": "usb", "backup": "backup",
+              "access": "security", "password": "security", "certificate": "certificate",
+              "certificate_reset": "certificate", "token": "api", "poweroff": "power",
+              "reboot": "power", "factory_reset": "power"}
 TEMP_LIMIT_C = 85  # the Pi slows down at 80–85 °C
 
 
@@ -1423,21 +1490,14 @@ API_COMMANDS = [
 ]
 
 
-API_MESSAGES = {"token_renewed"}
+async def moved_to_system(request: Request) -> Response:
+    """The former pages API and Logs: cards of Settings › System now."""
+    return RedirectResponse(f"/settings/system#{request.url.path.rsplit('/', 1)[-1]}",
+                            status_code=308)
 
 
-async def api_page(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
-        return r
-    c = core(request)
-    if request.method == "POST":
-        form = await request.form()
-        if form.get("form") != "token":
-            raise HTTPException(400)
-        await run_in_threadpool(c.credentials.update, api_token=new_token())
-        logbook.record(c.conn, "token_renewed", "info")
-        return _redirect("/settings/api?msg=token_renewed")
-    cfg = c.config()
+def _api_context(request: Request, cfg: Any) -> dict[str, Any]:
+    """The card API of Settings › System: the token and example commands."""
     host = request.url.hostname or "pishow.local"
     if ":" in host:
         host = f"[{host}]"
@@ -1446,7 +1506,7 @@ async def api_page(request: Request) -> Response:
     plain = f"http://{host}{'' if http_port == 80 else f':{http_port}'}/api/v1"
     base = https_url(request, "/api/v1") if has_https else plain
     insecure = "-k " if has_https and not tls.is_custom(core(request).paths) else ""
-    level = cfg.companion.public  # what works over HTTP without the token (ADR 0053)
+    level = cfg.companion.level  # what works over HTTP without the token (ADR 0053)
     rows = []
     for key, method, path, admin in API_COMMANDS:
         open_level = "view" if method == "GET" else "control"
@@ -1457,10 +1517,8 @@ async def api_page(request: Request) -> Response:
         else:
             cmd = f'curl {insecure}{verb}-H "Authorization: Bearer $TOKEN" {base}{path}'
         rows.append((key, cmd, anonymous))
-    message = request.query_params.get("msg", "")
-    message = message if message in API_MESSAGES else ""
-    return render(request, "api.html", rows=rows, level=level, has_https=has_https,
-                  token=c.credentials.load().api_token, message=message)
+    return {"api_rows": rows, "api_level": level, "has_https": has_https,
+            "token": core(request).credentials.load().api_token}
 
 
 EVENT_ICONS = {
@@ -1541,19 +1599,6 @@ def _event_text(lang: str, event: dict[str, Any]) -> tuple[str, str]:
     return text, detail
 
 
-async def logs_page(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
-        return r
-    c = core(request)
-    lang = language(request)
-    events = []
-    for event in logbook.recent(c.conn):
-        text, detail = _event_text(lang, event)
-        events.append({**event, "text": text, "detail": detail,
-                       "icon": EVENT_ICONS.get(event["kind"], "info")})
-    return render(request, "logs.html", events=events)
-
-
 routes = [
     Route("/", home),
     Route("/image/{image_id}", image_page),
@@ -1567,7 +1612,7 @@ routes = [
     Route("/setup", setup, methods=["GET", "POST"]),
     Route("/settings", settings),
     Route("/help", help_page),
-    Route("/settings/sources", sources, methods=["GET", "POST"]),
+    Route("/settings/sources", sources),
     Route("/settings/sources/new", source_edit, methods=["GET", "POST"]),
     Route("/settings/sources/uploads/remove", uploads_remove, methods=["POST"]),
     Route("/settings/sources/{source_id}", source_edit, methods=["GET", "POST"]),
@@ -1575,8 +1620,8 @@ routes = [
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),
     Route("/settings/system/backup", system_backup, methods=["POST"]),
-    Route("/settings/api", api_page, methods=["GET", "POST"]),
-    Route("/settings/logs", logs_page),
+    Route("/settings/api", moved_to_system),
+    Route("/settings/logs", moved_to_system),
     Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
     Route("/settings/overlay/sample", overlay_sample),
     Route("/settings/{section}", section, methods=["GET", "POST"]),

@@ -1,6 +1,6 @@
 # 0044 – Weekday/weekend schedule, several windows per day and night dimming
 
-- Status: accepted
+- Status: accepted; the format of the schedule superseded by 0072
 - Date: 2026-12-18
 
 ## Context

@@ -351,12 +351,57 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 /* forms: the card has the width of the other cards on the page, its fields stay readable */
 .form > :not(.preview):not(.fields):not(.pick-grid), .form .fields > * { max-width: 720px; }
 .placeholders { margin: -6px 0 16px; }
-.placeholders ul { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 0; margin: 6px 0 0; }
+/* placeholders: small pills in a row; with a finger they keep the 44 px tap height */
+.placeholders ul { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 8px 0 0; }
 .placeholders .chip {
-  min-height: 44px; width: 100%; justify-content: flex-start; padding: 4px 12px; gap: 6px; font-weight: 400;
-  border-radius: var(--radius-ctl); white-space: normal; text-align: left;
+  min-height: 30px; padding: 2px 10px 2px 6px; gap: 3px; border-radius: 999px;
+  font-size: .87rem; font-weight: 500; background: var(--accent-soft); color: var(--accent-text);
 }
-.placeholders .chip code { background: none; padding: 0; color: var(--accent-text); }
+.placeholders .chip .icon { width: 1rem; height: 1rem; }
+@media (hover: hover) { .placeholders .chip:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); } }
+@media (pointer: coarse) { .placeholders .chip { min-height: 44px; } }
+
+/* weekly schedules (ADR 0072): a timeline per day or per info card */
+.week-ui { display: grid; gap: 8px; }
+.week-tabs .segmented-track label { min-height: 36px; padding: 0 4px; }
+.week-grid { display: grid; gap: 6px; }
+.week-row { display: grid; grid-template-columns: 2.4em minmax(0, 1fr) var(--ctl-h); align-items: center; gap: 4px 8px; }
+.week-label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.week[data-week="rows"] .week-row { grid-template-columns: minmax(0, 1fr) var(--ctl-h); }
+.week[data-week="rows"] .week-label { grid-column: 1 / -1; }
+.week-row.off .week-label { color: var(--muted); }
+.week-axis { position: relative; height: 1.1em; margin: 0 calc(var(--ctl-h) + 8px) 0 calc(2.4em + 8px); font-size: .78rem; color: var(--muted); }
+.week[data-week="rows"] .week-axis { margin-left: 0; }
+.week-axis span { position: absolute; transform: translateX(-50%); }
+.week-axis span:first-child { transform: none; }
+.week-axis span:last-child { transform: translateX(-100%); }
+.week-track {
+  position: relative; height: 36px; border-radius: 8px; cursor: crosshair; user-select: none;
+  touch-action: pan-y; background-color: var(--surface-2);
+  /* a line every 3 hours */
+  background-image: linear-gradient(to right, var(--line) 1px, transparent 1px);
+  background-size: calc(100% / 8) 100%;
+}
+.week-track .week-bar {
+  position: absolute; top: 3px; bottom: 3px; display: flex; align-items: center; justify-content: center;
+  min-width: 4px; min-height: 0; padding: 0; border-radius: 6px; overflow: hidden;
+  background: var(--accent); color: var(--on-accent); font-size: .78rem; font-weight: 500; cursor: grab;
+}
+.week-row.off .week-bar { background: var(--idle); }
+.week-track .week-bar[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; z-index: 1; }
+.week-track .week-bar:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.week-time { overflow: hidden; white-space: nowrap; text-overflow: clip; padding: 0 8px; pointer-events: none; }
+.week-handle { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; }
+.week-handle.start { left: 0; }
+.week-handle.end { right: 0; }
+.week-covered, .week-now, .week-empty { position: absolute; pointer-events: none; }
+.week-covered { top: 3px; bottom: 3px; border-radius: 6px; opacity: .75; background: repeating-linear-gradient(135deg, var(--surface) 0 3px, transparent 3px 7px); }
+.week-now { top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--warn); }
+.week-empty { left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: .8rem; }
+.week-panel { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-ctl); background: var(--surface-2); }
+.week-times { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.week-times label { display: grid; gap: 4px; font-weight: 500; }
+@media (hover: hover) { .week-track .week-bar:hover:not(:disabled) { background: var(--accent-hover); color: var(--on-accent); } }
 /* the unit stands inside the field, so fields with and without a unit are equally wide */
 .unit-input { position: relative; display: block; }
 .unit-input input { width: 100%; padding-right: 4em; }
@@ -387,13 +432,13 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .edges .unit-input output { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .edges-reset { margin-top: 12px; }
 details summary { cursor: pointer; color: var(--muted); margin: .25rem 0; min-height: var(--ctl-h); display: flex; align-items: center; }
-details:not(.advanced):not(.more) > summary { list-style: none; }
-details:not(.advanced):not(.more) > summary::-webkit-details-marker { display: none; }
-details:not(.advanced):not(.more) > summary::after {
+details:not(.fold):not(.more) > summary { list-style: none; }
+details:not(.fold):not(.more) > summary::-webkit-details-marker { display: none; }
+details:not(.fold):not(.more) > summary::after {
   content: "▸"; margin-left: auto; padding-left: 8px; color: var(--muted); font-size: .85em;
   transition: transform var(--dur) var(--ease);
 }
-details:not(.advanced):not(.more)[open] > summary::after { transform: rotate(90deg); }
+details:not(.fold):not(.more)[open] > summary::after { transform: rotate(90deg); }
 .howto { margin: 0 0 14px; }
 .webdav-help { margin: 0 0 8px; }
 .howto summary { color: var(--accent); font-weight: var(--fw); width: fit-content; }
@@ -474,7 +519,11 @@ details:not(.advanced):not(.more)[open] > summary::after { transform: rotate(90d
 .mix { list-style: none; padding: 0; margin: 0; }
 .mix li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .mix li:last-child { border-bottom: 0; }
-.mix .check { min-height: 36px; }
+.mix .check { min-height: 36px; display: flex; align-items: center; gap: 8px; }
+.mix .check a { color: inherit; }
+/* a source that is not ticked: grey, but its check box stays clear */
+.mix li.off .check a, .mix li.off .dot, .mix li.off .muted, .mix li.off .share,
+.mix li.off .mix-controls { opacity: .5; }
 .mix .share { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; font-weight: var(--fw); min-width: 4ch; text-align: right; }
 .mix .muted { grid-column: 1; font-size: .9em; }
 .mix-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
@@ -606,11 +655,11 @@ button.power:disabled { opacity: .8; }
 /* parts inside one card (system page): a line between them, a smaller heading */
 .card .sub { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 14px; }
 .card h3 { font-size: var(--fs); font-weight: var(--fw); margin: 0 0 18px; }
-details.advanced > summary { list-style: none; cursor: pointer; display: flex; align-items: center; min-height: 44px; }
-details.advanced > summary::-webkit-details-marker { display: none; }
-details.advanced > summary h2 { margin: 0; }
-details.advanced > summary::after { content: "+"; margin-left: auto; color: var(--muted); font-size: 1.4rem; }
-details.advanced[open] > summary::after { content: "–"; }
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; min-height: 44px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { margin: 0; }
+details.fold > summary::after { content: "+"; margin-left: auto; color: var(--muted); font-size: 1.4rem; }
+details.fold[open] > summary::after { content: "–"; }
 /* cache: used space as a meter, the empty button on the same line */
 .used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 14px; }
 /* meters look like the usage bars: no border, round ends, accent fill */
@@ -780,6 +829,8 @@ button.pill-btn .icon { width: 18px; height: 18px; }
 /* picture info settings: the fields of the text or of the QR code */
 fieldset.group { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset.group > legend { font-weight: var(--fw); color: var(--muted); margin-bottom: 8px; padding: 0; }
+/* Settings › Display: the switching on and off between two lines */
+fieldset.group.power { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0 0 6px; margin: 6px 0 16px; }
 /* the switch between picture info and QR code: a bar above the fields, then a line */
 [data-edit-toggle] { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 [data-edit-toggle]:not([hidden]) ~ fieldset.group > legend { display: none; }

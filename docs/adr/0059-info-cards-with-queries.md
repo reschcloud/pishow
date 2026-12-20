@@ -1,6 +1,6 @@
 # 0059 – Info cards with values from queries, like REST sensors of Home Assistant
 
-- Status: accepted
+- Status: accepted; the format and place of the card schedules superseded by 0072
 - Date: 2026-12-19
 
 ## Context

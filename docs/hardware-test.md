@@ -34,17 +34,19 @@ version and the result. A model that failed is not listed; its failure goes into
       change something on the server, next sync picks it up.
 - [ ] Cache: the source page shows "N of M pictures"; cached files are scaled to the
       screen (`identify` or file size); "Empty the cache of this picture source" works.
-      Same pictures in two sources appear only once; "Long unseen" order starts with
+      Same pictures in two sources appear only once; the "Long unseen" spotlight starts with
       pictures never or long not shown.
 - [ ] Immich and PhotoPrism: source with URL, API key/token and album lists pictures;
       test connection, sync and a shown picture work. Telegram: sending a photo to the
       bot from a configured chat adds it to Uploaded pictures.
-- [ ] Display schedule: weekday and weekend windows, a second window on the same day, and
-      night dimming at the set times.
+- [ ] Display schedule: different windows on two weekdays, a second window on the same day, a
+      window until 24:00 followed by one from 00:00 (no switch at midnight), and night dimming
+      at the set times. Info cards: the timeline on Settings › Info cards, a card higher in
+      the list covers one below it.
       Turn scaling off: new cache files keep the original size. Change JPEG quality: new
       scaled files change their size.
       Delete half of a remote folder: the next sync removes these pictures from the frame.
-- [ ] USB cache drive: plug in a stick, Settings › System › USB drive for the cache shows
+- [ ] USB cache drive: plug in a stick, Settings › System › Storage › USB drive for the cache shows
       maker, model and size; erase it (checkbox needed); it is mounted at
       `/media/pishow-cache` and the cache moves there. Pull it out: the frame keeps
       running on the card; plug it in again: mounted again. Reboot with it: mounted.
@@ -93,9 +95,13 @@ version and the result. A model that failed is not listed; its failure goes into
 - [ ] Forgotten password: `pishow-password.txt` on the boot partition from another
       computer; the new password works after boot; an empty file leads to `/setup`.
 - [ ] Power cut while the slideshow runs: the frame comes back by itself.
-- [ ] Name of the frame (Settings › System): shown beside "pishow" and in the browser tab.
-- [ ] Settings › System › "Written to the SD card": note the value per day after one day
-      (local folder only; remote folder with cache) in `docs/backlog.md`.
+- [ ] Name of the frame (Settings › System › Appearance): shown beside "pishow" and in the browser tab.
+- [ ] Settings › System › "Writes to the SD card": "Measuring" for the first 6 hours, then
+      "Normal" or "High" with the value per day; note it after one day (local folder only;
+      remote folder with cache) in `docs/backlog.md`.
+- [ ] Factory reset: "Reset" stays disabled until a settings backup is downloaded; after
+      it, the countdown and the question, then the Pi restarts with the sample pictures,
+      no saved WLAN (cable or setup network) and `/setup` asks for a new password.
 - [ ] Telegram: token from @BotFather, write to the bot, "Send test message" with an empty
       chat ID finds the chat and the message has the frame name in line 2. Switch off the
       WLAN of a WebDAV server: one ❌ after the next sync, one ✅ when it is back. After a

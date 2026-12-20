@@ -1,6 +1,6 @@
 # 0053 – Live view and the API without a token also over HTTP
 
-- Status: accepted
+- Status: accepted; the level “view” superseded by the switch of 0073
 - Date: 2026-12-19
 
 ## Context

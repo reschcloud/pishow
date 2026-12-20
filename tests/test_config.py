@@ -14,17 +14,16 @@ def test_defaults_when_file_missing(tmp_path):
 
 def test_invalid_values_fall_back_to_defaults(tmp_path):
     path = tmp_path / "c.toml"
-    path.write_text('[slideshow]\ninterval_s = "x"\norder = "nope"\nfit = "cover"\n')
+    path.write_text('[slideshow]\ninterval_s = "x"\nfit = "nope"\nweighted = "maybe"\n')
     cfg = config.load(path)
     assert cfg.slideshow.interval_s == 30
-    assert cfg.slideshow.order == "shuffle"
-    assert cfg.slideshow.fit == "cover"
+    assert cfg.slideshow.fit == "blur" and not cfg.slideshow.weighted
 
 
 def test_broken_toml_gives_defaults(tmp_path):
     path = tmp_path / "c.toml"
     path.write_text("[[[ not toml")
-    assert config.load(path).slideshow.order == "shuffle"
+    assert config.load(path).slideshow.interval_s == 30
 
 
 def test_tolerant_config_handles_wrong_section_types_and_nonfinite_integers(tmp_path):
@@ -59,8 +58,8 @@ def test_invalid_source_is_skipped():
 
 def test_strict_raises():
     with pytest.raises(config.ConfigError) as err:
-        config.from_dict({"display": {"schedule_weekdays": "25:00-07:00"}}, strict=True)
-    assert err.value.field == "display.schedule_weekdays"
+        config.from_dict({"display": {"schedule": "mon 25:00-07:00"}}, strict=True)
+    assert err.value.field == "display.schedule"
 
 
 def test_short_intervals_of_older_releases_become_the_minimum(tmp_path):
@@ -93,8 +92,48 @@ def test_older_picture_addresses_and_file_limits():
     assert config.from_dict({}).system.max_file_mb == 100
 
 
-def test_old_display_times_become_weekday_and_weekend_schedule():
+def test_old_display_times_become_a_week():
     cfg = config.from_dict({"display": {"on_time": "06:00", "off_time": "22:00"}})
-    assert cfg.display.schedule_weekdays == "06:00-22:00"
-    assert cfg.display.schedule_weekend == "06:00-22:00"
+    assert cfg.display.schedule == "mon-sun 06:00-22:00"
     assert cfg.display.dim_enabled is False
+
+
+def test_weekday_and_weekend_fields_become_a_week():
+    """Before ADR 0072: two fields; a window across midnight goes on the next morning."""
+    cfg = config.from_dict({
+        "display": {"schedule_weekdays": "07:00-12:00\n14:00-23:00",
+                    "schedule_weekend": "08:00-01:00"},
+        "cards": [{"id": "a", "name": "A", "text": "x", "schedule_weekdays": "00:00-00:00",
+                   "schedule_weekend": ""},
+                  {"id": "b", "name": "B", "text": "y"}]})
+    assert cfg.display.schedule == (
+        "mon 00:00-01:00 07:00-12:00 14:00-23:00\ntue-fri 07:00-12:00 14:00-23:00\n"
+        "sat 08:00-24:00\nsun 00:00-01:00 08:00-24:00")
+    assert cfg.cards[0].schedule == "mon-fri 00:00-24:00"
+    assert cfg.cards[1].schedule == config.Card().schedule
+    # a bad old field keeps the default instead of losing the display
+    cfg = config.from_dict({"display": {"schedule_weekdays": "7 bis 9"}})
+    assert cfg.display.schedule == config.Display().schedule
+
+
+def test_schedule_is_stored_in_its_shortest_form():
+    cfg = config.from_dict({"display": {"schedule": "fri 08:00-10:00 09:00-12:00\n"
+                                                    "mon-thu 08:00-12:00\nsat,sun 10:00-11:00"}})
+    assert cfg.display.schedule == "mon-fri 08:00-12:00\nsat-sun 10:00-11:00"
+
+
+def test_choices_of_older_releases_become_switches(tmp_path):
+    """Before 0.21: order, transition, mix and boosts were choices (ADR 0073)."""
+    path = tmp_path / "c.toml"
+    path.write_text('[slideshow]\norder = "newest"\ntransition = "none"\nmix = "weights"\n'
+                    'favorites = "normal"\nnew_pictures = "often"\n'
+                    '[companion]\npublic = "view"\nrecent_count = 50\n')
+    cfg = config.load(path)
+    assert cfg.slideshow.weighted and not cfg.slideshow.favorites and cfg.slideshow.new_pictures
+    assert not cfg.companion.public and cfg.companion.level == "off"
+    path.write_text('[slideshow]\nmix = "pictures"\nfavorites = "more"\n'
+                    '[companion]\npublic = "control"\n')
+    cfg = config.load(path)
+    assert not cfg.slideshow.weighted and cfg.slideshow.favorites
+    assert cfg.companion.public and cfg.companion.level == "control"
+    assert "order" not in cfg.to_dict()["slideshow"]

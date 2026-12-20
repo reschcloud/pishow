@@ -425,8 +425,13 @@
       event.preventDefault();
       return;
     }
-    // a download form answers with a file: the page stays, so leave its buttons alone
-    if (form.hasAttribute("data-download")) return;
+    // a download form answers with a file: the page stays, so leave its buttons alone;
+    // a settings backup allows the factory reset (the server checks it again, ADR 0074)
+    if (form.hasAttribute("data-download")) {
+      document.querySelectorAll("[data-needs-backup]").forEach(function (b) { b.disabled = false; });
+      document.querySelectorAll("[data-backup-hint]").forEach(function (p) { p.hidden = true; });
+      return;
+    }
     if (reloads) {
       dirty = [];  // sent, or given up above
       keepPlace();
@@ -510,6 +515,17 @@
     unbusyAll();
     if (live) startWait();
   });
+
+  // a link to a card that is folded (Settings › System): open it
+  function openTarget() {
+    var id = "";
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
+    var el = id && document.getElementById(id);
+    var fold = el && el.closest("details");
+    if (fold && !fold.open) { fold.open = true; el.scrollIntoView(); }
+  }
+  openTarget();
+  window.addEventListener("hashchange", openTarget);
 
   // fields that only matter for some choices: data-show-when="name=value&other=a|b".
   // Without JavaScript all fields stay visible and the server ignores what does not apply.
@@ -1305,9 +1321,9 @@
     var defaults = reset ? JSON.parse(reset.getAttribute("data-mix-reset")) : null;
     var syncReset = function () {
       if (!reset || !defaults) return;
-      var same = ["mix", "favorites", "new_pictures"].every(function (name) {
+      var same = ["weighted", "favorites", "new_pictures"].every(function (name) {
         var el = form.querySelector("[name='" + name + "']");
-        return !el || el.value === String(defaults[name]);
+        return !el || el.checked === !!defaults[name];
       });
       if (same) {
         same = rows.every(function (r) {
@@ -1319,8 +1335,11 @@
       reset.hidden = same;
     };
     var update = function () {
-      var order = form.querySelector("[name=order]"), mix = form.querySelector("[name=mix]");
-      var weighted = order && mix && order.value === "shuffle" && mix.value === "weights";
+      var switchEl = form.querySelector("[name=weighted]");
+      var weighted = !!(switchEl && switchEl.checked);
+      rows.forEach(function (r) {  // a source that is not ticked is grey
+        r.classList.toggle("off", !r.querySelector("[name=sources]").checked);
+      });
       var active = rows.filter(function (r) {
         return +r.getAttribute("data-count") > 0 && r.querySelector("[name=sources]").checked;
       });
@@ -1366,12 +1385,12 @@
       reset.addEventListener("click", function () {
         var setValue = function (name, value) {
           var el = form.querySelector("[name='" + name + "']");
-          if (!el || el.value === String(value)) return;
-          el.value = String(value);
+          if (!el || el.checked === !!value) return;
+          el.checked = !!value;
           el.dispatchEvent(new Event("input", { bubbles: true }));
           el.dispatchEvent(new Event("change", { bubbles: true }));
         };
-        setValue("mix", defaults.mix);
+        setValue("weighted", defaults.weighted);
         setValue("favorites", defaults.favorites);
         setValue("new_pictures", defaults.new_pictures);
         rows.forEach(function (r) {
@@ -1391,6 +1410,430 @@
         update();
       });
     }
+  });
+
+  // Weekly schedules (ADR 0072): a timeline over text fields like "mon-fri 07:00-23:00".
+  // data-week="days": one schedule, a row per day. data-week="rows": several schedules
+  // (the info cards), a row per schedule for the day of the chosen tab; a card higher in
+  // the list covers the ones below it. Without JavaScript, or when a text does not fit,
+  // the text fields stay.
+  var WEEK_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  var DAY_MIN = 1440, SNAP = 15;
+  function weekMerge(list) {
+    var out = [];
+    list.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).forEach(function (w) {
+      var last = out[out.length - 1];
+      if (last && w[0] <= last[1]) last[1] = Math.max(last[1], w[1]);
+      else out.push([w[0], w[1]]);
+    });
+    return out;
+  }
+  function weekParse(text) {
+    var week = [[], [], [], [], [], [], []];
+    var lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var parts = lines[i].trim().split(/\s+/);
+      if (!parts[0]) continue;
+      var days = [];
+      var specs = parts[0].toLowerCase().split(",");
+      for (var j = 0; j < specs.length; j++) {
+        var ab = specs[j].split("-");
+        var a = WEEK_KEYS.indexOf(ab[0]), b = WEEK_KEYS.indexOf(ab.length > 1 ? ab[1] : ab[0]);
+        if (ab.length > 2 || a < 0 || b < a) return null;
+        for (var d = a; d <= b; d++) days.push(d);
+      }
+      for (var k = 1; k < parts.length; k++) {
+        var m = /^(\d\d):(\d\d)-(\d\d):(\d\d)$/.exec(parts[k]);
+        if (!m || +m[1] > 23 || +m[2] > 59 || +m[4] > 59) return null;
+        var s = +m[1] * 60 + +m[2], e = +m[3] * 60 + +m[4];
+        if (e > DAY_MIN || s >= e) return null;
+        days.forEach(function (day) { week[day].push([s, e]); });
+      }
+    }
+    return week.map(weekMerge);
+  }
+  function hhmm(min) {
+    return ("0" + Math.floor(min / 60)).slice(-2) + ":" + ("0" + (min % 60)).slice(-2);
+  }
+  function span(w) { return hhmm(w[0]) + "–" + hhmm(w[1]); }
+  function weekFormat(week) {  // the same text as schedule.format_week on the server
+    var lines = [];
+    var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+    for (var d = 0; d < 7;) {
+      var last = d;
+      while (last < 6 && same(week[last + 1], week[d])) last++;
+      if (week[d].length) {
+        lines.push([d === last ? WEEK_KEYS[d] : WEEK_KEYS[d] + "-" + WEEK_KEYS[last]].concat(
+          week[d].map(function (w) { return hhmm(w[0]) + "-" + hhmm(w[1]); })).join(" "));
+      }
+      d = last + 1;
+    }
+    return lines.join("\n");
+  }
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  }
+  document.querySelectorAll("[data-week]").forEach(function (root, rootIndex) {
+    var W = JSON.parse(root.getAttribute("data-week-text"));
+    var byRows = root.getAttribute("data-week") === "rows";
+    var inputs = Array.prototype.slice.call(root.querySelectorAll("textarea[data-week-input]"));
+    var weeks = inputs.map(function (input) { return weekParse(input.value); });
+    if (!inputs.length || weeks.indexOf(null) >= 0) return;
+    var dayNames = W.days.split(","), dayLong = W.daysLong.split(",");
+    var now = new Date();
+    var today = (now.getDay() + 6) % 7, nowMin = now.getHours() * 60 + now.getMinutes();
+    var shownDay = today;
+    var sel = null;  // the chosen window: {i: schedule, d: day, w: index}
+    function iconOf(name) {
+      var tpl = root.querySelector("template[data-week-icon='" + name + "']");
+      return tpl ? tpl.content.cloneNode(true) : document.createTextNode("");
+    }
+    function iconButton(name, label, cls) {  // icon-only buttons name it in aria-label
+      var b = el("button", cls || "");
+      b.type = "button";
+      b.appendChild(iconOf(name));
+      if (/icon-only/.test(cls || "")) b.setAttribute("aria-label", label);
+      else b.appendChild(el("span", "", label));
+      return b;
+    }
+    function commit(i) {
+      inputs[i].value = weekFormat(weeks[i]);
+      inputs[i].dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    function off(i) { return inputs[i].hasAttribute("data-week-off"); }
+    function rowName(i, d) {
+      return byRows ? inputs[i].getAttribute("data-week-label") + ", " + dayLong[d] : dayLong[d];
+    }
+    function select(i, d, start) {  // the window of day d that holds minute start
+      var list = weeks[i][d];
+      for (var w = 0; w < list.length; w++) {
+        if (list[w][0] <= start && start < list[w][1]) { sel = { i: i, d: d, w: w }; return; }
+      }
+      sel = null;
+    }
+
+    // the parts that stay: tabs (rows only), the axis, the rows, a hint and the panel
+    var ui = el("div", "week-ui");
+    var tabs = null;
+    if (byRows) {
+      tabs = el("fieldset", "segmented week-tabs");
+      tabs.appendChild(el("legend", "", W.day));
+      var track = el("div", "segmented-track");
+      dayNames.forEach(function (name, d) {
+        var label = el("label");
+        var radio = el("input");
+        radio.type = "radio";
+        radio.name = "week-day-" + rootIndex;
+        radio.setAttribute("form", "week-none");  // not part of the form, not sent
+        radio.checked = d === shownDay;
+        radio.setAttribute("aria-label", dayLong[d]);
+        radio.addEventListener("change", function () { shownDay = d; sel = null; draw(); });
+        label.appendChild(radio);
+        label.appendChild(el("span", "", name));
+        track.appendChild(label);
+      });
+      tabs.appendChild(track);
+      ui.appendChild(tabs);
+    }
+    var grid = el("div", "week-grid");
+    grid.setAttribute("role", "group");
+    var axis = el("div", "week-axis");
+    axis.setAttribute("aria-hidden", "true");
+    [0, 6, 12, 18, 24].forEach(function (h) {
+      var tick = el("span", "", String(h));
+      tick.style.left = (h / 24 * 100) + "%";
+      axis.appendChild(tick);
+    });
+    ui.appendChild(axis);
+    ui.appendChild(grid);
+    ui.appendChild(el("p", "help", W.hint));
+    var panel = el("div", "week-panel");
+    ui.appendChild(panel);
+    root.appendChild(ui);
+    inputs.forEach(function (input) {
+      (byRows ? input.closest(".week-source") : input).hidden = true;
+    });
+    var label = byRows ? null : document.querySelector("label[for='" + inputs[0].id + "']");
+    if (label) {
+      label.id = label.id || "l-" + inputs[0].id;
+      grid.setAttribute("aria-labelledby", label.id);
+      label.removeAttribute("for");
+    }
+
+    function covered(i, d) {  // what the enabled cards above i show on day d
+      var above = [];
+      for (var k = 0; k < i; k++) if (!off(k)) above = above.concat(weeks[k][d]);
+      return weekMerge(above);
+    }
+    function place(node, a, b) {
+      node.style.left = (a / DAY_MIN * 100) + "%";
+      node.style.width = ((b - a) / DAY_MIN * 100) + "%";
+    }
+    function drawRow(i, d) {
+      var row = el("div", "week-row" + (byRows && off(i) ? " off" : ""));
+      var name = byRows ? inputs[i].getAttribute("data-week-label") : dayNames[d];
+      var head = el("span", "week-label", name);
+      if (byRows && off(i)) head.appendChild(el("span", "muted", " · " + W.off));
+      row.appendChild(head);
+      var lane = el("div", "week-track");
+      lane.setAttribute("role", "group");
+      lane.setAttribute("aria-label", rowName(i, d));
+      var list = weeks[i][d];
+      list.forEach(function (w, index) {
+        var bar = el("button", "week-bar");
+        bar.type = "button";
+        bar.setAttribute("data-w", index);
+        bar.setAttribute("aria-label", rowName(i, d) + ": " + span(w));
+        bar.title = span(w);
+        bar.setAttribute("aria-pressed", String(!!sel && sel.i === i && sel.d === d && sel.w === index));
+        bar.appendChild(el("span", "week-handle start"));
+        bar.appendChild(el("span", "week-time", span(w)));
+        bar.appendChild(el("span", "week-handle end"));
+        place(bar, w[0], w[1]);
+        lane.appendChild(bar);
+      });
+      if (byRows && !off(i)) {
+        covered(i, d).forEach(function (c) {
+          list.forEach(function (w) {
+            var a = Math.max(c[0], w[0]), b = Math.min(c[1], w[1]);
+            if (a >= b) return;
+            var part = el("span", "week-covered");
+            part.title = W.covered;
+            place(part, a, b);
+            lane.appendChild(part);
+          });
+        });
+      }
+      if (!list.length) lane.appendChild(el("span", "week-empty", W.none));
+      if (d === today) {
+        var line = el("span", "week-now");
+        line.style.left = (nowMin / DAY_MIN * 100) + "%";
+        lane.appendChild(line);
+      }
+      attach(lane, i, d);
+      row.appendChild(lane);
+      var add = iconButton("add", W.add, "ghost icon-only week-add");
+      add.title = W.add;
+      add.setAttribute("aria-label", W.add + ": " + rowName(i, d));
+      add.addEventListener("click", function () { addWindow(i, d); });
+      row.appendChild(add);
+      return row;
+    }
+    function draw() {
+      grid.textContent = "";
+      if (byRows) inputs.forEach(function (_input, i) { grid.appendChild(drawRow(i, shownDay)); });
+      else for (var d = 0; d < 7; d++) grid.appendChild(drawRow(0, d));
+      fitTimes();
+      drawPanel();
+    }
+    function fitTimes() {  // a window too narrow for its times shows none (title has them)
+      grid.querySelectorAll(".week-time").forEach(function (text) {
+        text.hidden = false;
+        text.hidden = text.scrollWidth > text.parentNode.clientWidth;
+      });
+    }
+    window.addEventListener("resize", fitTimes);
+    function addWindow(i, d) {  // into the largest free time of the day
+      var list = weeks[i][d];
+      var start = list.length ? 0 : 8 * 60, end = list.length ? 0 : 20 * 60;
+      if (list.length) {
+        var from = 0;
+        list.concat([[DAY_MIN, DAY_MIN]]).forEach(function (w) {
+          if (w[0] - from > end - start) { start = from; end = w[0]; }
+          from = w[1];
+        });
+        if (end - start < SNAP) return;
+        if (end - start > 120) { var mid = Math.round((start + end) / 2 / SNAP) * SNAP; start = mid - 60; end = mid + 60; }
+      }
+      list.push([start, end]);
+      weeks[i][d] = weekMerge(list);
+      select(i, d, start);
+      commit(i);
+      draw();
+      focusSelected();
+    }
+    function focusSelected() {
+      var bar = grid.querySelector(".week-bar[aria-pressed='true']");
+      if (bar) bar.focus();
+    }
+
+    // drag on a free part: a new window; drag a window: move it; drag its edge: resize
+    function attach(lane, i, d) {
+      lane.addEventListener("pointerdown", function (ev) {
+        if (ev.button !== 0) return;
+        var rect = lane.getBoundingClientRect();
+        var at = function (x, round) {
+          var m = (x - rect.left) / rect.width * DAY_MIN / SNAP;
+          return Math.min(DAY_MIN, Math.max(0, (round ? Math.round(m) : Math.floor(m)) * SNAP));
+        };
+        var before = weeks[i][d].map(function (w) { return w.slice(); });
+        var bar = ev.target.closest(".week-bar");
+        var handle = ev.target.closest(".week-handle");
+        var drag;
+        if (bar) {
+          var index = +bar.getAttribute("data-w");
+          var w = weeks[i][d][index];
+          drag = { w: index, kind: handle ? (handle.classList.contains("start") ? "start" : "end") : "move",
+                   origin: at(ev.clientX, true), s: w[0], e: w[1] };
+        } else {
+          var m0 = at(ev.clientX, false);
+          weeks[i][d].push([m0, m0]);
+          drag = { w: weeks[i][d].length - 1, kind: "create", origin: m0, s: m0, e: m0 };
+        }
+        var live = bar;  // the bar that follows the pointer; drawn anew at the end
+        if (!live) {
+          live = el("span", "week-bar");
+          live.appendChild(el("span", "week-time"));
+          lane.appendChild(live);
+        }
+        var startX = ev.clientX, moved = false;
+        lane.setPointerCapture(ev.pointerId);
+        ev.preventDefault();
+        function onMove(e) {
+          if (Math.abs(e.clientX - startX) > 4) moved = true;
+          if (!moved) return;
+          var m = at(e.clientX, true), delta = m - drag.origin, list = weeks[i][d], w;
+          if (drag.kind === "move") {
+            var len = drag.e - drag.s, s = Math.min(DAY_MIN - len, Math.max(0, drag.s + delta));
+            w = [s, s + len];
+          } else if (drag.kind === "start") {
+            w = [Math.max(0, Math.min(drag.e - SNAP, drag.s + delta)), drag.e];
+          } else if (drag.kind === "end") {
+            w = [drag.s, Math.min(DAY_MIN, Math.max(drag.s + SNAP, drag.e + delta))];
+          } else {
+            w = [Math.min(drag.origin, m), Math.max(drag.origin, m)];
+          }
+          list[drag.w] = w;
+          place(live, w[0], w[1]);
+          var text = live.querySelector(".week-time");
+          text.textContent = span(w);
+          text.hidden = false;
+          text.hidden = text.scrollWidth > live.clientWidth;
+        }
+        function finish(cancel) {
+          lane.removeEventListener("pointermove", onMove);
+          lane.removeEventListener("pointerup", onUp);
+          lane.removeEventListener("pointercancel", onCancel);
+          var list = weeks[i][d];
+          if (cancel) {
+            weeks[i][d] = before;
+            draw();
+            return;
+          }
+          if (!moved && drag.kind !== "create") {  // a click chooses the window
+            var chosen = sel && sel.i === i && sel.d === d && sel.w === drag.w;
+            sel = chosen ? null : { i: i, d: d, w: drag.w };
+            draw();
+            focusSelected();
+            return;
+          }
+          var w = list[drag.w];
+          if (drag.kind === "create") {  // a click: one hour; a short drag: 15 min
+            if (!moved) w = [Math.min(drag.origin, DAY_MIN - 60), Math.min(drag.origin, DAY_MIN - 60) + 60];
+            else if (w[1] - w[0] < SNAP) w = [Math.min(w[0], DAY_MIN - SNAP), Math.min(w[0], DAY_MIN - SNAP) + SNAP];
+            list[drag.w] = w;
+          }
+          weeks[i][d] = weekMerge(list);
+          select(i, d, w[0]);
+          commit(i);
+          draw();
+          focusSelected();
+        }
+        function onUp() { finish(false); }
+        function onCancel() { finish(true); }
+        lane.addEventListener("pointermove", onMove);
+        lane.addEventListener("pointerup", onUp);
+        lane.addEventListener("pointercancel", onCancel);
+      });
+      lane.addEventListener("click", function (ev) {  // Enter or Space chooses a window
+        var bar = ev.target.closest(".week-bar");
+        if (!bar || ev.detail !== 0) return;
+        var index = +bar.getAttribute("data-w");
+        var chosen = sel && sel.i === i && sel.d === d && sel.w === index;
+        sel = chosen ? null : { i: i, d: d, w: index };
+        draw();
+        focusSelected();
+        if (chosen) grid.querySelectorAll(".week-track")[byRows ? i : d].querySelectorAll(".week-bar")[index].focus();
+      });
+      // keys on a chosen window: arrows move it by 15 min, with Shift they move its end
+      lane.addEventListener("keydown", function (ev) {
+        var bar = ev.target.closest(".week-bar");
+        if (!bar || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+        var index = +bar.getAttribute("data-w"), list = weeks[i][d], w = list[index];
+        var step = ev.key === "ArrowLeft" ? -SNAP : SNAP;
+        if (ev.shiftKey) w = [w[0], Math.min(DAY_MIN, Math.max(w[0] + SNAP, w[1] + step))];
+        else if (w[0] + step >= 0 && w[1] + step <= DAY_MIN) w = [w[0] + step, w[1] + step];
+        list[index] = w;
+        weeks[i][d] = weekMerge(list);
+        select(i, d, w[0]);
+        commit(i);
+        draw();
+        focusSelected();
+        ev.preventDefault();
+      });
+    }
+
+    // the chosen window: its times as fields, copy it to other days, delete it
+    function drawPanel() {
+      panel.textContent = "";
+      var w = sel && weeks[sel.i][sel.d][sel.w];
+      panel.hidden = !w;
+      if (!w) return;
+      var i = sel.i, d = sel.d;
+      panel.appendChild(el("strong", "", rowName(i, d)));
+      var times = el("div", "week-times");
+      var fields = [W.start, W.end].map(function (text, k) {
+        var lab = el("label", "", text);
+        var input = el("input");
+        input.type = "time";
+        input.value = hhmm(k && w[1] === DAY_MIN ? 0 : w[k]);
+        input.setAttribute("autocomplete", "off");
+        lab.appendChild(input);
+        times.appendChild(lab);
+        return input;
+      });
+      panel.appendChild(times);
+      var change = function () {
+        var parts = fields.map(function (input) { return input.value.split(":"); });
+        var s = +parts[0][0] * 60 + +parts[0][1], e = +parts[1][0] * 60 + +parts[1][1];
+        if (e === 0) e = DAY_MIN;  // 00:00 as the end: midnight
+        var ok = fields[0].value && fields[1].value && s < e;
+        fields[1].setCustomValidity(ok ? "" : W.end);
+        if (!ok) return;
+        var list = weeks[i][d];
+        list[sel.w] = [s, e];
+        weeks[i][d] = weekMerge(list);
+        select(i, d, s);
+        commit(i);
+        draw();
+      };
+      fields.forEach(function (input) { input.addEventListener("change", change); });
+      var actions = el("div", "actions");
+      [[W.workdays, [0, 1, 2, 3, 4]], [W.all, [0, 1, 2, 3, 4, 5, 6]]].forEach(function (copy) {
+        var b = iconButton("copy", copy[0]);
+        b.addEventListener("click", function () {
+          var win = weeks[i][d][sel.w];
+          copy[1].forEach(function (day) { weeks[i][day] = weekMerge(weeks[i][day].concat([win.slice()])); });
+          select(i, d, win[0]);
+          commit(i);
+          draw();
+        });
+        actions.appendChild(b);
+      });
+      var del = iconButton("delete", W.remove, "ghost");
+      del.addEventListener("click", function () {
+        weeks[i][d].splice(sel.w, 1);
+        sel = null;
+        commit(i);
+        draw();
+      });
+      actions.appendChild(del);
+      panel.appendChild(actions);
+    }
+    draw();
   });
 
   // Save buttons work only when the form has changes. A form that came back with errors

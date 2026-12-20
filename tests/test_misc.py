@@ -47,28 +47,34 @@ def test_schedule():
     assert schedule.wanted_on(time(3), "07:00", "07:00")
 
 
-def test_extended_schedule_with_weekdays_and_windows():
+def test_week_with_a_line_per_day_and_several_windows():
     from datetime import datetime
 
     from pishow import schedule
 
-    assert schedule.parse_windows("07:00-12:00\n14:00-23:00") == [
-        (time(7), time(12)), (time(14), time(23))]
-    with pytest.raises(ValueError):
-        schedule.parse_windows("07:00")
+    week = "mon-fri 07:00-12:00 14:00-23:00\nsat 08:00-24:00\nsun 00:00-02:00"
+    assert schedule.parse_week(week)[6] == [(0, 120)]
+    for bad in ("mon 07:00", "mon 12:00-07:00", "son 07:00-08:00", "fri-mon 07:00-08:00",
+                "mon 07:00-24:30", "mon 24:00-24:00", "mon-tue-wed 07:00-08:00"):
+        with pytest.raises(ValueError):
+            schedule.parse_week(bad)
+    assert schedule.parse_week("") == [[]] * 7  # off every day
     friday, saturday, monday = (datetime(2026, 12, 18, 12, 0), datetime(2026, 12, 19, 12, 0),
                                datetime(2026, 12, 21, 12, 0))
-    weekdays, weekend = "07:00-12:00\n14:00-23:00", "08:00-23:00"
-    assert not schedule.wanted_on_schedule(friday, weekdays, weekend)  # gap 12-14
-    assert schedule.wanted_on_schedule(saturday, weekdays, weekend)
-    assert schedule.wanted_on_schedule(monday.replace(hour=10), weekdays, weekend)
-    # a cross-midnight window on Sunday stays on Monday after midnight
-    assert schedule.wanted_on_schedule(datetime(2026, 12, 21, 0, 30), weekdays,
-                                       "08:00-02:00")
-    assert not schedule.wanted_on_schedule(datetime(2026, 12, 21, 2, 30), weekdays,
-                                           "08:00-02:00")
-    assert schedule.wanted_on_schedule(datetime(2026, 12, 21, 0, 30),
-                                       "07:00-23:00", "20:00-02:00")
+    assert not schedule.wanted_on_week(friday, week)  # gap 12-14
+    assert schedule.wanted_on_week(saturday, week)
+    assert schedule.wanted_on_week(monday.replace(hour=10), week)
+    # Saturday until midnight and Sunday after it: on across midnight
+    assert schedule.wanted_on_week(datetime(2026, 12, 19, 23, 59), week)
+    assert schedule.wanted_on_week(datetime(2026, 12, 20, 0, 30), week)
+    assert not schedule.wanted_on_week(datetime(2026, 12, 20, 2, 30), week)
+    assert schedule.next_on_week(datetime(2026, 12, 20, 2, 30), week) == datetime(
+        2026, 12, 21, 7, 0)
+    assert schedule.next_on_week(friday, "") is None
+    # the shortest text: equal neighbours share a line, overlaps merge
+    assert schedule.normalize("tue 08:00-09:00\nmon 08:00-08:30 08:15-09:00\n"
+                              "wed,fri 10:00-11:00") == (
+        "mon-tue 08:00-09:00\nwed 10:00-11:00\nfri 10:00-11:00")
 
 
 def test_password_hash():
@@ -285,16 +291,18 @@ def test_sleep_seconds():
 
     night = datetime(2026, 12, 16, 23, 30)
     # off 23:00–07:00: sleep until 07:00
-    assert schedule.sleep_seconds(night, "07:00", "23:00") == 7.5 * 3600
-    assert schedule.sleep_seconds(datetime(2026, 12, 16, 12, 0), "07:00", "23:00") is None
+    week = "mon-fri 07:00-23:00\nsat-sun 08:00-23:00"
+    assert schedule.sleep_seconds_week(night, week) == 7.5 * 3600
+    assert schedule.sleep_seconds_week(datetime(2026, 12, 16, 12, 0), week) is None
     # the update window wakes it earlier and keeps it awake while it lasts
-    assert schedule.sleep_seconds(night, "07:00", "23:00", ("03:00", "05:00")) == 3.5 * 3600
-    assert schedule.sleep_seconds(datetime(2026, 12, 17, 4, 0), "07:00", "23:00",
-                                  ("03:00", "05:00")) is None
-    # not worth it a few minutes before the on time; equal times: never off
-    assert schedule.sleep_seconds(datetime(2026, 12, 17, 6, 57), "07:00", "23:00") is None
-    assert schedule.sleep_seconds(night, "07:00", "07:00") is None
-    assert schedule.sleep_seconds_schedule(night, "07:00-23:00", "08:00-23:00") == 7.5 * 3600
+    assert schedule.sleep_seconds_week(night, week, ("03:00", "05:00")) == 3.5 * 3600
+    assert schedule.sleep_seconds_week(datetime(2026, 12, 17, 4, 0), week,
+                                       ("03:00", "05:00")) is None
+    # not worth it a few minutes before the on time; on all day: never off
+    assert schedule.sleep_seconds_week(datetime(2026, 12, 17, 6, 57), week) is None
+    assert schedule.sleep_seconds_week(night, "mon-sun 00:00-24:00") is None
+    # Friday night to Saturday 08:00
+    assert schedule.sleep_seconds_week(datetime(2026, 12, 18, 23, 30), week) == 8.5 * 3600
 
 
 def test_suspend_available_and_helper_call(monkeypatch, tmp_path):

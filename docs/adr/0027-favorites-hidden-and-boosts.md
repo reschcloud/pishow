@@ -1,6 +1,6 @@
 # 0027 – Favorites, hidden pictures, and new pictures more often
 
-- Status: accepted; the part on hidden pictures superseded by 0035
+- Status: accepted; the part on hidden pictures superseded by 0035; the levels of the boosts superseded by a switch in 0073
 - Date: 2026-12-17
 
 ## Context
