@@ -10,6 +10,8 @@ path = [
   "**/*.md",
   "docs/release-notes/*.template",
   "docs/screenshots/**",
+  # 3D models of the parts list
+  "hardware/**",
   "**/*.json",
   "**/*.png",
   "**/*.svg",

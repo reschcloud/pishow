@@ -39,6 +39,23 @@ interface and REST API to set it up and to control it from your phone.
 - **Runs without attention** – self-updates with rollback, notifications by Telegram,
   load charts and a check of the writes to the SD card, REST API for scripts.
 
+## Parts list
+
+A frame with a Pi Zero 2 W behind the screen in an IKEA frame, for about 125 € (prices
+of December 2026, Austria and Germany):
+
+| Part | Price | Example |
+|---|---|---|
+| Picture frame IKEA VÄSTANHED | 5 € | [IKEA](https://www.ikea.com/at/de/p/vaestanhed-bilderrahmen-weiss-40479216/) |
+| Raspberry Pi Zero 2 W | 40 € | [Amazon](https://www.amazon.de/dp/B09KLVX4RT) |
+| Screen, 7", 1024 × 600 | 50 € | [Amazon](https://www.amazon.de/dp/B076J8ZWFF) |
+| HDMI cable | 6 € | [Amazon](https://www.amazon.de/dp/B0DPSHG187) |
+| HDMI adapter, U-shaped 180° (optional) | 6 € | [Amazon](https://www.amazon.de/dp/B0C9DV6ZS7) |
+| Micro USB to micro USB cable, Pi to screen | 5 € | [Amazon](https://www.amazon.de/dp/B09GKQMCPN) |
+| USB-C to micro USB cable, power supply to Pi | 7 € | [Amazon](https://www.amazon.de/dp/B0DJ1666J8) |
+| USB-C power supply | 6 € | [Amazon](https://www.amazon.de/dp/B0FBGDXHMP) |
+| 3D-printed mounting plate | | [hardware/](hardware/) |
+
 ## Quickstart
 
 You need a Raspberry Pi (Zero 2 W, 3, 4, 5, 400/500; Zero W and Pi 1 work, more slowly)
