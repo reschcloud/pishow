@@ -34,7 +34,7 @@
     <p class="help">{{ t(k ~ '_note') }}</p>
   </details>
   {% endif %}
-  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password, variant=src.type, options=drives if f.name == 'path' and src.type == 'local' else [], show_when='directory=nps|windy' if src.type == 'webcams' and f.name == 'password' else '') }}{% endfor %}
+  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password, variant=src.type, options=drives if f.name == 'path' and src.type == 'local' else [], show_when='directory=nps|windy|trafikverket' if src.type == 'webcams' and f.name == 'password' else '') }}{% endfor %}
   {% if src.type == 'local' and drives %}<p class="help">{{ t('drives_found') }} {% for d in drives %}<code>{{ d }}</code> {% endfor %}</p>{% endif %}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>

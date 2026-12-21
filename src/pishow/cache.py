@@ -932,7 +932,8 @@ def apply_webcams(conn: sqlite3.Connection, paths: Paths, src: Source, cams: Ite
     with conn:
         for cam in cams:
             row = rows.get(cam.relpath)
-            want = (cam.title, cam.place or None, cam.lat, cam.lon, credit, cam.keywords or None)
+            want = (cam.title, cam.place or None, cam.lat, cam.lon, cam.credit or credit,
+                    cam.keywords or None)
             if row is not None and tuple(row)[2:] != want:
                 conn.execute("UPDATE images SET title = ?, place = ?, gps_lat = ?, "
                              "gps_lon = ?, artist = ?, keywords = ? WHERE id = ?",

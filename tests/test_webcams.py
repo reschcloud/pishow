@@ -54,6 +54,40 @@ ANSWERS = {
         {"id": "AQ", "title": "Air", "status": "Active", "isStreaming": False,
          "url": "https://www.nps.gov/subjects/air/webcams.htm?site=yose"},
     ]},
+    "trafikverket": {"RESPONSE": {"RESULT": [{"Camera": [
+        {"Id": "SE_1", "Name": "Falutorget Norra", "Type": "Trafikflödeskamera",
+         "HasFullSizePhoto": True, "Geometry": {"WGS84": "POINT (11.98 57.71)"},
+         "PhotoUrl": "https://api.trafikinfo.trafikverket.se/v2/Images/data/"
+                     "road.infrastructure.camera/TrafficFlowCamera_39636048.jpg"},
+        {"Id": "SE_2", "Name": "Small", "HasFullSizePhoto": False,
+         "PhotoUrl": "https://api.trafikinfo.trafikverket.se/v2/Images/x/Small_1.jpg"},
+    ]}]}},
+    "chmi": [{"name": "Sněžka", "name2": "Snezka", "file": "snezka", "lat": "50.73",
+              "lon": "15.74", "vyska": "1603"}],
+    "meteogalicia": {"listaCamaras": [
+        {"identificador": 10901, "nomeCamara": "Burela", "concello": "Burela",
+         "provincia": "Lugo", "lat": 43.6, "lon": -7.3, "imaxeCamara":
+         "https://www.meteogalicia.gal/datosred/camaras/MeteoGalicia/Burela/ultima.jpg"},
+        {"nomeCamara": "Elsewhere", "imaxeCamara": "https://example.org/x/ultima.jpg"}]},
+    "opendatahub": {"Items": [
+        {"Id": "DSS_1", "Active": True, "Source": "dss", "Webcamname": {"de": "Seceda"},
+         "Webcamurl": "https://panodata.panomax.com/cams/1/seceda.jpg",
+         "GpsInfo": [{"Latitude": 46.6, "Longitude": 11.7, "Altitude": 2500.0}],
+         "LicenseInfo": {"License": "CC0", "LicenseHolder": "https://www.dolomitisuperski.com"}},
+        {"Id": "FERATEL_1", "Active": True, "Source": "feratel", "Webcamname": {"de": "F"},
+         "Webcamurl": "https://x.org/a.jpg", "LicenseInfo": {"License": "CC0"}},
+        {"Id": "IDM_1", "Active": True, "Source": "idm", "Webcamname": {"de": "No licence"},
+         "Webcamurl": "https://x.org/b.jpg", "LicenseInfo": {}},
+        {"Id": "LTS_1", "Active": True, "Source": "lts", "Webcamname": {"de": "Page"},
+         "Webcamurl": "https://x.org/viewer?cam=1", "LicenseInfo": {"License": "CC0"}}]},
+    "arso": ('<?xml version="1.0" encoding="UTF-8"?><data><metData>'
+             "<domain_longTitle>Kredarica</domain_longTitle>"
+             "<domain_meteosiId>KREDA-ICA_</domain_meteosiId><domain_lat>46.38</domain_lat>"
+             "<domain_lon>13.85</domain_lon><domain_altitude>2513</domain_altitude>"
+             '<webcam view-direction="n">KREDA-ICA_dir/siwc_20261221-1200_KREDA-ICA_n.jpg'
+             '</webcam><webcam view-direction="sw">KREDA-ICA_dir/siwc_20261221-1200_'
+             "KREDA-ICA_sw.jpg</webcam></metData><metData>"
+             "<domain_meteosiId>NOCAM_</domain_meteosiId></metData></data>"),
 }
 
 
@@ -81,8 +115,12 @@ def windy_page(url):
 def answers(monkeypatch):
     asked: list[tuple[str, dict]] = []
 
-    def fake(url, headers=None, limit=webcams.MAX_LIST_BYTES):
-        asked.append((url, headers or {}))
+    def fake(url, headers=None, limit=webcams.MAX_LIST_BYTES, data=None):
+        asked.append((url, {**(headers or {}), **({"body": data.decode()} if data else {})}))
+        if url == webcams.PICTURES["opendatahub"].format(id="DSS_1"):
+            return json.dumps(ANSWERS["opendatahub"]["Items"][0]).encode()
+        if url == webcams.PICTURES["arso"].format(id="KREDA-ICA"):
+            return ANSWERS["arso"].encode()
         if "view.htm" in url:
             return (b'<div><img alt="" class="Multimedia__Webcam" id="webcamRefreshImage" '
                     b'src="https&#x3a;&#x2f;&#x2f;www.nps.gov&#x2f;webcams-yose&#x2f;hd.jpg" />')
@@ -109,7 +147,9 @@ def source(directory, **kw):
 @pytest.mark.parametrize(("directory", "ids"), [
     ("fotowebcam", ["garda"]), ("vegvesen", ["1429020_1"]),
     ("digitraffic", ["C0150401", "C0150402"]), ("hpwren", ["mlo-n-mobo-c"]),
-    ("nps", ["ABC-1"])])
+    ("nps", ["ABC-1"]), ("trafikverket", ["TrafficFlowCamera_39636048"]),
+    ("chmi", ["snezka"]), ("meteogalicia", ["Burela"]), ("opendatahub", ["DSS_1"]),
+    ("arso", ["KREDA-ICA_n", "KREDA-ICA_sw"])])
 def test_each_directory_lists_its_open_cameras(answers, directory, ids):
     cams = webcams.list_cameras(source(directory), None)
     assert [c.id for c in cams] == ids
@@ -179,6 +219,48 @@ def test_windy_pages_through_the_list_and_asks_each_picture_with_the_key(answers
     monkeypatch.setattr(webcams, "_key", lambda src, paths: "")
     with pytest.raises(webcams.WebcamError, match="HTTP 401"):
         webcams.list_cameras(src, None)
+
+
+def test_the_new_directories_name_places_credits_and_pictures(answers, monkeypatch):
+    swe = webcams.list_cameras(source("trafikverket"), None)[0]
+    assert (swe.lat, swe.lon, swe.keywords) == (57.71, 11.98, "Trafikflödeskamera")
+    body = next(h["body"] for url, h in answers if url == webcams.LISTS["trafikverket"])
+    assert 'authenticationkey="KEY"' in body and "<EQ name=\"Active\" value=\"true\"/>" in body
+    assert webcams.picture_url(source("trafikverket"), swe.relpath).endswith(
+        "/road.infrastructure.camera/TrafficFlowCamera_39636048_fullsize.jpg")
+    monkeypatch.setattr(webcams, "_key", lambda src, paths: 'a"b')  # escaped, not broken
+    webcams.list_cameras(source("trafikverket"), None)
+    assert "authenticationkey='a\"b'" in answers[-1][1]["body"]
+    monkeypatch.setattr(webcams, "_key", lambda src, paths: "KEY")
+    cz = webcams.list_cameras(source("chmi"), None)[0]
+    assert (cz.title, cz.place) == ("Sněžka", "1603 m")
+    assert webcams.picture_url(source("chmi"), cz.relpath).endswith("/kam/snezka.jpg")
+    gal = webcams.list_cameras(source("meteogalicia"), None)[0]
+    assert (gal.title, gal.place) == ("Burela", "Burela · Lugo")
+    assert webcams.picture_url(source("meteogalicia"), gal.relpath).endswith(
+        "/MeteoGalicia/Burela/ultima.jpg")
+    # South Tyrol: only active CC0 records with a picture file; the operator is named
+    odh = webcams.list_cameras(source("opendatahub"), None)[0]
+    assert (odh.title, odh.place, odh.lat) == ("Seceda", "2500 m", 46.6)
+    assert odh.credit == "Open Data Hub Südtirol, CC0 · dolomitisuperski.com"
+    assert webcams.picture_url(source("opendatahub"), odh.relpath) == \
+        "https://panodata.panomax.com/cams/1/seceda.jpg"
+    # ARSO: one camera per view; the picture is the newest one named in the station file
+    kre = webcams.list_cameras(source("arso"), None)
+    assert [(c.title, c.place) for c in kre] == [("Kredarica (N)", "2513 m"),
+                                                ("Kredarica (SW)", "2513 m")]
+    assert webcams.picture_url(source("arso"), "KREDA-ICA_sw.jpg") == (
+        webcams.ARSO_PICTURES + "KREDA-ICA_dir/siwc_20261221-1200_KREDA-ICA_sw.jpg")
+    with pytest.raises(webcams.WebcamError):
+        webcams._xml(b'<!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>')
+
+
+def test_the_operator_credit_of_a_camera_replaces_the_directory_credit(answers, paths):
+    conn = db.open_db(paths.database)
+    src = source("opendatahub")
+    cache.apply_webcams(conn, paths, src, webcams.list_cameras(src, None))
+    assert conn.execute("SELECT artist FROM images").fetchone()[0] == \
+        "Open Data Hub Südtirol, CC0 · dolomitisuperski.com"
 
 
 def test_picture_addresses_and_headers():

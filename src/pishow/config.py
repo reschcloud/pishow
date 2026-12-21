@@ -48,7 +48,8 @@ GALLERY_TYPES = ("immich", "photoprism")
 # public lists of webcams; the sync reads the list, the display loads each picture fresh
 # shortly before its turn (ADR 0081)
 WEBCAM_TYPES = ("webcams",)
-WEBCAM_DIRECTORIES = ("fotowebcam", "vegvesen", "digitraffic", "hpwren", "nps", "windy")
+WEBCAM_DIRECTORIES = ("fotowebcam", "vegvesen", "digitraffic", "hpwren", "nps", "windy",
+                      "trafikverket", "chmi", "meteogalicia", "opendatahub", "arso")
 WEBCAM_MIN_INTERVAL_MIN = 60  # the list changes rarely; its servers are not ours
 DOWNLOAD_TYPES = ("dropbox_link",)  # fetched by sources/download.py, not rclone
 # no sync: the display loads the picture just before it shows it (ADR 0033)

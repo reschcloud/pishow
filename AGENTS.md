@@ -146,7 +146,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `usb.Keeper` mounts it again when it is plugged in but not mounted, ADR 0036).
   `sources/gallery.py` adds Immich and PhotoPrism as cached sources over their HTTP API
   (ADR 0046); they are skipped by rclone config. `sources/webcams.py` reads the lists of
-  six public webcam directories (source type `webcams`, ADR 0081): one row per camera,
+  eleven public webcam directories (source type `webcams`, ADR 0081): one row per camera,
   each picture loaded fresh shortly before its turn like a picture address
   (`Source.live`, `cache._fetch_fresh`), with the credit of the directory always on screen
   and never cut; the spotlight “Webcams” shows them. The source is the truth: every listing is
