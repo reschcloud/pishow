@@ -51,7 +51,7 @@ def test_old_qr_settings_move_to_the_corner(tmp_path):
                     'qr_text = "https://example.org/"\n', encoding="utf-8")
     ov = config.load(path).overlay
     assert (ov.corner, ov.corner_size_pct, ov.corner_opacity_pct) == ("qr", 20, 70)
-    assert ov.corner_margin_x_pct == 4 and ov.qr_text == "https://example.org/"
+    assert ov.corner_margin_pct == 4 and ov.qr_text == "https://example.org/"
     path.write_text("[overlay]\nqr = false\n", encoding="utf-8")
     assert config.load(path).overlay.corner == "off"  # it showed nothing: no surprise
     path.write_text("", encoding="utf-8")

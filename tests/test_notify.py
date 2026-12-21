@@ -12,11 +12,10 @@ from pishow import notify
 TOKEN = "123456:" + "A" * 35
 
 
-def test_message_has_six_lines_with_the_name_of_the_frame():
-    text = notify.format_message("error", "Source <Fotos> failed", "Wohnzimmer & Co",
-                                 "2026-12-17 10:00:00 UTC")
-    assert text.split("\n") == ["<b>pishow</b>", "Wohnzimmer &amp; Co", "",
-                                "❌ Source &lt;Fotos&gt; failed", "", "2026-12-17 10:00:00 UTC"]
+def test_message_has_three_lines_with_the_name_of_the_frame():
+    text = notify.format_message("error", "Source <Fotos> failed", "Wohnzimmer & Co")
+    assert text.split("\n") == ["<b>pishow</b>", "Wohnzimmer &amp; Co",
+                                "❌ Source &lt;Fotos&gt; failed"]
 
 
 class Opener:

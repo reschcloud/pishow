@@ -48,8 +48,10 @@ BOOST = 4.0
 RECENT_COUNT = 24  # pictures in the "Recently shown" list of the live view, fixed
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5
-# distances of the picture info and the QR code from the edges ("Reset" in the settings)
-MARGIN_X_PCT, MARGIN_Y_PCT = 6, 8
+# distance of the picture info, the map or QR code and the info card from their corner,
+# in % of the shorter side of the screen, the same sideways and up or down ("Reset")
+MARGIN_PCT = 8
+STARTUP_INFO_S = 15  # the number of pictures and the web address after the start, fixed
 # fonts of the picture info: "" the system font, or one shipped in server/static/fonts
 FONTS = ("", "atkinson", "cabin", "crimson", "arvo", "comic")
 SYNC_MODES = ("mirror", "copy")
@@ -102,19 +104,17 @@ class Slideshow:
 class Overlay:
     enabled: bool = True
     template: str = "{title}\n{date}"
-    margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))  # of the width
-    margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))  # of the height
-    size_pct: float = field(default=3.0, metadata=_range(1, 10))
-    font: str = field(default="", metadata=_choice(*FONTS))
-    bold: bool = False
-    background_pct: int = field(default=0, metadata=_range(0, 100))  # opacity of the box
+    margin_pct: int = field(default=MARGIN_PCT, metadata=_range(0, 25))  # of the shorter side
+    # the same pair for every element (ADR 0075): the text, and the dark box behind it
+    opacity_pct: int = field(default=100, metadata=_range(20, 100))
+    background_pct: int = field(default=0, metadata=_range(0, 100))
     duration_s: int = field(default=0, metadata=_range(0, 3600))  # 0: whole time
     # fixed places (ADR 0056): the text bottom left, the map or the QR code bottom right
     corner: str = field(default="map", metadata=_choice(*CORNERS))
-    corner_margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
-    corner_margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
+    corner_margin_pct: int = field(default=MARGIN_PCT, metadata=_range(0, 25))
     corner_size_pct: int = field(default=18, metadata=_range(8, 30))  # of the shorter side
     corner_opacity_pct: int = field(default=100, metadata=_range(20, 100))  # 100: opaque
+    corner_background_pct: int = field(default=0, metadata=_range(0, 100))
     qr_text: str = ""  # what the QR code holds; empty: the address of the web interface
     # {place} from the GPS position when the picture names no place (geo.py, ADR 0025)
     gps_place: bool = True
@@ -123,6 +123,10 @@ class Overlay:
 @dataclass
 class Display:
     rotation: int = field(default=0, metadata=_choice(*ROTATIONS))
+    # the text of the picture info and the info cards (ADR 0075)
+    font: str = field(default="", metadata=_choice(*FONTS))
+    bold: bool = False
+    text_size_pct: float = field(default=3.0, metadata=_range(1, 10))  # of the height
     cec: bool = True
     schedule_enabled: bool = False
     schedule: str = "mon-sun 07:00-23:00"  # a week of time windows (schedule.py, ADR 0072)
@@ -131,7 +135,6 @@ class Display:
     dim_from: str = field(default="22:00", metadata={"pattern": _TIME})
     dim_to: str = field(default="07:00", metadata={"pattern": _TIME})
     dim_pct: int = field(default=40, metadata=_range(0, 90))
-    startup_info_s: int = field(default=15, metadata=_range(0, 600))
     # covered edges of the screen (frame, bezel, overscan): % of the height or width that
     # stays black; the picture, the text and the QR code fit into the rest
     edge_top_pct: float = field(default=0.0, metadata=_range(0, 20))
@@ -232,11 +235,11 @@ class Notify:
 
 @dataclass
 class InfoCard:
-    """The box of the info cards in the top-right corner (ADR 0059)."""
-    margin_x_pct: int = field(default=MARGIN_X_PCT, metadata=_range(0, 25))
-    margin_y_pct: int = field(default=MARGIN_Y_PCT, metadata=_range(0, 25))
+    """The box of the info cards in the top-right corner (ADR 0059); the font and the
+    text size are those of the screen (ADR 0075)."""
+    margin_pct: int = field(default=MARGIN_PCT, metadata=_range(0, 25))
     width_pct: int = field(default=30, metadata=_range(15, 60))  # of the width
-    size_pct: float = field(default=2.5, metadata=_range(1, 10))  # text, of the height
+    opacity_pct: int = field(default=100, metadata=_range(20, 100))
     background_pct: int = field(default=50, metadata=_range(0, 100))
 
 
@@ -474,6 +477,31 @@ def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
                 raw = {**raw, "url": first}
             sources.append(raw)
         data = {**data, "sources": sources}
+    return _legacy_text(data)
+
+
+def _legacy_text(data: dict[str, Any]) -> dict[str, Any]:
+    """Before 0.22 (ADR 0075): the font with the picture info, a text size for it and one
+    for the cards, and two distances from the edges per element."""
+    overlay = data.get("overlay") if isinstance(data.get("overlay"), dict) else None
+    display = data.get("display") if isinstance(data.get("display"), dict) else {}
+    if overlay is not None:
+        moved = {new: overlay[old] for old, new in (
+            ("font", "font"), ("bold", "bold"), ("size_pct", "text_size_pct"))
+            if old in overlay and new not in display}
+        if moved:
+            data = {**data, "display": {**display, **moved}}
+    for section, prefixes in (("overlay", ("", "corner_")), ("infocard", ("",))):
+        raw = data.get(section)
+        if not isinstance(raw, dict):
+            continue
+        for prefix in prefixes:
+            # the distance up or down was a share of the height: the shorter side of most
+            # screens; the sideways one, of the wider side, would grow
+            old = raw.get(f"{prefix}margin_y_pct", raw.get(f"{prefix}margin_x_pct"))
+            if old is not None and f"{prefix}margin_pct" not in raw:
+                raw = {**raw, f"{prefix}margin_pct": old}
+        data = {**data, section: raw}
     return data
 
 

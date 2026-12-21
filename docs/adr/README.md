@@ -80,3 +80,6 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0072](0072-weekly-schedule-on-a-timeline.md) | A weekly schedule with a line per day, edited on a timeline | accepted |
 | [0073](0073-fewer-settings-for-a-frame-that-runs-all-day.md) | Fewer settings for a frame that runs all day | accepted |
 | [0074](0074-factory-reset-at-the-next-start.md) | Factory reset at the next start, only after a settings backup | accepted |
+| [0075](0075-one-text-style-and-one-edge-distance.md) | One text style for the screen, one edge distance and two opacities per element | accepted |
+| [0076](0076-shorter-telegram-messages.md) | Telegram messages in three lines | accepted |
+| [0077](0077-sd-card-writes-without-the-cache-filling.md) | The SD card wear without the cache filling | accepted |

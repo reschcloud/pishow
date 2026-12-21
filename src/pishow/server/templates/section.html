@@ -24,7 +24,7 @@
   {% if split %}<div class="card">{% endif %}
   {% if section == 'overlay' %}
   <div class="preview">{% include '_overlay_diagram.html' %}
-    <button type="button" data-overlay-reset='{"margin_x_pct": {{ margin_defaults[0] }}, "margin_y_pct": {{ margin_defaults[1] }}, "background_pct": 0, "corner_margin_x_pct": {{ margin_defaults[0] }}, "corner_margin_y_pct": {{ margin_defaults[1] }}}' hidden>{{ icon('reset') }}<span>{{ t('overlay_reset') }}</span></button>
+    <button type="button" data-overlay-reset='{"margin_pct": {{ margin_default }}, "opacity_pct": 100, "background_pct": 0, "corner_margin_pct": {{ margin_default }}, "corner_opacity_pct": 100, "corner_background_pct": 0}' hidden>{{ icon('reset') }}<span>{{ t('overlay_reset') }}</span></button>
   </div>
   <div class="fields">
     {# with JavaScript one group at a time; the radios belong to no form and are not sent #}
@@ -43,12 +43,23 @@
   {% elif section == 'display' %}
   {# switching on and off: schedule, sleep and the TV together, the TV last (also by hand) #}
   {% set power = ('schedule_enabled', 'schedule', 'sleep', 'cec') %}
+  {# the text of the picture info and the info cards (ADR 0075) #}
+  {% set text = ('font', 'bold', 'text_size_pct') %}
   {% for f in fields %}
     {% if f.name == 'cec' %}
     <fieldset class="group power"><legend>{{ t('display_power') }}</legend>
     {% for name in power %}{% for g in fields if g.name == name %}{{ one(g) }}{% endfor %}{% endfor %}
     </fieldset>
-    {% elif f.name not in power %}{{ one(f) }}{% endif %}
+    {% elif f.name == 'font' %}
+    <fieldset class="group text"><legend>{{ t('display_text') }}</legend>
+    {% for name in text %}{% for g in fields if g.name == name %}{{ one(g) }}{% endfor %}{% endfor %}
+    </fieldset>
+    {% elif f.name == 'dim_from' %}
+    {# from and until side by side #}
+    <div class="field-pair" data-show-when="dim_enabled=on">
+    {% for name in ('dim_from', 'dim_to') %}{% for g in fields if g.name == name %}{{ m.field(g, section) }}{% endfor %}{% endfor %}
+    </div>
+    {% elif f.name not in power + text + ('dim_to',) %}{{ one(f) }}{% endif %}
   {% endfor %}
   {% else %}
   {% for f in fields %}{{ one(f) }}{% endfor %}

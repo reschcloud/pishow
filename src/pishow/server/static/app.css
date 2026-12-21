@@ -443,6 +443,8 @@ details:not(.fold):not(.more)[open] > summary::after { transform: rotate(90deg);
 .webdav-help { margin: 0 0 8px; }
 .howto summary { color: var(--accent); font-weight: var(--fw); width: fit-content; }
 .howto ol { margin: 8px 0; padding-left: 1.4em; display: grid; gap: 4px; }
+/* the update log: a fixed height; app.js keeps the newest line in view */
+.log.fixed { height: 320px; }
 .log { max-height: 320px; overflow: auto; background: var(--surface-2); padding: .75rem; border-radius: var(--radius-ctl); white-space: pre-wrap; font-size: .85em; }
 .runs { width: 100%; border-collapse: collapse; margin: 1rem 0 .5rem; }
 .runs th { text-align: left; color: var(--muted); font-weight: var(--fw); }
@@ -761,7 +763,9 @@ details.more[open] > summary::after { content: "–"; }
 .segmented-links a[aria-current] { background: var(--surface); color: var(--text); font-weight: var(--fw); box-shadow: inset 0 0 0 1px var(--line); }
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 20px; }
 @media (max-width: 760px) { .charts { grid-template-columns: minmax(0, 1fr); } }
-.chart { margin: 0; min-width: 0; }
+/* the drawings of a row line up at the bottom, whatever the caption above them holds */
+.chart { margin: 0; min-width: 0; display: flex; flex-direction: column; }
+.chart > .chart-svg, .chart > .chart-empty { margin-top: auto; }
 .chart figcaption { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 12px; }
 .chart-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart-svg .grid { stroke: var(--line); stroke-width: 1; }
@@ -831,6 +835,11 @@ fieldset.group { border: 0; margin: 0; padding: 0; min-width: 0; }
 fieldset.group > legend { font-weight: var(--fw); color: var(--muted); margin-bottom: 8px; padding: 0; }
 /* Settings › Display: the switching on and off between two lines */
 fieldset.group.power { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0 0 6px; margin: 6px 0 16px; }
+/* Settings › Display: the text of the picture info and the info cards, above that */
+fieldset.group.text { border-top: 1px solid var(--line); padding: 0; margin: 6px 0 0; }
+/* two fields side by side (from – until); one below the other on narrow screens */
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+@media (max-width: 380px) { .field-pair { grid-template-columns: minmax(0, 1fr); } }
 /* the switch between picture info and QR code: a bar above the fields, then a line */
 [data-edit-toggle] { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 [data-edit-toggle]:not([hidden]) ~ fieldset.group > legend { display: none; }

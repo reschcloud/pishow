@@ -166,6 +166,31 @@ def summary(conn: sqlite3.Connection, span: str, now: float | None = None) -> di
     }
 
 
+def written_day(conn: sqlite3.Connection, now: float, cache_on_card: bool,
+                min_covered_s: int) -> float | None:
+    """Bytes written to the SD card in a day, from the figures of the last 24 hours;
+    None if they cover less than ``min_covered_s``. With the cache on the card, what
+    it grew by in a sample does not count: a cache that is still filling writes each
+    picture once, and that wears the card no more than a cache that is full (ADR 0077).
+    Pictures that replace older ones in a full cache still count."""
+    rows = conn.execute("SELECT written, cache_bytes FROM stats WHERE ts >= ? ORDER BY ts",
+                        (now - 86400,)).fetchall()
+    total, samples, before = 0.0, 0, None
+    for written, cache_bytes in rows:
+        if written is not None:
+            grown = 0
+            if cache_on_card and cache_bytes is not None and before is not None:
+                grown = max(0, cache_bytes - before)
+            total += max(0, written - grown)
+            samples += 1
+        if cache_bytes is not None:
+            before = cache_bytes
+    covered = samples * SAMPLE_S
+    if not samples or covered < min_covered_s:
+        return None
+    return total * 86400 / covered
+
+
 def _utc_offset(now: float) -> int:
     """Seconds east of UTC of the frame's time zone, so that days start at midnight."""
     t = time.localtime(now)

@@ -161,7 +161,7 @@
   </dl>
   {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
   {% set updating = self_update.running or message == 'self_update_started' %}
-  {% if self_update.log or updating %}<details class="howto"{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
+  {% if self_update.log or updating %}<details class="howto"{% if updating %} open{% endif %}><summary>{{ t('self_update_log') }}</summary><pre class="log fixed" data-update-log>{{ self_update.log | join('\n') }}</pre></details>{% endif %}
   <div class="actions">
     {% if update_available and self_update.available and not self_update.running %}
     <form {{ no_pm }} method="post" action="#update" data-countdown="update-countdown"{% if message == 'self_update_due' %} data-countdown-auto{% endif %}><input type="hidden" name="form" value="self_update"><button type="submit" class="primary" data-cancel="{{ t('self_update_cancel') }}">{{ icon('download') }}<span>{{ t('self_update_now', version=update_available.version) }}</span></button></form>

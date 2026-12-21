@@ -178,7 +178,7 @@ class DisplayApp:
         self.overlay_visible = False
         self.frame_plain = None
         self.frame_overlay = None
-        self.info_until = time.monotonic() + self.cfg.display.startup_info_s
+        self.info_until = time.monotonic() + config_mod.STARTUP_INFO_S
         self.info_drawn_at = 0.0
         self.needs_redraw = True
         self.last_open_try = 0.0
@@ -567,9 +567,10 @@ class DisplayApp:
                                             source.name if source else "",
                                             gps_place=ov.gps_place)
                     lines = overlay.render(ov.template, values)
-                box = overlay_box(lines, size, ov.size_pct, ov.background_pct,
-                                  (ov.margin_x_pct, ov.margin_y_pct), keep_right,
-                                  font_name=ov.font, bold=ov.bold)
+                text = self.cfg.display
+                box = overlay_box(lines, size, text.text_size_pct, ov.background_pct,
+                                  ov.margin_pct, keep_right, font_name=text.font,
+                                  bold=text.bold, opacity_pct=ov.opacity_pct)
             except Exception:  # the picture is fine; show it without text
                 log.exception("overlay of image %s", image_id)
         if box is not None:
@@ -877,9 +878,10 @@ class DisplayApp:
             inner, offset = inner_area(size, self.cfg.display.edges())
             ic = self.cfg.infocard
             try:
-                drawn = card_box(infocards.parse(text), inner, ic.width_pct, ic.size_pct,
-                                 ic.background_pct, (ic.margin_x_pct, ic.margin_y_pct),
-                                 self.cfg.overlay.font)
+                screen = self.cfg.display
+                drawn = card_box(infocards.parse(text), inner, ic.width_pct,
+                                 screen.text_size_pct, ic.background_pct, ic.margin_pct,
+                                 screen.font, screen.bold, ic.opacity_pct)
             except Exception:  # the picture is fine: show it without the card
                 log.exception("info card")
                 drawn = None
@@ -941,7 +943,7 @@ class DisplayApp:
         """Worker thread: the map of the country or the QR code for the bottom-right
         corner (RGBA, its opacity as alpha), its place in the visible area and the room
         the picture info keeps free at the right edge (ADR 0056)."""
-        from .render import QR_LABEL, corner, margins, qr_image, qr_tile
+        from .render import QR_LABEL, boxed, corner, margins, qr_image, qr_tile
 
         side = round(min(size) * ov.corner_size_pct / 100)
         if ov.corner == "map":
@@ -952,8 +954,7 @@ class DisplayApp:
                 return None
             keys = row.keys()
             hint = row["geo_country"] if "geo_country" in keys else ""
-            tile = geomap.country_map(float(lat), float(lon), side, hint or "",
-                                      ov.corner_opacity_pct)
+            tile = geomap.country_map(float(lat), float(lon), side, hint or "")
             if tile is None:
                 return None
         else:
@@ -964,10 +965,10 @@ class DisplayApp:
             if qr is None:
                 return None
             # the address of the web interface: "Live-Info" above it says what it opens
-            tile = qr_tile(qr, "" if ov.qr_text.strip() else QR_LABEL).convert("RGBA")
-            # below 100 % the picture shines through; dark modules stay darker
-            tile.putalpha(round(255 * min(100, ov.corner_opacity_pct) / 100))
-        margin_px = margins(size, (ov.corner_margin_x_pct, ov.corner_margin_y_pct))
+            tile = qr_tile(qr, "" if ov.qr_text.strip() else QR_LABEL)
+        # below 100 % the picture shines through; the dark box behind it is set apart
+        tile = boxed(tile, ov.corner_background_pct, ov.corner_opacity_pct)
+        margin_px = margins(size, ov.corner_margin_pct)
         where = corner(size, tile.size, "bottom-right", margin_px)
         return tile, where, margin_px[0] + tile.width + round(tile.width * 0.1)
 

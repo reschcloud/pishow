@@ -591,6 +591,23 @@
     themeChoice.hidden = false;
   }
 
+  // the update log follows its newest line; scrolled up by the user, it stays where it
+  // is, and scrolled back to the end, it follows again
+  var followLog = function (box) {
+    var held = false;
+    var toEnd = function () { if (!held) box.scrollTop = box.scrollHeight; };
+    box.addEventListener("scroll", function () {
+      held = box.scrollTop + box.clientHeight < box.scrollHeight - 8;
+    }, { passive: true });
+    var details = box.closest("details");
+    if (details) details.addEventListener("toggle", function () { if (details.open) toEnd(); });
+    toEnd();
+    return toEnd;
+  };
+  document.querySelectorAll("[data-update-log]").forEach(function (box) {
+    box.pishowFollow = followLog(box);
+  });
+
   // pishow's own update: poll until it is done, then load the page again (GET, so that
   // the form is not sent twice). The server restarts meanwhile; failed requests retry.
   // self-update: the log follows while it runs; the page reloads when it has ended.
@@ -619,11 +636,10 @@
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (s) {
           if (s && logBox && s.log) {
-            var atEnd = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 8;
             var text = s.log.join("\n");
             if (logBox.textContent !== text) {
               logBox.textContent = text;
-              if (atEnd) logBox.scrollTop = logBox.scrollHeight;  // stay at the newest line
+              if (logBox.pishowFollow) logBox.pishowFollow();  // the newest line in view
             }
           }
           if (s && s.running) seenRunning = true;
@@ -708,7 +724,8 @@
     var editMode = "text";
     var lines = Array.prototype.map.call(box.querySelectorAll("text"), function (t) { return t.textContent; });
     var fontOf = function () {  // the font and weight of the settings, for the text
-      var name = (field("font") || {}).value || "";
+      var fontEl = field("font");  // none here: the saved one of Settings › Display
+      var name = fontEl ? fontEl.value : diagram.getAttribute("data-font") || "";
       var boldEl = field("bold");
       var bold = boldEl ? boldEl.checked : diagram.hasAttribute("data-bold");
       diagram.setAttribute("data-font", name);
@@ -724,17 +741,24 @@
       var kind = kindEl ? kindEl.value : "map";
       var switchEl = diagram.closest("form").querySelector("[name=enabled]");
       var enabled = switchEl ? switchEl.checked : true;
-      var fs = Math.max(3.6, H * num("size_pct", 1, 10, 3) / 100), fs2 = fs * 0.8;
-      var mx = num("margin_x_pct", 0, 25, 0) * W / 100, my = num("margin_y_pct", 0, 25, 0) * H / 100;
+      // font and text size come from Settings › Display (ADR 0075)
+      var size = parseFloat(diagram.getAttribute("data-size"));
+      var fs = Math.max(3.6, H * (isNaN(size) ? 3 : size) / 100), fs2 = fs * 0.8;
+      // one distance from both edges, in % of the shorter side (H)
+      var mx = num("margin_pct", 0, 25, 0) * H / 100, my = mx;
       var Q = H * num("corner_size_pct", 8, 30, 18) / 100;
       var label = kind === "qr" && !((field("qr_text") || {}).value || "").trim();  // "Live-Info"
       var LH = label ? Q * 0.2 : 0;
       var QH = kind === "map" ? Q * 0.75 : Q + LH;
-      var qmx = num("corner_margin_x_pct", 0, 25, 0) * W / 100, qmy = num("corner_margin_y_pct", 0, 25, 0) * H / 100;
+      var qmx = num("corner_margin_pct", 0, 25, 0) * H / 100, qmy = qmx;
+      // the dark box behind the map or the code is a little larger (render.boxed)
+      var qbg = num("corner_background_pct", 0, 100, 0);
+      var QP = qbg > 0 ? (kind === "map" ? Q : Q + LH) * 0.08 : 0;
       // the text stays left of the map or the code, as on the frame: cut with …
-      var keep = kind === "off" ? mx : Math.max(mx, qmx + Q * 1.1);
+      var keep = kind === "off" ? mx : Math.max(mx, qmx + Q + 2 * QP + Q * 0.1);
       var maxW = Math.max(10, W - mx - keep - 1.6 * fs);
-      box.querySelectorAll("text").forEach(function (t) { t.remove(); });
+      var boxText = box.querySelector("[data-box-text]");
+      boxText.querySelectorAll("text").forEach(function (t) { t.remove(); });
       var y = fs * 0.5, width = 0;
       lines.forEach(function (line, i) {
         var size = i ? fs2 : fs;
@@ -744,7 +768,7 @@
         t.setAttribute("y", (y + size).toFixed(1));
         t.setAttribute("x", (0.8 * fs).toFixed(1));
         t.textContent = line;
-        box.appendChild(t);
+        boxText.appendChild(t);
         var w = t.getComputedTextLength ? t.getComputedTextLength() : 0;
         var cut = line;
         while (w > maxW && cut.length > 1) {
@@ -762,13 +786,18 @@
       set(box.querySelector("[data-box-bg]"), {
         width: BW.toFixed(1), height: BH.toFixed(1), rx: (fs * 0.6).toFixed(1),
         "fill-opacity": (num("background_pct", 0, 100, 45) / 100).toFixed(2) });
+      set(boxText, { opacity: (num("opacity_pct", 20, 100, 100) / 100).toFixed(2) });
       var qr = diagram.querySelector("[data-qr]");
-      var gx = W - qmx - Q, gy = H - qmy - QH;
+      var gx = W - qmx - Q - QP, gy = H - qmy - QH - QP;
       qr.toggleAttribute("hidden", kind === "off");
       qr.querySelector("[data-map]").toggleAttribute("hidden", kind !== "map");
       qr.querySelector("[data-code]").toggleAttribute("hidden", kind !== "qr");
-      set(qr, { transform: "translate(" + gx.toFixed(1) + " " + gy.toFixed(1) + ")",
-                opacity: (num("corner_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
+      set(qr, { transform: "translate(" + gx.toFixed(1) + " " + gy.toFixed(1) + ")" });
+      set(qr.querySelector("[data-qr-fg]"), { opacity: (num("corner_opacity_pct", 20, 100, 100) / 100).toFixed(2) });
+      set(qr.querySelector("[data-qr-bg]"), {
+        x: (-QP).toFixed(2), y: (-QP).toFixed(2), width: (Q + 2 * QP).toFixed(1),
+        height: (QH + 2 * QP).toFixed(1), rx: (QP * 1.2).toFixed(2),
+        "fill-opacity": (qbg / 100).toFixed(2) });
       set(qr.querySelector("[data-map]"), { transform: "scale(" + (Q / 12.6).toFixed(3) + ")" });
       set(qr.querySelector("[data-qr-paper]"), { width: Q.toFixed(1), height: (Q + LH).toFixed(1) });
       var qrLabel = qr.querySelector("[data-qr-label]");
@@ -780,8 +809,8 @@
       var dimY = diagram.querySelector("[data-dim-y]");
       if (editMode === "corner") {
         // the lines follow the map or the code, not the text, while its fields are edited
-        set(dimX, { x1: W, x2: gx + Q, y1: gy + QH / 2, y2: gy + QH / 2 });
-        set(dimY, { x1: gx + Q / 2, x2: gx + Q / 2, y1: H, y2: gy + QH });
+        set(dimX, { x1: W, x2: gx + Q + QP, y1: gy + QH / 2, y2: gy + QH / 2 });
+        set(dimY, { x1: gx + Q / 2, x2: gx + Q / 2, y1: H, y2: gy + QH + QP });
       } else {
         set(dimX, { x1: 0, x2: bx, y1: by + BH / 2, y2: by + BH / 2 });
         set(dimY, { x1: bx + BW / 2, x2: bx + BW / 2, y1: H, y2: by + BH });
@@ -837,14 +866,15 @@
     var drag = null;
     [[box, "", false], [diagram.querySelector("[data-qr]"), "corner_", true]].forEach(function (pair) {
       var el = pair[0], prefix = pair[1], right = pair[2];
-      if (!field(prefix + "margin_x_pct")) return;
+      if (!field(prefix + "margin_pct")) return;
       el.classList.add("draggable");
       el.addEventListener("pointerdown", function (e) {
         var p = toSvg(e), r = el.getBBox(), t = el.transform.baseVal.consolidate();
         if (!p || !t) return;
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
-        drag = { el: el, dx: p.x - t.matrix.e, dy: p.y - t.matrix.f, w: r.width, h: r.height };
+        // the box behind the map or the code reaches beyond the place the group is at
+        drag = { el: el, dx: p.x - t.matrix.e - r.x, dy: p.y - t.matrix.f - r.y, w: r.width, h: r.height };
         el.classList.add("dragging");
         editing(prefix ? "corner" : "text");  // the fields of what is moved
       });
@@ -853,9 +883,9 @@
         var p = toSvg(e);
         if (!p) return;
         var x = p.x - drag.dx, y = p.y - drag.dy;
+        // one distance for both edges: the mean of the two gaps, in % of the shorter side
         var gapX = right ? W - x - drag.w : x, gapY = H - y - drag.h;
-        put(prefix + "margin_x_pct", Math.round(Math.min(25, Math.max(0, gapX * 100 / W))));
-        put(prefix + "margin_y_pct", Math.round(Math.min(25, Math.max(0, gapY * 100 / H))));
+        put(prefix + "margin_pct", Math.round(Math.min(25, Math.max(0, (gapX + gapY) / 2 * 100 / H))));
       });
       var stop = function () {
         if (drag && drag.el === el) { el.classList.remove("dragging"); drag = null; }

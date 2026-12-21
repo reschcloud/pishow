@@ -307,7 +307,8 @@ def test_the_card_wraps_long_lines_and_stops_at_the_screen_height():
     long_text = "- " + "Wort " * 60 + "Donaudampfschifffahrtsgesellschaftskapitän" * 3
     box, (x, y) = card_box(infocards.parse(long_text), size, 30, 3, 50)
     assert short.width < box.width <= 240 and box.height > short.height * 3
-    assert x == 800 - round(800 * 0.06) - box.width and y == round(480 * 0.08)
+    # the same distance from the right and the top edge (ADR 0075)
+    assert x == 800 - round(480 * 0.08) - box.width and y == round(480 * 0.08)
     huge, _ = card_box(infocards.parse("\n".join(["line"] * 200)), size, 30, 3, 50)
     assert huge.height <= 480 - 2 * round(480 * 0.08)
     assert card_box([], size, 30, 3, 50) is None
@@ -337,7 +338,8 @@ def test_query_examples_help_and_text_for_an_ai_model(client):  # noqa: F811
     assert "/settings/queries/new?example=open_meteo" in new and 'href="/help/queries"' in new
     filled = client.get("/settings/queries/new?example=open_meteo").text
     assert "api.open-meteo.com" in filled and 'value="weather"' in filled
-    assert "weather.temp | number(1)" in filled  # the card text to copy
+    assert "Tromsø  {{ weather.temp | round(0) | int }}" in filled  # the card text to copy
+    assert "weather.rain | number(1)" in filled and "precipitation_sum" in filled
     page = client.get("/help/queries")
     assert page.status_code == 200 and 'id="ai"' in page.text and 'id="ai-prompt"' in page.text
     assert "value_json" in page.text and "openweathermap.org" in page.text

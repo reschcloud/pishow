@@ -8,14 +8,11 @@ full; the display process stops answering; an update ended), from a thread of th
 own, so that sending never blocks the server. The token is part of the request URL:
 it is never logged, and errors show only the HTTP status or the exception type.
 
-Format (six lines, parse_mode=HTML, user text escaped):
+Format (three lines, parse_mode=HTML, user text escaped; ADR 0076):
 
     <b>pishow</b>
     <name of this frame>
-
     ❌ message
-
-    2026-12-17 10:30:00 UTC
 """
 
 from __future__ import annotations
@@ -49,15 +46,13 @@ FILE_API = "https://api.telegram.org/file"
 UPLOAD_POLL_S = 15
 
 
-def format_message(status: str, message: str, instance: str,
-                   timestamp: str | None = None) -> str:
+def format_message(status: str, message: str, instance: str) -> str:
+    """Three lines without empty ones and without the time: Telegram shows the time of
+    every message itself (ADR 0076, unlike the six lines of the standard)."""
     emoji = STATUS_EMOJI.get(status, STATUS_EMOJI["info"])
-    if timestamp is None:
-        timestamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     return (f"<b>{APP_NAME}</b>\n"
-            f"{html.escape(instance, quote=False)}\n\n"
-            f"{emoji} {html.escape(message, quote=False)}\n\n"
-            f"{html.escape(timestamp, quote=False)}")
+            f"{html.escape(instance, quote=False)}\n"
+            f"{emoji} {html.escape(message, quote=False)}")
 
 
 def send(token: str, chat_ids: list[str], text: str, attempts: int = ATTEMPTS,

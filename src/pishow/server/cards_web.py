@@ -28,7 +28,7 @@ from pishow.server.web import _need, _redirect, _slug
 
 CARD_FIELDS = ["name", "enabled", "text"]  # the schedules are on /settings/cards (ADR 0072)
 QUERY_FIELDS = ["url", "headers", "password", "interval_min", "verify_tls", "values"]
-CORNER_FIELDS = ["width_pct", "size_pct", "background_pct", "margin_x_pct", "margin_y_pct"]
+CORNER_FIELDS = ["margin_pct", "width_pct", "opacity_pct", "background_pct"]
 MAX_PATHS = 150  # lines of the answer shown under a query
 LIST_ITEMS = 3  # items of a list in the answer that are shown
 MESSAGES = {"saved", "order_saved", "card_deleted", "query_deleted", "schedule_saved"}
@@ -38,15 +38,17 @@ MESSAGES = {"saved", "order_saved", "card_deleted", "query_deleted", "schedule_s
 EXAMPLES: dict[str, Query] = {
     "open_meteo": Query(
         id="weather",
-        url="https://api.open-meteo.com/v1/forecast?latitude=48.14&longitude=11.58"
-            "&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min"
+        url="https://api.open-meteo.com/v1/forecast?latitude=69.65&longitude=18.96"
+            "&current=temperature_2m"
+            "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
             "&timezone=auto&forecast_days=1",
         values="temp = {{ value_json.current.temperature_2m }}\n"
                "max = {{ value_json.daily.temperature_2m_max[0] }}\n"
-               "min = {{ value_json.daily.temperature_2m_min[0] }}"),
+               "min = {{ value_json.daily.temperature_2m_min[0] }}\n"
+               "rain = {{ value_json.daily.precipitation_sum[0] }}"),
     "openweather": Query(
         id="openweather",
-        url="https://api.openweathermap.org/data/2.5/weather?q=Berlin,de&units=metric"
+        url="https://api.openweathermap.org/data/2.5/weather?lat=69.65&lon=18.96&units=metric"
             "&appid={{ secret }}",
         values="temp = {{ value_json.main.temp }}\n"
                "sky = {{ value_json.weather[0].description }}\n"

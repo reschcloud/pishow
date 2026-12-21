@@ -72,10 +72,32 @@ def test_matching_formats_fill_the_screen_also_square_ones():
 def test_overlay_box_keeps_the_distances_from_the_edges():
     from pishow.display.render import overlay_box
 
-    box, (x, y) = overlay_box(["Titel"], (1000, 500), 4, 50, (5, 10))
-    assert (x, 500 - y - box.height) == (50, 50)  # always bottom left (ADR 0056)
-    box, (x, y) = overlay_box(["Titel"], (1000, 500), 4, 50, (0, 0))
+    box, (x, y) = overlay_box(["Titel"], (1000, 500), 4, 50, 10)
+    # always bottom left (ADR 0056), the same distance from both edges (ADR 0075)
+    assert (x, 500 - y - box.height) == (50, 50)
+    box, (x, y) = overlay_box(["Titel"], (1000, 500), 4, 50, 0)
     assert (x, y + box.height) == (0, 500)
+
+
+def test_text_and_box_have_their_own_opacity():
+    from pishow.display.render import boxed, card_box, overlay_box
+    from pishow.infocards import parse
+
+    def alphas(img):
+        return {img.getpixel((x, y))[3] for x in range(img.width) for y in range(img.height)}
+
+    solid, _ = overlay_box(["Titel"], (1000, 500), 4, 0, 5)
+    faint, _ = overlay_box(["Titel"], (1000, 500), 4, 0, 5, opacity_pct=40)
+    assert max(alphas(solid)) == 255 and max(alphas(faint)) <= 103  # the text shows through
+    boxed_text, _ = overlay_box(["Titel"], (1000, 500), 4, 60, 5, opacity_pct=40)
+    assert boxed_text.getpixel((3, boxed_text.height // 2))[3] == 153  # the box keeps its own
+    card, _ = card_box(parse("Wetter"), (1000, 500), 30, 4, 0, 5, opacity_pct=40)
+    assert max(alphas(card)) <= 103
+    tile = Image.new("RGB", (40, 40), (255, 255, 255))
+    assert boxed(tile, 0).size == (40, 40)  # no box: the tile as it is
+    framed = boxed(tile, 50, 50)
+    assert framed.width > 40 and framed.getpixel((1, framed.height // 2))[3] == 128
+    assert 190 <= framed.getpixel((20, 20))[3] <= 192  # 50 % white over 50 % black
 
 
 def test_qr_code_in_a_corner_and_the_text_stops_before_it():
@@ -87,8 +109,8 @@ def test_qr_code_in_a_corner_and_the_text_stops_before_it():
     assert corner((1000, 500), qr.size, "bottom-right", (20, 15)) == (
         1000 - 20 - qr.width, 500 - 15 - qr.height)
     long = ["Ein sehr langer Titel " * 20]
-    free, _ = overlay_box(long, (1000, 500), 4, 50, (2, 3))
-    box, (x, _) = overlay_box(long, (1000, 500), 4, 50, (2, 3), 300)
+    free, _ = overlay_box(long, (1000, 500), 4, 50, 4)
+    box, (x, _) = overlay_box(long, (1000, 500), 4, 50, 4, 300)
     assert x == 20 and x + box.width <= 1000 - 300 < x + free.width
 
 

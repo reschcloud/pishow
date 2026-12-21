@@ -577,7 +577,7 @@ async def section(request: Request) -> Response:
     if name == "overlay":
         sample = overlay.sample_values(language(request))
         extra.update(placeholders=[(p, sample[p]) for p in overlay.PLACEHOLDERS],
-                     margin_defaults=(config_mod.MARGIN_X_PCT, config_mod.MARGIN_Y_PCT),
+                     margin_default=config_mod.MARGIN_PCT, text=cfg.display,
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
         defaults, source_defaults = config_mod.Slideshow(), config_mod.Source()
@@ -1178,19 +1178,13 @@ async def system_page(request: Request) -> Response:
 
 
 def _written_day(c: Any) -> float | None:
-    """Bytes written to the SD card in a day, from the figures of the last 24 hours;
-    None if they cover less than WRITE_MEASURE_S."""
+    """Bytes written to the SD card in a day, without the cache filling (ADR 0077)."""
+    on_card = cache.root(c.config(), c.paths) == c.paths.library
     conn = db.connect(c.paths.database)
     try:
-        written, samples = conn.execute(
-            "SELECT SUM(written), COUNT(written) FROM stats WHERE ts >= ?",
-            (time.time() - 86400,)).fetchone()
+        return stats.written_day(conn, time.time(), on_card, WRITE_MEASURE_S)
     finally:
         conn.close()
-    covered = (samples or 0) * stats.SAMPLE_S
-    if written is None or covered < WRITE_MEASURE_S:
-        return None
-    return written * 86400 / covered
 
 
 def _backup_ready(request: Request) -> bool:

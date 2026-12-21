@@ -66,7 +66,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   `kmsdrm` driver on it. `app.py` is a single-threaded loop: commands from the IPC thread
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time,
-  in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034).
+  in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034);
+  font, bold and text size are settings of the screen for the picture info and the info
+  cards, each element has one edge distance and a content and a box opacity (ADR 0075).
   It also does the weekly on/off schedule (`schedule.py`, one line per day, ADR 0072), night
   dimming (`dim_*`, ADR 0044), temporary ad-hoc modes (ADR 0047), suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds_week`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
@@ -108,13 +110,14 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   and a text for an AI model; texts in the locale keys `qhelp_*` and `qx_*`.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
   fails/works again, card almost full, display down, automatic update starts, update
-  result) in the six-line
-  format of the standard with the frame name (`system.name`, else the host name) in
+  result) in three lines (the six-line format of the standard without the empty lines
+  and the time, ADR 0076) with the frame name (`system.name`, else the host name) in
   line 2; sender and watcher threads in the server, token in `credentials.toml`.
   `notify.Uploads` polls photos sent to the bot from the configured chats and stores
   them as uploads (ADR 0045).
 - **Performance figures** (`stats.py`, ADR 0028): the server samples CPU, memory,
-  temperature, card use and bytes written every 5 minutes into `stats`; every load from a
+  temperature, card use, cache size and bytes written every 5 minutes into `stats` (the
+  SD wear indicator leaves out what the cache grew by, ADR 0077); every load from a
   picture source adds a row to `loads`; 31 days are kept. `server/charts.py` turns them
   into SVG geometry for Settings › System (no script, strict CSP).
 - **Link between them**: `ipc.py`, one JSON line per request over the Unix socket
@@ -224,7 +227,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   exactly what `schedule.parse_week` and `schedule.format_week` do.
 - The display time has a fixed minimum of 15 s (`config.MIN_INTERVAL_S`, ADR 0021); do not
   make it a setting. Fixed too (ADR 0073): the shuffle, the cross-fade of
-  `config.FADE_S` = 3 s, the boost of 4× and 24 pictures in the live view list.
+  `config.FADE_S` = 3 s, the boost of 4× and 24 pictures in the live view list; and the
+  start screen for `config.STARTUP_INFO_S` = 15 s (ADR 0075).
 - Factory reset (ADR 0074): the server only writes the mark `factory.MARK` and restarts;
   `factory.apply_pending` must run in both processes before anything opens the database or
   reads the configuration (server: also before `tls.ensure`). The reset needs a settings

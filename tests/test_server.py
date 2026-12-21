@@ -143,37 +143,42 @@ def test_overlay_settings_draw_the_distances(client, paths):
     login(client)
     r = client.post("/settings/overlay", headers=ORIGIN, data={
         "enabled": "on", "template": "{title}\n{place}", "corner": "off",
-        "margin_x_pct": "10", "margin_y_pct": "0", "size_pct": "3", "background_pct": "40",
-        "duration_s": "0"})
+        "margin_pct": "10", "opacity_pct": "80", "background_pct": "40", "duration_s": "0"})
     assert r.status_code == 200
     cfg = config.load(paths.config_file)
-    assert (cfg.overlay.margin_x_pct, cfg.overlay.margin_y_pct) == (10, 0)
+    assert (cfg.overlay.margin_pct, cfg.overlay.opacity_pct) == (10, 80)
     assert cfg.overlay.background_pct == 40 and cfg.overlay.corner == "off"
     # the box holds the template filled with the invented picture, 40 % black
     assert ">Midnight sun at the fjord</text>" in r.text and ">Tromsø, Norway</text>" in r.text
-    assert 'fill-opacity="0.4"' in r.text
-    # always bottom left (ADR 0056): 10 % of 160 from the left edge; the line shows it
-    assert 'data-dim-x="" x1="0"' in r.text and 'x2="16.0"' in r.text
-    assert 'opacity="1.0" hidden' in r.text  # nothing in the corner
+    assert 'fill-opacity="0.4"' in r.text and '<g data-box-text="" opacity="0.8">' in r.text
+    # always bottom left (ADR 0056): 10 % of the shorter side (90) from both edges
+    assert 'data-dim-x="" x1="0"' in r.text and 'x2="9.0"' in r.text
+    assert re.search(r'<g data-qr="" transform="[^"]*" hidden>', r.text)  # nothing there
     assert 'name="position"' not in r.text and 'name="qr_position"' not in r.text
+    assert 'name="size_pct"' not in r.text and 'name="font"' not in r.text  # Display
     # the placeholders are listed under the template, with the invented values
     assert r.text.index('name="template"') < r.text.index('data-insert="{title}"')
     # the QR code bottom right, translucent, with "Live-Info" above it
     r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "margin_x_pct": "10",
-        "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "corner": "qr", "corner_opacity_pct": "50", "corner_margin_x_pct": "10",
-        "corner_margin_y_pct": "0", "corner_size_pct": "14"})
+        "enabled": "on", "template": "{title}", "margin_pct": "10", "background_pct": "40",
+        "duration_s": "0", "corner": "qr", "corner_opacity_pct": "50",
+        "corner_margin_pct": "0", "corner_size_pct": "14"})
     assert config.load(paths.config_file).overlay.corner_opacity_pct == 50
-    assert 'data-qr="" transform="translate(131.4 74.9)" opacity="0.5">' in r.text
+    assert '<g data-qr="" transform="translate(147.4 74.9)">' in r.text
+    assert '<g data-qr-fg="" opacity="0.5">' in r.text
     assert ">Live-Info</text>" in r.text  # above the code of the web interface
     assert 'data-group="corner"' in r.text and "data-overlay-reset=" in r.text
+    # a dark box behind it moves the code inwards by its edge
+    r = client.post("/settings/overlay", headers=ORIGIN, data={
+        "enabled": "on", "template": "{title}", "corner": "qr", "corner_margin_pct": "0",
+        "corner_size_pct": "14", "corner_background_pct": "60"})
+    assert config.load(paths.config_file).overlay.corner_background_pct == 60
+    assert 'data-qr-bg="" x="-1.21"' in r.text and 'fill-opacity="0.6"' in r.text
     # the map instead of the code
     r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "margin_x_pct": "10",
-        "margin_y_pct": "0", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "corner": "map", "corner_opacity_pct": "100", "corner_margin_x_pct": "10",
-        "corner_margin_y_pct": "0", "corner_size_pct": "14"})
+        "enabled": "on", "template": "{title}", "margin_pct": "10", "background_pct": "40",
+        "duration_s": "0", "corner": "map", "corner_opacity_pct": "100",
+        "corner_margin_pct": "10", "corner_size_pct": "14"})
     assert config.load(paths.config_file).overlay.corner == "map"
     assert '<g data-map="" transform=' in r.text and '<g data-code="" hidden>' in r.text
     lines = client.get("/settings/overlay/sample", params={"template": "{year} · {nothing}"})
@@ -385,8 +390,8 @@ def test_settings_pages_are_compact(client, paths, monkeypatch):
     assert 'data-show-when="weighted=on"' in page and 'name="order"' not in page
     assert 'class="primary" data-save>' in page  # app.js turns it on with a change
     r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
-        "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0"})
+        "enabled": "on", "template": "{title}", "margin_pct": "3", "background_pct": "40",
+        "duration_s": "0"})
     assert 'role="status" data-flash>' in r.text  # app.js shows it as a toast
     page = client.get("/settings/system").text
     assert ">Host name</dt>" in page and 'id="appearance"' in page
@@ -510,14 +515,14 @@ def test_sleep_setting_only_where_supported(client, paths, monkeypatch):
     assert 'name="sleep"' in client.get("/settings/display").text
     r = client.post("/settings/display", headers=ORIGIN, data={
         "rotation": "0", "schedule_enabled": "on",
-        "schedule": "mon-fri 07:00-12:00 14:00-23:00", "sleep": "on", "startup_info_s": "15"})
+        "schedule": "mon-fri 07:00-12:00 14:00-23:00", "sleep": "on"})
     assert r.status_code == 200
     saved = config.load(paths.config_file).display
     assert saved.sleep and saved.schedule == "mon-fri 07:00-12:00 14:00-23:00"
     # saving without the field (Pi without suspend) keeps the value
     monkeypatch.setattr(system, "suspend_available", lambda: False)
     client.post("/settings/display", headers=ORIGIN, data={
-        "rotation": "0", "schedule": "mon-sun 07:00-23:00", "startup_info_s": "15"})
+        "rotation": "0", "schedule": "mon-sun 07:00-23:00"})
     assert config.load(paths.config_file).display.sleep
 
 
@@ -530,8 +535,7 @@ def test_dim_and_extended_schedule_settings(client, paths):
     r = client.post("/settings/display", headers=ORIGIN, data={
         "rotation": "0", "schedule_enabled": "on",
         "schedule": "mon-fri 06:30-09:00 17:00-23:30\r\nsat 08:00-24:00\nsun 00:00-01:00",
-        "dim_enabled": "on", "dim_from": "22:00", "dim_to": "07:00", "dim_pct": "55",
-        "startup_info_s": "15"})
+        "dim_enabled": "on", "dim_from": "22:00", "dim_to": "07:00", "dim_pct": "55"})
     assert r.status_code == 200
     d = config.load(paths.config_file).display
     assert d.schedule == "mon-fri 06:30-09:00 17:00-23:30\nsat 08:00-24:00\nsun 00:00-01:00"
@@ -541,7 +545,7 @@ def test_dim_and_extended_schedule_settings(client, paths):
         "schedule": "mon 07:00"})
     assert r.status_code == 422 and "mon-fri 07:00-09:00 17:00-23:00" in r.text
     r = client.post("/settings/display", headers=ORIGIN, data={
-        "dim_pct": "95", "startup_info_s": "15"})
+        "dim_pct": "95"})
     assert r.status_code == 422
     assert config.load(paths.config_file).display.dim_pct == 55
 
@@ -900,8 +904,21 @@ def test_old_config_keys_are_taken_over(paths):
     paths.config_file.write_text(
         "[overlay]\nbackground = 0.3\nmargin_x_pct = 2.5\n[system]\nmax_library_gb = 4.0\n")
     cfg = config.load(paths.config_file)
-    assert cfg.overlay.background_pct == 30 and cfg.overlay.margin_x_pct == 2
+    assert cfg.overlay.background_pct == 30 and cfg.overlay.margin_pct == 2
     assert cfg.system.cache_gb == 4.0
+    # before 0.22 (ADR 0075): the font with the picture info, two distances per element
+    paths.config_file.write_text(
+        '[overlay]\nfont = "arvo"\nbold = true\nsize_pct = 4.5\nmargin_x_pct = 6\n'
+        'margin_y_pct = 9\ncorner_margin_x_pct = 3\n[infocard]\nmargin_x_pct = 5\n'
+        'size_pct = 2.0\n[display]\nstartup_info_s = 0\n')
+    cfg = config.load(paths.config_file)
+    assert (cfg.display.font, cfg.display.bold, cfg.display.text_size_pct) == ("arvo", True, 4.5)
+    assert (cfg.overlay.margin_pct, cfg.overlay.corner_margin_pct) == (9, 3)
+    assert cfg.infocard.margin_pct == 5
+    config.save(cfg, paths.config_file)
+    text = paths.config_file.read_text()
+    assert "margin_x_pct" not in text and "startup_info_s" not in text
+    assert config.load(paths.config_file) == cfg
 
 
 def _make_cert(folder, name="frame.home.arpa", days=30):
@@ -1696,9 +1713,8 @@ def test_qr_field_shows_the_default_address(client, paths, monkeypatch):
     login(client)
     page = client.get("/settings/overlay").text
     assert 'name="qr_text"' in page and 'value="https://192.0.2.5/"' in page
-    form = {"enabled": "on", "template": "{title}", "position": "bottom-left",
-            "margin_x_pct": "2", "margin_y_pct": "3", "size_pct": "3", "background_pct": "45",
-            "duration_s": "0", "qr_position": "bottom-right", "qr_opacity_pct": "100",
+    form = {"enabled": "on", "template": "{title}", "margin_pct": "3", "background_pct": "45",
+            "duration_s": "0", "corner": "qr", "corner_opacity_pct": "100",
             "qr_text": "https://192.0.2.5/"}
     assert client.post("/settings/overlay", headers=ORIGIN, data=form).status_code == 200
     assert config.load(paths.config_file).overlay.qr_text == ""  # stays the default
@@ -1849,25 +1865,28 @@ def test_status_hub_waits_on_the_display_instead_of_polling():
     asyncio.run(scenario())
 
 
-def test_overlay_font_and_bold_are_settings(client, paths):
+def test_font_bold_and_text_size_are_settings_of_the_screen(client, paths):
     login(client)
-    r = client.get("/settings/overlay")
+    r = client.get("/settings/display")
     assert '<option value="crimson"' in r.text and 'name="bold"' in r.text
-    assert "data-drag-hint hidden" in r.text
-    r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
-        "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "font": "crimson", "bold": "on"})
+    assert 'name="text_size_pct"' in r.text and 'name="startup_info_s"' not in r.text
+    # from and until of the dimming side by side
+    assert re.search(r'<div class="field-pair" data-show-when="dim_enabled=on">\s*'
+                     r'<div class="field"[^>]*>\s*<div class="label-row"><label for="f-dim_from"',
+                     r.text)
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "rotation": "0", "font": "crimson", "bold": "on", "text_size_pct": "4.5"})
     assert r.status_code == 200
-    ov = config.load(paths.config_file).overlay
-    assert (ov.font, ov.bold) == ("crimson", True)
-    assert 'data-font="crimson" data-bold' in r.text
+    text = config.load(paths.config_file).display
+    assert (text.font, text.bold, text.text_size_pct) == ("crimson", True, 4.5)
+    # the drawing of the picture info uses them
+    r = client.get("/settings/overlay")
+    assert 'data-font="crimson" data-size="4.5" data-bold' in r.text
+    assert "data-drag-hint hidden" in r.text
     # the browser loads the font for the drawing from the server itself
     assert client.get("/static/fonts/crimson/bold.ttf").status_code == 200
-    r = client.post("/settings/overlay", headers=ORIGIN, data={
-        "enabled": "on", "template": "{title}", "position": "bottom-left", "margin_x_pct": "2",
-        "margin_y_pct": "3", "size_pct": "3", "background_pct": "40", "duration_s": "0",
-        "font": "papyrus"})
+    r = client.post("/settings/display", headers=ORIGIN, data={
+        "rotation": "0", "font": "papyrus"})
     assert r.status_code == 422
 
 

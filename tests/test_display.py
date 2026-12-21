@@ -25,7 +25,7 @@ def app(paths, tmp_path, monkeypatch):
                   exif={0x9003: f"2020:01:0{i + 1} 10:00:00"})
     (tmp_path / "p" / "bad.jpg").write_bytes(b"\xff\xd8 broken")
     cfg = config.Config(sources=[config.Source(id="p", name="P", path=str(tmp_path / "p"))])
-    cfg.display.startup_info_s = 0
+    monkeypatch.setattr(config, "STARTUP_INFO_S", 0)  # the pictures at once
     monkeypatch.setattr(config, "FADE_S", 0)  # no cross-fade: the tests run faster
     config.save(cfg, paths.config_file)
     Indexer(paths, db.open_db(paths.database)).scan(cfg)
@@ -202,14 +202,14 @@ def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     assert app._web_url() == "http://192.0.2.10:8080/"  # HTTP for guests (ADR 0053)
     ov = app.cfg.overlay
     ov.corner = "qr"  # always bottom right (ADR 0056)
-    ov.corner_margin_x_pct, ov.corner_margin_y_pct = 2, 3
+    ov.corner_margin_pct = 3  # of the shorter side: 5 px from both edges (ADR 0075)
     run(app)
     prepared = app._prepare(app.current.image_id, (320, 180))
     assert prepared.picture.getpixel((312, 173)) == (255, 255, 255)  # white box of the code
     row = {"gps_lat": None, "gps_lon": None}
     tile, where, keep = app._corner(ov, (320, 180), row)
     assert tile.height > tile.width  # "Live-Info" above the code, in the same tile
-    assert where[0] + tile.width == 320 - 6 and keep > tile.width
+    assert where[0] + tile.width == 320 - 5 and keep > tile.width
     ov.qr_text = "https://example.org/"
     tile, _, _ = app._corner(ov, (320, 180), row)
     assert tile.height == tile.width  # another text: no label
@@ -223,7 +223,7 @@ def test_qr_code_and_next_picture_in_the_status(app, monkeypatch):
     tile, where, _ = app._corner(ov, (320, 180), {"gps_lat": 48.2, "gps_lon": 16.37,
                                                   "geo_country": "AT"})
     assert max(tile.size) == round(180 * ov.corner_size_pct / 100)
-    assert where[0] + tile.width == 320 - 6 and where[1] + tile.height == 180 - 5
+    assert where[0] + tile.width == 320 - 5 and where[1] + tile.height == 180 - 5
     ov.corner = "off"
     prepared = app._prepare(app.current.image_id, (320, 180))
     assert prepared.picture.getpixel((312, 173)) != (255, 255, 255)

@@ -136,9 +136,45 @@ def logical_size(screen_size: tuple[int, int], rotation: int) -> tuple[int, int]
     return (h, w) if rotation in (90, 270) else (w, h)
 
 
-def margins(size: tuple[int, int], margin_pct: tuple[float, float]) -> tuple[int, int]:
-    """Distance from the side edges (% of the width) and top/bottom (% of the height)."""
-    return round(size[0] * margin_pct[0] / 100), round(size[1] * margin_pct[1] / 100)
+def margins(size: tuple[int, int], margin_pct: float) -> tuple[int, int]:
+    """Distance of an element from the two edges of its corner: the same, in % of the
+    shorter side of ``size`` (ADR 0075)."""
+    px = round(min(size) * margin_pct / 100)
+    return px, px
+
+
+def _layered(box_size: tuple[int, int], radius: int, background_pct: int,
+             opacity_pct: int) -> tuple[Image.Image, Image.Image, float]:
+    """The dark box (``background_pct`` its opacity, 0: none) and an empty layer for the
+    content above it, whose opacity ``_finish`` sets (ADR 0075)."""
+    background = max(0, min(100, background_pct)) / 100
+    box = Image.new("RGBA", box_size, (0, 0, 0, 0))
+    if background > 0:
+        ImageDraw.Draw(box).rounded_rectangle(
+            (0, 0, box_size[0] - 1, box_size[1] - 1), radius=radius,
+            fill=(0, 0, 0, round(255 * background)))
+    return box, Image.new("RGBA", box_size, (0, 0, 0, 0)), background
+
+
+def _finish(box: Image.Image, layer: Image.Image, opacity_pct: int) -> Image.Image:
+    opacity = max(0, min(100, opacity_pct)) / 100
+    if opacity < 1:
+        layer.putalpha(layer.getchannel("A").point(lambda v: round(v * opacity)))
+    box.alpha_composite(layer)
+    return box
+
+
+def boxed(tile: Image.Image, background_pct: int, opacity_pct: int = 100) -> Image.Image:
+    """``tile`` (the map or the QR code) at ``opacity_pct``, on a dark box of
+    ``background_pct`` that is a little larger; without a box the tile as it is."""
+    tile = tile.convert("RGBA")
+    if background_pct <= 0:
+        return _finish(Image.new("RGBA", tile.size, (0, 0, 0, 0)), tile, opacity_pct)
+    pad = max(4, round(max(tile.size) * 0.08))
+    size = (tile.width + 2 * pad, tile.height + 2 * pad)
+    box, layer, _bg = _layered(size, round(pad * 1.2), background_pct, opacity_pct)
+    layer.paste(tile, (pad, pad))
+    return _finish(box, layer, opacity_pct)
 
 
 def inner_area(size: tuple[int, int], edges: tuple[float, float, float, float]
@@ -226,20 +262,20 @@ def qr_tile(qr: Image.Image, label: str = "") -> Image.Image:
 
 
 def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
-                background_pct: int, margin_pct: tuple[float, float] = (2.0, 3.0),
-                keep_right: int = 0, font_name: str = "", bold: bool = False
-                ) -> tuple[Image.Image, tuple[int, int]] | None:
+                background_pct: int, margin_pct: float = 3.0,
+                keep_right: int = 0, font_name: str = "", bold: bool = False,
+                opacity_pct: int = 100) -> tuple[Image.Image, tuple[int, int]] | None:
     """The overlay as a small RGBA image and where it goes on the picture: always in the
     bottom-left corner (ADR 0056).
 
-    ``background_pct``: opacity of the box (0: no box, 100: black).
-    ``margin_pct``: distance from the left edge in % of the width, from the bottom edge
-    in % of the height. ``keep_right``: room kept free at the right edge (the map or the
-    QR code in the bottom-right corner); longer lines are shortened.
+    ``size_pct``: text size in % of the height. ``background_pct``: opacity of the
+    box (0: no box, 100: black); ``opacity_pct``: that of the text (ADR 0075).
+    ``margin_pct``: distance from the left and the bottom edge (``margins``).
+    ``keep_right``: room kept free at the right edge (the map or the QR code in the
+    bottom-right corner); longer lines are shortened with "…", each line stays one line.
     """
     if not lines:
         return None
-    background = max(0, min(100, background_pct)) / 100
     w, h = size
     px = max(12, round(h * size_pct / 100))
     margin_x, margin_y = margins(size, margin_pct)
@@ -256,11 +292,9 @@ def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
     heights = [_line_height(f) for f in fonts]
     box_w = max(_width(f, t) for t, f in zip(texts, fonts, strict=True)) + 2 * pad_x
     box_h = sum(heights) + 2 * pad_y
-    box = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(box)
-    if background > 0:
-        draw.rounded_rectangle((0, 0, box_w - 1, box_h - 1), radius=round(px * 0.6),
-                               fill=(0, 0, 0, round(255 * background)))
+    box, layer, background = _layered((box_w, box_h), round(px * 0.6), background_pct,
+                                      opacity_pct)
+    draw = ImageDraw.Draw(layer)
     y = pad_y
     for i, (text, f, lh) in enumerate(zip(texts, fonts, heights, strict=True)):
         x = pad_x
@@ -268,7 +302,7 @@ def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
             _text(draw, (x + 2, y + 2), text, f, (0, 0, 0, 200))
         _text(draw, (x, y), text, f, WHITE if i == 0 else MUTED)
         y += lh
-    return box, (margin_x, h - margin_y - box_h)
+    return _finish(box, layer, opacity_pct), (margin_x, h - margin_y - box_h)
 
 
 def _wrap(runs: list[tuple[str, bool]], fonts: tuple[Any, Any], width: int
@@ -305,12 +339,14 @@ def _wrap(runs: list[tuple[str, bool]], fonts: tuple[Any, Any], width: int
 
 
 def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: float,
-             background_pct: int, margin_pct: tuple[float, float] = (6.0, 8.0),
-             font_name: str = "") -> tuple[Image.Image, tuple[int, int]] | None:
+             background_pct: int, margin_pct: float = 8.0, font_name: str = "",
+             bold: bool = False, opacity_pct: int = 100
+             ) -> tuple[Image.Image, tuple[int, int]] | None:
     """An info card (ADR 0059) as an RGBA image and its place: always in the top-right
     corner. ``lines``: ``infocards.parse``; ``width_pct``: the widest the card gets, in %
-    of the width; it is narrower when its lines are short. Lines that do not fit into
-    the height are left out."""
+    of the width; it is narrower when its lines are short. Longer lines wrap at spaces
+    (a word wider than the card breaks); lines that do not fit into the height of the
+    screen are left out."""
     if not lines:
         return None
     w, h = size
@@ -319,7 +355,6 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
     pad_x, pad_y = round(px * 0.8), round(px * 0.5)
     max_w = max(4 * px, min(round(w * width_pct / 100), w - 2 * margin_x))
     max_h = h - 2 * margin_y
-    background = max(0, min(100, background_pct)) / 100
     scale = {"h1": 1.35, "h2": 1.15}
     bullet = "•  "
     # (kind, fonts, y offset, height, x indent, parts)
@@ -329,7 +364,8 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
     for line in lines:
         size_px = round(px * scale.get(line.kind, 1))
         heading = line.kind in scale
-        fonts = (overlay_font(font_name, heading, size_px), overlay_font(font_name, True, size_px))
+        fonts = (overlay_font(font_name, heading or bold, size_px),
+                 overlay_font(font_name, True, size_px))
         lh = _line_height(fonts[0])
         if line.kind == "gap":
             y += round(lh * 0.5)
@@ -355,11 +391,9 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
         return None
     box_w = min(max_w, used_w + 2 * pad_x)
     box_h = y + pad_y
-    box = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(box)
-    if background > 0:
-        draw.rounded_rectangle((0, 0, box_w - 1, box_h - 1), radius=round(px * 0.6),
-                               fill=(0, 0, 0, round(255 * background)))
+    box, layer, background = _layered((box_w, box_h), round(px * 0.6), background_pct,
+                                      opacity_pct)
+    draw = ImageDraw.Draw(layer)
     for kind, fonts, top, lh, indent, parts in rows:
         if kind == "hr":
             mid = top + lh // 2
@@ -376,7 +410,7 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
                 f = fonts[1] if bold else fonts[0]
                 _text(draw, (round(cx) + dx, top + dy), text, f, fill)
                 cx += f.getlength(text)
-    return box, (w - margin_x - box_w, margin_y)
+    return _finish(box, layer, opacity_pct), (w - margin_x - box_w, margin_y)
 
 
 @lru_cache(maxsize=8)
