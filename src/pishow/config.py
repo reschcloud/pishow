@@ -306,6 +306,12 @@ class Config:
         src = self.source(source_id)
         return src is not None and src.on_demand
 
+    def is_hidden(self, source_id: str, relpath: str) -> bool:
+        """Hidden with "Hide": its path is a line of the word filter (ADR 0035); picture
+        addresses are exempt (ADR 0038)."""
+        return not self.is_address(source_id) and (
+            str(relpath).casefold() in self.slideshow.exclude_terms())
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -548,8 +554,15 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
         except ConfigError as exc:
             if strict:
                 raise
-            log.warning("config: source %s skipped – %s", raw.get("id", i), exc)
-            continue
+            # a bad value of one field must not cost the whole source: the indexer would
+            # delete its rows with favorites and previews. Use the defaults of bad fields;
+            # skip the source only when it stays invalid (id, type, path, address).
+            try:
+                src = _build(Source, raw, f"sources.{i}.", strict=False)
+                validate_source(src, seen)
+            except ConfigError:
+                log.warning("config: source %s skipped – %s", raw.get("id", i), exc)
+                continue
         seen.add(src.id)
         cfg.sources.append(src)
     for key, cls, check in (("queries", Query, validate_query), ("cards", Card, validate_card)):
@@ -677,20 +690,43 @@ def validate_card(card: Card, existing_ids: set[str]) -> None:
         raise ConfigError("text", "too_long")
 
 
+def readable(path: Path) -> bool:
+    """False when the file exists but cannot be read or parsed. Nothing may then write
+    over it or act on the defaults that ``load`` returns in its place (such as deleting
+    the rows of sources that seem to be gone)."""
+    try:
+        with path.open("rb") as fh:
+            tomllib.load(fh)
+    except FileNotFoundError:
+        return True
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError):
+        return False
+    return True
+
+
 def load(path: Path) -> Config:
     try:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
     except FileNotFoundError:
         return Config()
-    except (OSError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         log.error("config: cannot read %s (%s) – using defaults", path, exc)
         return Config()
     return from_dict(data)
 
 
 def save(cfg: Config, path: Path) -> None:
-    """Write atomically, so that the display never reads a half-written file."""
+    """Write atomically, so that the display never reads a half-written file. A file that
+    cannot be parsed is kept as ``config.toml.broken`` first: it may hold the only copy of
+    the sources, cards and queries of the frame."""
+    if not readable(path):
+        broken = path.with_name(path.name + ".broken")
+        if not broken.exists():
+            with contextlib.suppress(OSError):
+                broken.write_bytes(path.read_bytes())
+                os.chmod(broken, 0o640)
+                log.error("config: %s could not be read; kept as %s", path, broken)
     write_toml_atomic(path, cfg.to_dict(), mode=0o640)
 
 

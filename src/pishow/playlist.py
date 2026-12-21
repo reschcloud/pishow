@@ -28,7 +28,7 @@ from typing import Any
 HISTORY_LIMIT = 500
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)  # 100 000 of them on a Pi Zero: no __dict__ each
 class Candidate:
     id: int
     taken_at: str | None  # ISO date-time or None
@@ -245,6 +245,7 @@ class Playlist:
         self._boosted: dict[int, float] = {}  # shuffle: picture -> how many times as often
         self._boost_bag: list[int] = []
         self._cands: dict[int, Candidate] = {}
+        self._known: set[int] = set()
         self._sources: dict[str, list[int]] = {}  # source id -> its candidates
         self._active_every: dict[str, int] = {}  # every-N sources that have pictures
         self._pool: list[int] = []  # candidates of the normal pick (not every-N)
@@ -268,6 +269,7 @@ class Playlist:
     def refresh(self) -> None:
         """Reload the candidates (after a scan or a settings change) without losing place."""
         all_cands = {c.id: c for c in self._loader()}
+        self._known = set(all_cands)  # also the pictures a spotlight leaves out
         if self.adhoc == "favorites":
             all_cands = {i: c for i, c in all_cands.items() if c.favorite}
         elif self.adhoc == "top_rated":
@@ -563,6 +565,10 @@ class Playlist:
         if self.adhoc:
             self._adhoc_seen.add(image_id)
         return image_id
+
+    def known(self, image_id: int) -> bool:
+        """The picture was a candidate at the last refresh (before any spotlight filter)."""
+        return image_id in self._known
 
     def drop(self, image_id: int) -> None:
         """Forget an image that turned out to be unreadable."""

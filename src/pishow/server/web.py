@@ -121,23 +121,32 @@ async def home(request: Request) -> Response:
                   previous_url=f"/api/v1/images/{previous_id}/medium" if previous_id else "")
 
 
-def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
-    """Title and the facts of the live view, without labels and only when present."""
-    lang = language(request)
+def _overlay_values(request: Request, image: dict[str, Any] | Any
+                    ) -> tuple[dict[str, Any], dict[str, str]]:
+    """The row of a picture (from the database or the API) and its placeholder values in
+    the viewer's language."""
     cfg = core(request).config()
     row = dict(image)
     if isinstance(row.get("keywords"), list):
         row["keywords"] = ", ".join(row["keywords"])
     src = cfg.source(row.get("source_id", ""))
-    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""),
+    vals = overlay.values(row, language(request), src.name if src else row.get("source_id", ""),
                           gps_place=cfg.overlay.gps_place)
+    return row, vals
+
+
+def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
+    """Title and the facts of the live view, without labels and only when present."""
+    cfg = core(request).config()
+    row, vals = _overlay_values(request, image)
     people = " · ".join(v for v in (row.get("artist") or "", vals["camera"]) if v)
     facts = [vals["place"], vals["date"], people, vals["source"]]
     recent_facts = [vals["date"], vals["place"], vals["source"]]
     name = vals["title"] or Path(str(row.get("relpath") or "")).name or str(row["id"])
     return {"id": row["id"], "title": vals["title"], "name": name, "source": vals["source"],
             "favorite": bool(row.get("favorite")),
-            "hidden": _is_hidden(cfg, row), "hideable": not cfg.is_address(row["source_id"]),
+            "hidden": cfg.is_hidden(row["source_id"], row["relpath"]),
+            "hideable": not cfg.is_address(row["source_id"]),
             "facts": [value for value in facts if value],
             "recent_facts": [value for value in recent_facts if value]}
 
@@ -145,12 +154,7 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
 def _meta_rows(request: Request, image: dict[str, Any] | Any) -> list[tuple[str, str]]:
     """Label/value pairs for an image, in the viewer's language."""
     lang = language(request)
-    row = dict(image)
-    if isinstance(row.get("keywords"), list):
-        row["keywords"] = ", ".join(row["keywords"])
-    src = core(request).config().source(row.get("source_id", ""))
-    vals = overlay.values(row, lang, src.name if src else row.get("source_id", ""),
-                          gps_place=core(request).config().overlay.gps_place)
+    row, vals = _overlay_values(request, image)
     out = []
     for key in ("title", "description", "date", "time", "place", "camera", "lens", "exposure",
                 "keywords", "rating", "folder", "filename", "source"):
@@ -175,27 +179,13 @@ async def image_page(request: Request) -> Response:
         osm = (f"https://www.openstreetmap.org/?mlat={row['gps_lat']}&mlon={row['gps_lon']}"
                f"#map=15/{row['gps_lat']}/{row['gps_lon']}")
     cfg = core(request).config()
-    vals_row = dict(row)
-    if isinstance(vals_row.get("keywords"), list):
-        vals_row["keywords"] = ", ".join(vals_row["keywords"])
-    src = cfg.source(vals_row.get("source_id", ""))
-    source_name = src.name if src else vals_row.get("source_id", "")
-    vals = overlay.values(vals_row, language(request), source_name,
-                          gps_place=cfg.overlay.gps_place)
+    _, vals = _overlay_values(request, row)
     heading = vals["title"] or Path(str(row["relpath"])).name
     return render(request, "image.html", image=row, heading=heading,
                   meta=_meta_rows(request, row), osm=osm,
                   uploaded=row["source_id"] == uploads.SOURCE_ID,
                   hideable=not cfg.is_address(row["source_id"]),
                   not_shown=_not_shown(cfg, row))
-
-
-def _is_hidden(cfg: Any, row: Any) -> bool:
-    """Hidden with "Hide": its path is a line of the word filter (ADR 0035); picture
-    addresses are exempt (ADR 0038)."""
-    if cfg.is_address(row["source_id"]):
-        return False
-    return str(row["relpath"]).casefold() in cfg.slideshow.exclude_terms()
 
 
 def _not_shown(cfg: Any, row: Any) -> str:
@@ -208,7 +198,7 @@ def _not_shown(cfg: Any, row: Any) -> str:
         return "source"
     if row["status"] != "ok":
         return "broken"
-    if _is_hidden(cfg, row):
+    if cfg.is_hidden(row["source_id"], row["relpath"]):
         return "hidden"
     if src.min_rating and (row["rating"] or 0) < src.min_rating and not (
             row["remote"] and row["meta_rev"] == 0):
@@ -444,7 +434,15 @@ async def login(request: Request) -> Response:
         if len(recent) >= LOGIN_MAX_FAILURES or (
                 not recent and len(c.login_failures) >= LOGIN_TRACKED_CLIENTS):
             error = "login_locked"
-            logbook.record(c.conn, "login_locked", "warn", ip=ip)
+            for client, at in list(c.login_locked_logged.items()):
+                if now - at >= LOGIN_WINDOW_S:
+                    del c.login_locked_logged[client]
+            if ip not in c.login_locked_logged and (
+                    len(c.login_locked_logged) < LOGIN_TRACKED_CLIENTS):
+                # a client that keeps trying writes one line, not one per request
+                c.login_locked_logged[ip] = now
+                logbook.record(c.conn, "login_locked", "warn", ip=ip)
+            await asyncio.sleep(1)
         else:
             recent.append(now)
             c.login_failures[ip] = recent
@@ -520,7 +518,7 @@ async def section(request: Request) -> Response:
     cfg = c.config()
     current = getattr(cfg, name)
     errors: dict[str, str] = {}
-    saved = False
+    saved = request.method == "GET" and request.query_params.get("msg") == "saved"
     names = [f.name for f in fields(SECTIONS[name])]
     if name == "display" and not await run_in_threadpool(system.suspend_available):
         names.remove("sleep")  # only where the Pi can suspend and wake by itself (ADR 0011)
@@ -556,8 +554,8 @@ async def section(request: Request) -> Response:
             for src in switched_on:  # its pictures may have changed while it was off
                 if src.synced:
                     c.sync.request(src.id)
-            saved = True
-            current = obj
+            # a reload of the page must not send the form again
+            return _redirect(f"/settings/{name}?msg=saved")
         else:
             current = obj
     fields_ = forms.section_fields(current, names)
@@ -683,7 +681,9 @@ async def sources(request: Request) -> Response:
             "error" if src.id in offline or (last and last["status"] == "error") else "ok")
         rows.append({"src": src, "images": counts.get(src.id, 0),
                      "broken": counts.get(f"{src.id}:broken", 0), "state": state})
-    return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES)
+    message = request.query_params.get("msg", "")
+    return render(request, "sources.html", rows=rows, types=config_mod.SOURCE_TYPES,
+                  message=message if message in ("source_deleted",) else "")
 
 
 # where the pictures of a source come from; a change makes the local copy obsolete
@@ -849,7 +849,7 @@ async def source_action(request: Request) -> Response:
             c.save_config, replace(cfg, sources=[s for s in cfg.sources if s.id != src.id]), True,
             base=cfg, after_write=partial(c.credentials.set_source_password, src.id, None))
         _test_preview(c, src.id).unlink(missing_ok=True)
-        return _redirect("/settings/sources")
+        return _redirect("/settings/sources?msg=source_deleted")
     if action == "clear_cache" and cache.is_cached_source(src):
         await run_in_threadpool(cache.clear, c.conn, src.id)
         await run_in_threadpool(_remove_cache_strays, c, src.id)

@@ -77,6 +77,17 @@ def _login_photoprism(api: str, src: Source, password: str) -> str:
     raise GalleryError("HTTP 401")
 
 
+def _forget_token(src: Source) -> None:
+    for key in [k for k in _tokens if k[0] == src.id]:
+        _tokens.pop(key, None)
+
+
+def _session_expired(src: Source, exc: GalleryError) -> bool:
+    """A PhotoPrism session ends after a while (2 weeks by default): sign in again."""
+    return src.type == "photoprism" and bool(src.user) and str(exc) in ("HTTP 401",
+                                                                        "HTTP 403")
+
+
 def _headers(src: Source, paths: Paths, accept: str = "application/json") -> dict[str, str]:
     password = _password(src, paths)
     if src.type == "immich":
@@ -106,9 +117,12 @@ def _post_json(url: str, headers: dict[str, str], body: dict[str, Any]) -> Any:
                     json.dumps(body).encode())
 
 
+_LATEST = 4_102_444_800  # 2100-01-01: later dates are errors of the source
+
+
 def _timestamp(value: str | int | float | None) -> int:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return int(value)
+        return int(value) if 0 <= value < _LATEST else 0
     if not isinstance(value, str) or not value:
         return 0
     text = value.strip().replace("Z", "+00:00")
@@ -116,9 +130,10 @@ def _timestamp(value: str | int | float | None) -> int:
         dt = datetime.fromisoformat(text)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
-        return int(dt.timestamp())
-    except ValueError:
+        stamp = int(dt.timestamp())
+    except (ValueError, OverflowError, OSError):
         return 0
+    return stamp if 0 <= stamp < _LATEST else 0
 
 
 def _entry(uid: str, name: str, size: Any, date: Any) -> tuple[str, int, int] | None:
@@ -144,7 +159,8 @@ def _immich_album_id(api: str, headers: dict[str, str], wanted: str) -> str:
         if isinstance(data, dict) and data.get("id"):
             return str(data["id"])
     except GalleryError as exc:
-        if str(exc) != "HTTP 404":
+        # Immich answers 400 when the name is not a UUID, older versions 404
+        if str(exc) not in ("HTTP 400", "HTTP 404"):
             raise
     data = _request(f"{api}/albums?name={urllib.parse.quote(wanted, safe='')}", headers)
     albums = data.get("albums") if isinstance(data, dict) else data
@@ -156,13 +172,18 @@ def _immich_album_id(api: str, headers: dict[str, str], wanted: str) -> str:
     raise GalleryError("album not found")
 
 
-def _immich_assets(api: str, headers: dict[str, str], album: str) -> list[dict[str, Any]]:
+def _immich_assets(api: str, headers: dict[str, str], album: str
+                   ) -> Iterator[dict[str, Any]]:
+    """The assets, page by page. An answer of another shape is an error, not an empty
+    library: an empty listing would remove every picture of the source (ADR 0022)."""
     if album:
         album_id = _immich_album_id(api, headers, album)
         data = _request(f"{api}/albums/{urllib.parse.quote(album_id, safe='')}", headers)
-        assets = data.get("assets") if isinstance(data, dict) else []
-        return [a for a in assets if isinstance(a, dict)] if isinstance(assets, list) else []
-    out: list[dict[str, Any]] = []
+        assets = data.get("assets") if isinstance(data, dict) else None
+        if not isinstance(assets, list):
+            raise GalleryError("unexpected answer")
+        yield from (a for a in assets if isinstance(a, dict))
+        return
     page = 1
     while page <= 10_000:
         data = _post_json(f"{api}/search/metadata", headers, {"page": page, "size": 1000})
@@ -174,16 +195,17 @@ def _immich_assets(api: str, headers: dict[str, str], album: str) -> list[dict[s
             items, next_page = box, None
         else:
             items, next_page = data, None
-        if not isinstance(items, list) or not items:
+        if not isinstance(items, list):
+            raise GalleryError("unexpected answer")
+        if not items:
             break
-        out.extend(a for a in items if isinstance(a, dict))
+        yield from (a for a in items if isinstance(a, dict))
         if not next_page:
             break
         try:
             page = int(next_page)
         except (TypeError, ValueError):
             break
-    return out
 
 
 def _immich_entries(src: Source, paths: Paths, max_bytes: int) -> list[tuple[str, int, int]]:
@@ -196,7 +218,8 @@ def _immich_entries(src: Source, paths: Paths, max_bytes: int) -> list[tuple[str
         exif = asset.get("exifInfo") if isinstance(asset.get("exifInfo"), dict) else {}
         entry = _entry(asset.get("id", ""),
                        asset.get("originalFileName") or asset.get("fileName") or "",
-                       asset.get("fileSizeInByte") or asset.get("size"),
+                       asset.get("fileSizeInByte") or exif.get("fileSizeInByte")
+                       or asset.get("size"),
                        asset.get("fileCreatedAt") or exif.get("dateTimeOriginal")
                        or asset.get("updatedAt"))
         if entry and (entry[1] == 0 or entry[1] <= max_bytes):
@@ -220,7 +243,9 @@ def _photoprism_entries(src: Source, paths: Paths,
         data = _request(f"{api}/photos?{urllib.parse.urlencode(params)}", headers)
         items = data if isinstance(data, list) else (
             data.get("photos") if isinstance(data, dict) else None)
-        if not isinstance(items, list) or not items:
+        if not isinstance(items, list):
+            raise GalleryError("unexpected answer")
+        if not items:
             break
         for photo in items:
             if not isinstance(photo, dict):
@@ -255,7 +280,13 @@ def list_entries(src: Source, paths: Paths, max_file_mb: int = 100
     max_bytes = max(0, max_file_mb) * 1024**2
     if src.type == "immich":
         return _immich_entries(src, paths, max_bytes)
-    return _photoprism_entries(src, paths, max_bytes)
+    try:
+        return _photoprism_entries(src, paths, max_bytes)
+    except GalleryError as exc:
+        if not _session_expired(src, exc):
+            raise
+        _forget_token(src)
+        return _photoprism_entries(src, paths, max_bytes)
 
 
 def _stream(url: str, headers: dict[str, str], max_bytes: int, timeout: float) -> Iterator[bytes]:
@@ -268,7 +299,13 @@ def _stream(url: str, headers: dict[str, str], max_bytes: int, timeout: float) -
         raise GalleryError(type(exc).__name__) from None
     total = 0
     with response:
-        while chunk := response.read(CHUNK):
+        while True:
+            try:
+                chunk = response.read1(CHUNK)  # what came; read() waits for all of it
+            except Exception as exc:  # the server stopped answering: it is offline
+                raise GalleryError(type(exc).__name__) from None
+            if not chunk:
+                return
             total += len(chunk)
             if total > max_bytes:
                 raise GalleryError("larger than the limit")
@@ -278,15 +315,19 @@ def _stream(url: str, headers: dict[str, str], max_bytes: int, timeout: float) -
 def stream_original(src: Source, relpath: str, paths: Paths,
                     max_bytes: int, timeout: float = TIMEOUT_S) -> Iterator[bytes]:
     uid = relpath.split("/", 1)[0]
-    headers = _headers(src, paths, "*/*")
     if src.type == "immich":
-        api = _api(src.url, "/api")
-        yield from _stream(f"{api}/assets/{urllib.parse.quote(uid, safe='')}/original",
-                           headers, max_bytes, timeout)
-        return
-    api = _api(src.url, "/api/v1")
-    yield from _stream(f"{api}/photos/{urllib.parse.quote(uid, safe='')}/dl",
-                       headers, max_bytes, timeout)
+        url = f"{_api(src.url, '/api')}/assets/{urllib.parse.quote(uid, safe='')}/original"
+    else:
+        url = f"{_api(src.url, '/api/v1')}/photos/{urllib.parse.quote(uid, safe='')}/dl"
+    for attempt in (1, 2):
+        try:
+            # a 401 comes before the first piece, so a second attempt repeats no data
+            yield from _stream(url, _headers(src, paths, "*/*"), max_bytes, timeout)
+            return
+        except GalleryError as exc:
+            if attempt == 2 or not _session_expired(src, exc):
+                raise
+            _forget_token(src)
 
 
 def test(src: Source, paths: Paths) -> tuple[bool, str]:

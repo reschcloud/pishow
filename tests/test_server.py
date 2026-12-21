@@ -127,8 +127,10 @@ def test_settings_pages_render_and_save(client, paths):
                 "/settings/sources/new?type=webdav", "/settings/sources/new?type=smb"):
         assert client.get(url).status_code == 200, url
     r = client.post("/settings/slideshow", headers=ORIGIN, data={
-        "interval_s": "45", "fit": "contain", "weighted": "on", "sources": ["local", "ghost"]})
-    assert r.status_code == 200
+        "interval_s": "45", "fit": "contain", "weighted": "on", "sources": ["local", "ghost"]},
+        follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/settings/slideshow?msg=saved"
+    assert "data-flash" in client.get(r.headers["location"]).text
     cfg = config.load(paths.config_file)
     assert (cfg.slideshow.interval_s, cfg.slideshow.weighted) == (45, True)
     assert not cfg.slideshow.favorites  # a switch that was not sent is off
@@ -2148,3 +2150,46 @@ def test_wifi_status_only_without_a_saved_connection(client, monkeypatch):
     assert page.rindex("<form") == page.rindex("<form", 0, fallback)  # the setup network last
     st.connected_ssid = "Nachbar"
     assert "<h2>Status</h2>" in client.get("/settings/wifi").text
+
+
+def test_start_keeps_a_config_that_does_not_parse(paths, monkeypatch):
+    """A typo in a hand-edited config.toml must not cost the configuration: the server
+    starts on defaults but writes nothing over the file."""
+    monkeypatch.setenv("PISHOW_UPDATE_CHECK", "false")
+    text = '[[sources]]\nid = "nas"\ntype = "local"\npath = "/srv/a\n'  # missing quote
+    paths.config_file.parent.mkdir(parents=True, exist_ok=True)
+    paths.config_file.write_text(text)
+    app = create_app(paths)
+    assert app.state.core.config().sources == []
+    assert paths.config_file.read_text() == text
+
+
+def test_a_sandboxed_page_cannot_control_the_frame(client):
+    """Browsers send Origin: null from sandboxed frames; no cookie comes along
+    (SameSite=strict), so this looked like a script without Origin."""
+    r = client.post("/control/off", headers={"origin": "null"})
+    assert r.status_code == 403
+
+
+def test_control_routes_take_only_small_bodies(client):
+    r = client.post("/api/v1/slideshow/show", headers=ORIGIN, content=b"x" * 20_000)
+    assert r.status_code == 413
+    r = client.post("/control/mode", headers=ORIGIN, files={"f": ("a", b"x" * 20_000)})
+    assert r.status_code == 413
+    r = client.post("/api/v1/slideshow/show", headers=ORIGIN, json={"id": 999})
+    assert r.status_code == 404
+
+
+def test_a_locked_client_writes_one_logbook_line(client, paths, monkeypatch):
+    from pishow.server import web
+
+    async def no_wait(_s):
+        return None
+
+    monkeypatch.setattr(web.asyncio, "sleep", no_wait)
+    for _ in range(web.LOGIN_MAX_FAILURES + 5):
+        client.post("/login", data={"password": "wrong"}, headers=ORIGIN)
+    conn = client.app.state.core.conn
+    kinds = [r[0] for r in conn.execute("SELECT kind FROM events")]
+    assert kinds.count("login_failed") == web.LOGIN_MAX_FAILURES
+    assert kinds.count("login_locked") == 1

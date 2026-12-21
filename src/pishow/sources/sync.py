@@ -28,6 +28,7 @@ from pishow.paths import Paths
 from . import rclone
 
 log = logging.getLogger(__name__)
+RETRY_MIN = (2, 5, 15, 30)  # minutes after 1, 2, 3, 4+ failed runs in a row
 
 LOCAL_RESCAN_S = 15 * 60
 TICK_S = 20
@@ -145,7 +146,17 @@ class SyncManager:
         if last is None:
             return None  # never synced: due now
         started = datetime.fromisoformat(last["started_at"])
-        return started + timedelta(minutes=src.interval_min)
+        minutes = src.interval_min
+        if last["status"] == "error":
+            # often only the network was not up yet (boot, Wi-Fi): try again soon, then
+            # less and less often, at most at the normal interval
+            failures = 0
+            for run in self.runs(src.id, len(RETRY_MIN)):
+                if run["status"] != "error":
+                    break
+                failures += 1
+            minutes = min(minutes, RETRY_MIN[max(failures, 1) - 1])
+        return started + timedelta(minutes=minutes)
 
     # ------------------------------------------------------------------ loop
     def _due(self, cfg: Config) -> list[Source]:
@@ -170,8 +181,7 @@ class SyncManager:
                         break
                     self._sync(src)
                     self.indexer.scan(self.get_config(), only=src.id)
-                cache.evict(self.conn, self.paths,  # the limit may have changed
-                            cache.limit_bytes(self.get_config(), self.paths, self.conn))
+                cache.trim(self.get_config(), self.paths, self.conn)  # the limit may have changed
                 stale = time.monotonic() - self._last_local_scan > LOCAL_RESCAN_S
                 if self.rescan_requested or stale:
                     self.rescan_requested = False
@@ -274,8 +284,7 @@ class SyncManager:
                 with log_path.open("a") as log_file:
                     log_file.write(f"{_iso(_now())} {result.seen} pictures, {result.added} new,"
                                    f" {result.changed} changed, {result.removed} removed\n")
-                cache.evict(self.conn, self.paths,
-                            cache.limit_bytes(self.get_config(), self.paths, self.conn))
+                cache.trim(self.get_config(), self.paths, self.conn)
             else:
                 self.write_rclone_config()
                 cmd = cache.list_command(src, self.paths.rclone_config,
@@ -307,8 +316,7 @@ class SyncManager:
                     with log_path.open("a") as log_file:
                         log_file.write(f"{_iso(_now())} {result.seen} pictures, {result.added} new,"
                                        f" {result.changed} changed, {result.removed} removed\n")
-                    cache.evict(self.conn, self.paths,
-                                cache.limit_bytes(self.get_config(), self.paths, self.conn))
+                    cache.trim(self.get_config(), self.paths, self.conn)
         except (OSError, sqlite3.Error, rclone.RcloneError, cache.ListingError) as exc:
             status, message = "error", str(exc)
         except Exception as exc:

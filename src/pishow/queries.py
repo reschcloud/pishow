@@ -31,7 +31,7 @@ from functools import lru_cache
 from typing import Any
 from urllib.parse import urlsplit
 
-from jinja2 import ChainableUndefined, StrictUndefined, TemplateError, meta
+from jinja2 import ChainableUndefined, StrictUndefined, TemplateError, Undefined, meta
 from jinja2.sandbox import SandboxedEnvironment
 
 from pishow import i18n, infocards
@@ -109,10 +109,38 @@ def now() -> datetime:
 
 
 class Missing(ChainableUndefined):
-    """In a card, a value that is not there shows as a dash."""
+    """In a card, a value that is not there shows as a dash.
+
+    It passes through arithmetic and the number filters (``round``, ``int``, ``float``,
+    ``abs``), so that ``{{ weather.min | round | int }}`` shows a dash instead of
+    breaking the whole card; a comparison with it is false.
+    """
 
     def __str__(self) -> str:
         return MISSING
+
+    def _self(self, *args: Any, **kwargs: Any) -> Missing:
+        return self
+
+    def _false(self, other: Any) -> bool:
+        return False
+
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = _self
+    __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = _self
+    __mod__ = __rmod__ = __pow__ = __rpow__ = _self
+    __neg__ = __pos__ = __abs__ = __round__ = _self
+    __lt__ = __le__ = __gt__ = __ge__ = _false
+    __hash__ = ChainableUndefined.__hash__
+
+
+def _passing(name: str, base: Callable[..., Any]) -> Callable[..., Any]:
+    """A filter of Jinja that leaves a missing value missing."""
+    def wrapped(value: Any, *args: Any, **kwargs: Any) -> Any:
+        if value is None or isinstance(value, Missing):
+            return value
+        return base(value, *args, **kwargs)
+    wrapped.__name__ = name
+    return wrapped
 
 
 @lru_cache(maxsize=8)
@@ -123,6 +151,8 @@ def environment(lang: str, strict: bool) -> SandboxedEnvironment:
         finalize=None if strict else _finalize)  # Jinja's defaults, as in Home Assistant
 
     def number(value: Any, digits: int = 0, default: Any = MISSING) -> Any:
+        if isinstance(value, Undefined):  # float() of it raises UndefinedError
+            return default
         try:
             return i18n.number(lang, float(value), int(digits))
         except (TypeError, ValueError, OverflowError):
@@ -140,6 +170,9 @@ def environment(lang: str, strict: bool) -> SandboxedEnvironment:
     env.filters.update(as_timestamp=as_timestamp, as_datetime=as_datetime,
                        timestamp_custom=timestamp_custom, timestamp_local=timestamp_local,
                        iif=iif, b64encode=b64encode, number=number, weekday=weekday)
+    if not strict:
+        for name in ("round", "int", "float", "abs"):
+            env.filters[name] = _passing(name, env.filters[name])
     return env
 
 
@@ -238,9 +271,19 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any,
                          newurl: str) -> Any:
-        if urlsplit(newurl).scheme not in ("http", "https"):
+        old, new = urlsplit(req.full_url), urlsplit(newurl)
+        if new.scheme not in ("http", "https") or (old.scheme, new.scheme) == ("https",
+                                                                             "http"):
             raise urllib.error.HTTPError(newurl, code, "redirect", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        request = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if request is not None and (old.scheme, old.hostname, old.port) != (
+                new.scheme, new.hostname, new.port):
+            # urllib copies every header; a token in them goes only where it was meant
+            # to go (ADR 0059)
+            for name in list(request.headers):
+                if name.lower() not in ("user-agent", "accept"):
+                    del request.headers[name]
+        return request
 
 
 def _open(url: str, headers: dict[str, str], verify_tls: bool) -> tuple[int, str, bytes]:
@@ -251,11 +294,16 @@ def _open(url: str, headers: dict[str, str], verify_tls: bool) -> tuple[int, str
     opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context),
                                          _Redirects())
     request = urllib.request.Request(url, headers=headers, method="GET")
+    deadline = time.monotonic() + 3 * TIMEOUT_S  # the timeout counts per read only
     with opener.open(request, timeout=TIMEOUT_S) as response:
-        body = response.read(MAX_BYTES + 1)
-        if len(body) > MAX_BYTES:
-            raise QueryError("too_large")
-        return response.status, response.headers.get("Content-Type", ""), body
+        body = bytearray()
+        while chunk := response.read1(64 * 1024):
+            body.extend(chunk)
+            if len(body) > MAX_BYTES:
+                raise QueryError("too_large")
+            if time.monotonic() > deadline:
+                raise QueryError("too_slow")
+        return response.status, response.headers.get("Content-Type", ""), bytes(body)
 
 
 def fetch(query: Any, secret: str, lang: str = "en",
@@ -269,7 +317,7 @@ def fetch(query: Any, secret: str, lang: str = "en",
             if ":" in line:
                 name, value = line.split(":", 1)
                 headers[name.strip()] = render(lang, True, value.strip(), 4096, secret=secret)
-    except TemplateError as exc:
+    except Exception as exc:  # TemplateError, but also {{ now() + 3600 }}: TypeError
         return Result(time.time(), False, f"template: {type(exc).__name__}")
     if urlsplit(url).scheme not in ("http", "https"):
         return Result(time.time(), False, "invalid_url")

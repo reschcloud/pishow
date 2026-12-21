@@ -33,7 +33,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0025](0025-places-from-gps-offline.md) | Place names from GPS positions are looked up offline in a shipped GeoNames extract | accepted |
 | [0026](0026-ken-burns-as-slow-pan.md) | The Ken Burns effect is a slow pan over a slightly larger picture | superseded by 0030 |
 | [0027](0027-favorites-hidden-and-boosts.md) | Favorites, hidden pictures, and new pictures more often | accepted, hidden pictures superseded by 0035, boost levels superseded by 0073 |
-| [0028](0028-performance-figures.md) | Performance figures of 30 days in the database, charts drawn on the server | accepted |
+| [0028](0028-performance-figures.md) | Performance figures of 30 days in the database, charts drawn on the server | accepted, value table superseded by 0079 |
 | [0029](0029-ipv6.md) | IPv6: one dual-stack socket per port, stable addresses shown | accepted |
 | [0030](0030-remove-ken-burns.md) | Remove the Ken Burns effect and the larger cache copies | accepted |
 | [0031](0031-live-status-by-long-polling.md) | Live status by long polling the display; one shared poller in the server | accepted |
@@ -84,3 +84,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0076](0076-shorter-telegram-messages.md) | Telegram messages in three lines | accepted |
 | [0077](0077-sd-card-writes-without-the-cache-filling.md) | The SD card wear without the cache filling | accepted |
 | [0078](0078-states-as-icons-and-a-calmer-live-view.md) | States as icon and word, and a calmer live view | accepted |
+| [0079](0079-charts-without-a-value-table.md) | Charts without a value table | accepted |

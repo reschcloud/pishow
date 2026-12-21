@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from pishow import imaging
@@ -97,11 +98,16 @@ def write_config(cfg: Config, passwords: dict[str, str], dest: Path) -> None:
     buffer = io.StringIO()
     parser.write(buffer)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(buffer.getvalue())
-    os.replace(tmp, dest)
+    text = buffer.getvalue()
+    # a source test, a sync and a save may write at the same time: each one its own file
+    fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.")  # mode 0600
+    try:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
+        os.replace(tmp, dest)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def filters() -> list[str]:

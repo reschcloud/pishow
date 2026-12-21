@@ -500,3 +500,43 @@ def test_the_copy_of_the_screen_lives_in_memory(tmp_path, monkeypatch):
     assert screenshot.path_for(tmp_path, 8) == tmp_path / screenshot.IMAGE
     assert screenshot.path_for(tmp_path, 7) is None
     assert not (ram / screenshot.IMAGE).exists()  # the old copy in memory went
+
+
+def test_eviction_leaves_the_pictures_of_a_missing_drive_alone(paths, conn, remote, tmp_path):
+    """While the cache drive is missing the card is the cache; the drive's pictures must
+    not count against the card's limit (the whole drive cache was lost)."""
+    for i in range(3):
+        make_jpeg(remote / f"{i}.jpg")
+    cache.apply_listing(conn, paths, SRC, cache.parse_listing(listing(remote)))
+    for row in conn.execute("SELECT * FROM images").fetchall():
+        cache.fetch(conn, paths, cfg(cache=False), row)
+    drive = tmp_path / "drive"
+    conn.execute("UPDATE images SET path = ? || '/' || id || '.jpg', cached_at = 1",
+                 (str(drive),))
+    assert cache.evict(conn, paths, 0, under=paths.library) == 0
+    assert cache.evict(conn, paths, 0, under=drive) == 1  # the 2 newest stay
+
+
+def test_a_size_set_for_the_drive_does_not_apply_to_the_card(paths, conn, monkeypatch):
+    import shutil
+    from collections import namedtuple
+
+    disk = namedtuple("disk", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: disk(32 * 1024**3, 0, 30 * 1024**3))
+    settings = cfg(cache_gb=200)
+    settings.system.cache_dir = "/media/missing"
+    assert cache.limit_bytes(settings, paths, conn) == 32 * 1024**3 * cache.AUTO_SHARE
+
+
+def test_a_download_that_outgrows_memory_moves_to_the_card(paths, remote, tmp_path, monkeypatch):
+    """Immich lists no size, a picture address only a guess: /dev/shm must not fill up."""
+    make_jpeg(remote / "big.jpg", size=(400, 300))
+    ram = tmp_path / "ram"
+    ram.mkdir()
+    monkeypatch.setattr(cache, "scratch_dir", lambda fallback, size: ram)
+    monkeypatch.setattr(cache, "RAM_MAX_BYTES", 100)
+    target = paths.library / "cloud" / "big.jpg"
+    got = cache._download(paths, SRC, "big.jpg", target, 10, 10**6)
+    assert got.parent == target.parent
+    assert got.read_bytes() == (remote / "big.jpg").read_bytes()
+    assert list(ram.iterdir()) == []

@@ -175,7 +175,9 @@ ConditionPathExists=/usr/local/sbin/pishow-wifi
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/pishow-wifi auto
-TimeoutStartSec=2min
+# a retry in setup mode tries up to 3 saved networks before the setup network comes back:
+# ap_off 15 s + 10 s + 45 s + 3 × 25 s + ap_on 20 s; a kill in between leaves no network
+TimeoutStartSec=5min
 EOF
   cat >/etc/systemd/system/pishow-wifi.timer <<EOF
 [Unit]
@@ -280,8 +282,14 @@ for f in /boot/firmware/pishow-password.txt /boot/pishow-password.txt; do
   # Windows editors may add a byte order mark and CRLF line ends
   pw=\$(head -n 1 "\$f" | sed 's/^\xef\xbb\xbf//' | tr -d '\r\n')
   if [ \${#pw} -ge 8 ]; then
-    printf '%s\n' "\$pw" | runuser -u $USER_NAME -- $PREFIX/current/bin/pishow passwd --stdin
-    echo "pishow: admin password set from \$f"
+    # Python checks the length in characters (dash counts bytes): keep the file when it
+    # refuses the password, so that the log says why and the next boot tries again
+    if printf '%s\n' "\$pw" | runuser -u $USER_NAME -- $PREFIX/current/bin/pishow passwd --stdin; then
+      echo "pishow: admin password set from \$f"
+    else
+      echo "pishow: password in \$f refused (at least 8 characters); file kept"
+      continue
+    fi
   else
     runuser -u $USER_NAME -- $PREFIX/current/bin/pishow passwd --clear
     echo "pishow: admin password removed (\$f); the web interface asks for a new one"
@@ -371,7 +379,7 @@ wait_healthy() {
   esac
   i=0
   while [ $i -lt 60 ]; do
-    if curl -fsS -o /dev/null "http://$host:$p/healthz" 2>/dev/null; then return 0; fi
+    if curl -fsS --max-time 5 -o /dev/null "http://$host:$p/healthz" 2>/dev/null; then return 0; fi
     i=$((i + 1)); sleep 1
   done
   return 1
@@ -423,6 +431,8 @@ if [ "$ACTION" = rollback ]; then
   # shellcheck disable=SC2045
   for d in $(ls -1dt "$PREFIX"/releases/* 2>/dev/null); do
     [ "$d" = "$active" ] && continue
+    # a release that does not start (half built, or one that was rolled back) is skipped
+    "$d/bin/pishow" version >/dev/null 2>&1 || continue
     previous="$d"; break
   done
   [ -n "$previous" ] || die "no previous version in $PREFIX/releases"
@@ -592,13 +602,15 @@ else
   base="https://github.com/$REPO/releases/download/v$VERSION"
   PACKAGE="$TMP/pishow-$VERSION-py3-none-any.whl"
   CONSTRAINTS="$TMP/requirements.txt"
-  curl -fsSL -o "$PACKAGE" "$base/pishow-$VERSION-py3-none-any.whl" || die "cannot download pishow $VERSION"
-  curl -fsSL -o "$CONSTRAINTS" "$base/requirements.txt" || die "cannot download requirements.txt"
+  curl -fsSL --max-time 600 --retry 3 --retry-delay 5 -o "$PACKAGE" \
+    "$base/pishow-$VERSION-py3-none-any.whl" || die "cannot download pishow $VERSION"
+  curl -fsSL --max-time 120 --retry 3 --retry-delay 5 -o "$CONSTRAINTS" \
+    "$base/requirements.txt" || die "cannot download requirements.txt"
 fi
 stamp=$(date +%Y%m%d%H%M%S)
 TARGET="$PREFIX/releases/$NEW_VERSION-$stamp"
 say "Version: ${OLD_VERSION:-none} → $NEW_VERSION"
-python3 -m venv --system-site-packages "$TARGET"
+python3 -m venv --system-site-packages "$TARGET" || { rm -rf "$TARGET"; die "cannot create $TARGET"; }
 "$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check \
   -c "$CONSTRAINTS" "$PACKAGE" || { rm -rf "$TARGET"; die "pip install failed"; }
 # HEIC (iPhone) support where a wheel exists for this Pi; optional. Pinned to the Pillow
@@ -665,8 +677,10 @@ done
 PASSWORD=""
 if [ -z "$UNATTENDED" ]; then
   # not for self-updates: nobody would see it; /setup asks for a password instead
+  # the services are stopped here: a failure must not end the installer (set -e)
   PASSWORD=$(runuser -u "$USER_NAME" -- env PISHOW_CONFIG_DIR="$CONF" PISHOW_DATA_DIR="$DATA" \
-    "$PREFIX/current/bin/pishow" passwd --generate --if-unset)
+    "$PREFIX/current/bin/pishow" passwd --generate --if-unset) ||
+    { PASSWORD=""; warn "no admin password set; the web interface asks for one"; }
 fi
 
 if [ -n "$NO_START" ]; then
@@ -683,6 +697,7 @@ else
       step "Rolling back: $(basename "$TARGET") → $(basename "$OLD_TARGET")"
       ln -sfn "$OLD_TARGET" "$PREFIX/current"
       touch "$OLD_TARGET"  # newest mtime = most recently active
+      rm -rf "$TARGET"  # never a candidate for a later --rollback
       start_services || true
       if wait_healthy; then say "pishow $(current_version) is running again."
       else warn "the previous version does not answer either: journalctl -u pishow-server -n 50"; fi

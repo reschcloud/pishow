@@ -43,6 +43,7 @@ from pishow import (
     wifi,
 )
 from pishow import config as config_mod
+from pishow.indexer import source_root
 from pishow.paths import Paths
 from pishow.playlist import Playlist, load_candidates
 
@@ -54,6 +55,10 @@ log = logging.getLogger(__name__)
 # a slow download may take cache.TRANSFER_LIMIT_S, then the picture is scaled (ADR 0058)
 PREPARE_TIMEOUT_S = cache.TRANSFER_LIMIT_S + 30
 QUICK_S = 0.5  # a move waits this long for its picture before the loop goes on
+RETRY_S = 10  # after a turn in which no picture could be shown
+UNREACHABLE_LOG_S = 600  # a source folder that is not there: one warning per 10 min
+# errors that are not the picture's fault: it is not marked broken
+NOT_BROKEN = ("gone", "internal", "offline", "slow", "unreachable")
 HOTPLUG_EVERY_S = 5
 SCHEDULE_EVERY_S = 15
 INDEX_EVERY_S = 30
@@ -174,6 +179,9 @@ class DisplayApp:
         self.shown_at = 0.0  # monotonic
         self.shown_wall = ""
         self.next_change = 0.0
+        self._rerender: tuple[int, Future[Prepared]] | None = None
+        self.retry_at = 0.0  # monotonic; no new turn before it after a failed one
+        self._unreachable_logged: dict[str, float] = {}
         self.overlay_until = 0.0
         self.overlay_visible = False
         self.frame_plain = None
@@ -498,7 +506,9 @@ class DisplayApp:
         if old.display.rotation != self.cfg.display.rotation:
             self.screen.close()  # reopen with the new orientation
         if self.current:
-            self._rerender_current()
+            # in the background: the loop must not wait for it (a download may be
+            # running in the prepare thread); the old frames stay until it is ready
+            self._rerender_current(wait=False)
         self.next_change = self.shown_at + self.cfg.slideshow.interval_s
         self._update_dim()
         self._update_power()
@@ -506,6 +516,13 @@ class DisplayApp:
         self.needs_redraw = True
 
     # ------------------------------------------------------------------ preparing images
+    def _root_missing(self, row: Any) -> bool:
+        """The folder of a source on disk is not there (unplugged disk, lost mount): its
+        pictures are not gone, they show again when it is back."""
+        src = self.cfg.source(row["source_id"])
+        return src is not None and not row["remote"] and not source_root(
+            self.paths, src).is_dir()
+
     def _prepare(self, image_id: int, size: tuple[int, int]) -> Prepared:
         """Worker thread: decode, lay out, format the overlay text."""
         from .render import framed, inner_area
@@ -532,6 +549,8 @@ class DisplayApp:
                 if self.health.failed(row["source_id"], str(exc)):
                     return Prepared(image_id, None, error=f"offline: {exc}")
                 return Prepared(image_id, None, error=f"gone: {exc}")  # only this picture
+            if self._root_missing(row):
+                return Prepared(image_id, None, error=f"unreachable: {row['source_id']}")
             return Prepared(image_id, None, error=f"gone: {exc}")
         if loads:
             self.health.worked(row["source_id"])
@@ -542,7 +561,15 @@ class DisplayApp:
             img.close()
         except (FileNotFoundError, PermissionError) as exc:
             # unmounted disk, file removed since the last scan: not the image's fault
+            if self._root_missing(row):
+                return Prepared(image_id, None, error=f"unreachable: {row['source_id']}")
             return Prepared(image_id, None, error=f"gone: {exc}")
+        except MemoryError:
+            return Prepared(image_id, None, error="gone: not enough memory")
+        except OSError as exc:
+            if exc.errno is not None:  # EIO, ESTALE, ENODEV: the drive, not the picture
+                return Prepared(image_id, None, error=f"gone: {exc}")
+            return Prepared(image_id, None, error=str(exc) or exc.__class__.__name__)
         except Exception as exc:
             return Prepared(image_id, None, error=str(exc) or exc.__class__.__name__)
         box = None
@@ -728,16 +755,35 @@ class DisplayApp:
                 self._finish_adhoc("exhausted")
             self._prefetch_next()
             return False
-        log.warning("image %s skipped: %s", target, prepared.error)
-        if not prepared.error.startswith(("gone", "internal", "offline", "slow")):
-            self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
-        self.playlist.drop(target)
-        if prepared.error.startswith("offline") and (
-                self._offline_sources() != self._offline_seen):
-            self.playlist.refresh()  # from now on only its cached pictures
+        self._skip(target, prepared, keep=True)
         if attempts > 1:
             self._advance("next", attempts=attempts - 1)
+        else:  # nothing could be shown in this turn: do not try again at once
+            self.next_change = time.monotonic() + self.cfg.slideshow.interval_s
+            self.retry_at = time.monotonic() + RETRY_S
         return self._nav is not None
+
+    def _skip(self, target: int, prepared: Prepared, keep: bool = False) -> None:
+        """A picture that could not be shown: mark it broken (decode errors only) and take
+        it out of the plan. ``keep``: a picture whose source folder is missing stays in the
+        plan, so that the slideshow does not empty itself while a disk is unplugged."""
+        error = prepared.error
+        if error.startswith("unreachable"):
+            source_id = error.split(":", 1)[1].strip()
+            now = time.monotonic()
+            if now - self._unreachable_logged.get(source_id, -UNREACHABLE_LOG_S) \
+                    >= UNREACHABLE_LOG_S:
+                self._unreachable_logged[source_id] = now
+                log.warning("source %s: its folder is not there", source_id)
+            if keep:
+                return
+        else:
+            log.warning("image %s skipped: %s", target, error)
+        if not error.startswith(NOT_BROKEN):
+            self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
+        self.playlist.drop(target)
+        if error.startswith("offline") and self._offline_sources() != self._offline_seen:
+            self.playlist.refresh()  # from now on only its cached pictures
 
     def _frames(self, prepared: Prepared) -> None:
         from .render import oriented, to_surface
@@ -779,11 +825,35 @@ class DisplayApp:
         self._record(prepared.image_id)
         self._snapshot()
 
-    def _rerender_current(self) -> None:
+    def _rerender_current(self, wait: bool = True) -> None:
+        """Lay out the picture on screen again (new settings, another screen). It runs in
+        the ``urgent`` pool, not behind the download of the next picture. ``wait``: the
+        old frames do not fit any more (a screen of another size), so wait for it."""
         if self.current is None or not self.screen.is_open:
             return  # _ensure_screen calls this again once the screen is open
-        prepared = self._wait(self.executor.submit(
-            self._prepare, self.current.image_id, self._logical_size()))
+        future = self.urgent.submit(self._prepare, self.current.image_id,
+                                    self._logical_size())
+        if not wait:
+            self._rerender = (self.current.image_id, future)
+            return
+        self._rerender = None
+        self._apply_rerender(self._wait(future))
+
+    def _step_rerender(self) -> None:
+        if self._rerender is None or not self._rerender[1].done():
+            return
+        image_id, future = self._rerender
+        self._rerender = None
+        if self.current is None or self.current.image_id != image_id:
+            return  # another picture came meanwhile; it has the new settings
+        try:
+            prepared = future.result()
+        except Exception:
+            log.exception("preparing image %s again failed", image_id)
+            return
+        self._apply_rerender(prepared)
+
+    def _apply_rerender(self, prepared: Prepared | None) -> None:
         if prepared and prepared.picture is not None:
             self.current = prepared
             self._frames(prepared)
@@ -1186,7 +1256,9 @@ class DisplayApp:
 
     def _check_index(self) -> None:
         row = self.conn.execute(
-            "SELECT COUNT(*), MAX(id), MAX(indexed_at), TOTAL(hidden), TOTAL(favorite) "
+            # meta_rev: a remote picture's rating and size are known after its first load
+            "SELECT COUNT(*), MAX(id), MAX(indexed_at), TOTAL(hidden), TOTAL(favorite), "
+            "TOTAL(meta_rev) "
             "FROM images WHERE status = 'ok'"
         ).fetchone()
         signature = tuple(row)
@@ -1194,9 +1266,7 @@ class DisplayApp:
             self.index_signature = signature
             self.playlist.refresh()
             self._drop_prefetch()
-            if self.current and self.current.image_id not in {
-                c.id for c in self._candidates()
-            }:
+            if self.current and not self.playlist.known(self.current.image_id):
                 self.next_change = 0  # the shown image was removed
 
     def _step_pending_adhoc(self) -> bool:
@@ -1251,13 +1321,9 @@ class DisplayApp:
                 self._finish_adhoc("exhausted")
             self._prefetch_next()
             return False
-        log.warning("image %s skipped: %s", target, prepared.error)
-        if not prepared.error.startswith(("gone", "internal", "offline", "slow")):
-            self.conn.execute("UPDATE images SET status = 'broken' WHERE id = ?", (target,))
-        self.playlist.drop(target)
-        if prepared.error.startswith("offline") and (
-                self._offline_sources() != self._offline_seen):
-            self.playlist.refresh()
+        # a spotlight shows every picture once: it drops this one too; its end reloads
+        # the plan (set_adhoc), so a missing folder costs nothing afterwards
+        self._skip(target, prepared)
         if self.adhoc_mode is None or self.playlist.adhoc_remaining() == 0:
             self._pending_adhoc = None
             self._finish_adhoc("exhausted")
@@ -1330,9 +1396,10 @@ class DisplayApp:
             return
         # while the first picture of a mode loads, the screen still updates (picture info,
         # dimming, badge), but the slideshow does not advance
+        self._step_rerender()
         loading = self._step_nav()
         loading = self._step_pending_adhoc() or loading
-        if not loading and (
+        if not loading and now >= self.retry_at and (
                 self.current is None or (not self.paused and now >= self.next_change)):
             self._advance("next")
             return

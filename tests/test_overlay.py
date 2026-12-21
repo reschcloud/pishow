@@ -39,3 +39,12 @@ def test_render_refuses_attribute_access():
 def test_unknown_and_broken_placeholders():
     assert overlay.render("{nope} a", {}) == ["a"]
     assert overlay.render("50{ %", {}) == ["50{ %"]
+
+
+def test_line_breaks_in_values_become_spaces():
+    """XMP descriptions often hold line breaks; Pillow cannot draw them on one baseline,
+    and the whole picture info was lost."""
+    lines = overlay.render("{title}", {"title": "Sunset\nat the\r\nlake"})
+    assert lines == ["Sunset at the lake"]
+    from pishow.display import render
+    assert render.overlay_box(lines, (1920, 1080), 3.0, 0, 3, False) is not None

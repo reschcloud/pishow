@@ -38,13 +38,40 @@ def is_image(name: str) -> bool:
     return os.path.splitext(name)[1].lower() in EXTENSIONS and not name.startswith(".")
 
 
+class TooLarge(Exception):
+    """More pixels than this device can decode safely."""
+
+
+def _memory_total() -> int:
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 4 * 1024**3
+
+
+def max_pixels() -> int:
+    """Pixels one picture may have after ``draft``: decoded as RGBA plus a copy, it may
+    take half of the memory (Pi Zero 2 W: 32 MP; a PNG has no ``draft``)."""
+    return _memory_total() // 2 // 8
+
+
 def open_image(path: Path | str, target: tuple[int, int] | None = None) -> Image.Image:
-    """Open, decode at reduced size where possible, apply the EXIF orientation, return RGB."""
+    """Open, decode at reduced size where possible, apply the EXIF orientation, return RGB.
+    Raises TooLarge for a picture that would not fit into memory: decoding it would get the
+    process killed, again in every round."""
     img = Image.open(path)
     if target and img.format == "JPEG":
         # draft works on the stored (unrotated) size; allow for a 90° rotation
         side = max(target)
         img.draft("RGB", (side, side))
+    if img.size[0] * img.size[1] > max_pixels():
+        width, height = img.size
+        img.close()
+        raise TooLarge(f"{width}×{height} pixels: too large for this frame")
     img = ImageOps.exif_transpose(img)
     if img.mode not in ("RGB",):
         if img.mode in ("RGBA", "LA", "P") or "transparency" in img.info:

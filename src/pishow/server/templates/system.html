@@ -136,7 +136,7 @@
     {% elif not d.used_at %}
     <details class="more">
     <summary>{{ t('usb_format') }}</summary>
-    <form {{ no_pm }} method="post" class="form">
+    <form {{ no_pm }} method="post" class="form" data-confirm="{{ t('usb_format_erase', name=(d.title or t('usb_drive')), size=d.size_gb) }}">
       <input type="hidden" name="form" value="usb_format"><input type="hidden" name="disk" value="{{ d.name }}"><input type="hidden" name="erase" value="on">
       <p class="banner warn">{{ icon('alert') }} <span>{{ t('usb_format_erase', name=(d.title or t('usb_drive')), size=d.size_gb) }}</span></p>
       <div class="actions"><button type="submit" class="danger">{{ icon('delete') }}<span>{{ t('usb_format_confirm') }}</span></button></div>

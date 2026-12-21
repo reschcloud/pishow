@@ -51,6 +51,26 @@ UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 SECURE_PATHS = ("/settings", "/login", "/logout", "/setup")
 
 
+# routes open at the "control" level (everyone, by default) take only small bodies: a
+# client on the network must not fill the memory or the card (/tmp) with one request.
+# Uploads, restores and certificates go to admin routes, which check before they read.
+SMALL_BODY_PATHS = ("/control/", "/image/", "/api/v1/slideshow/", "/api/v1/display/",
+                    "/api/v1/images/")
+SMALL_BODY_BYTES = 16 * 1024
+
+
+def body_too_large(request: Request) -> bool:
+    if not request.url.path.startswith(SMALL_BODY_PATHS):
+        return False
+    length = request.headers.get("content-length")
+    if length is None:  # chunked: the size is not known before reading it
+        return request.headers.get("transfer-encoding") is not None
+    try:
+        return not 0 <= int(length) <= SMALL_BODY_BYTES
+    except ValueError:
+        return True
+
+
 def needs_https(path: str) -> bool:
     return any(path == p or path.startswith(p + "/") for p in SECURE_PATHS)
 
@@ -69,6 +89,9 @@ class Guard:
         request = Request(scope)
         if request.method in UNSAFE and not same_origin(request):
             await PlainTextResponse("cross-site request refused", 403)(scope, receive, send)
+            return
+        if request.method in UNSAFE and body_too_large(request):
+            await PlainTextResponse("request too large", 413)(scope, receive, send)
             return
         if not is_secure(request) and needs_https(request.url.path):
             if request.method in ("GET", "HEAD"):

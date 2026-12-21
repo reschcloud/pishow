@@ -1,8 +1,7 @@
 # REST API
 
-Base: `https://<pi>/api/v1` (over HTTP, GET answers 308 to HTTPS and other methods 403;
-ADR 0019). All
-answers are JSON unless noted. Settings › System › API shows the token and lists the most used commands ready to copy.
+Base: `https://<pi>/api/v1`, or `http://<pi>/api/v1` for the levels view and control
+(ADR 0053; only the admin pages move to HTTPS). All answers are JSON unless noted. Settings › System › API shows the token and lists the most used commands ready to copy.
 
 ## Authentication
 
@@ -24,7 +23,9 @@ curl -k -X POST https://pishow.local/api/v1/slideshow/next  # without token: nee
 ```
 
 A wrong token answers `401`. Browser requests that change something must come from the
-same origin; requests with a token are not checked for that.
+same origin (`Origin: null` counts as another origin); requests with a token are not
+checked for that. The control routes (`/slideshow/*`, `/display/*`, `/images/{id}`)
+take bodies of at most 16 KB with a `Content-Length`; others get `413`.
 
 ## Status and live updates
 
@@ -38,11 +39,14 @@ same origin; requests with a token are not checked for that.
 `display`: `ok` (false: the display process does not answer), `image_id`, `shown_at`
 (UTC), `paused`, `display_on`, `manual` (null: follows the schedule; true/false: switched
 by hand), `seconds_left`, `interval_s`, `image_count`, `can_go_back`, `next_image_id`,
+`previous_image_id` (where "previous" goes; null at the start of the history),
 `power_pending` (a switch waits for the end of the dead time), `power_ready_in` (seconds
 until the screen can switch again), `power_settle_s` (the whole dead time, 8), `offline_sources` (ids of sources that
 failed twice in a row and get no new loads for 5 minutes), `offline_details` (`id`,
 `error`, `since` of each of them, ADR 0060), `adhoc` (temporary live-mode id or null), `adhoc_left`
-(seconds until it ends), `screen` (`width`, `height`, `driver`, `output`, `open`).
+(seconds until it ends), `adhoc_minutes` (its whole length), `adhoc_seq` (counts the
+spotlights started, so that a client notices a new one of the same mode), `web_url` (the
+address that the QR code holds by default), `screen` (`width`, `height`, `driver`, `output`, `open`).
 
 ## Control
 

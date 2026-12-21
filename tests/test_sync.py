@@ -324,3 +324,32 @@ def test_picture_address_can_disable_tls_verification(monkeypatch):
                         url="https://cam.example/a.jpg", verify_tls=False)
     assert rclone.run_test(src, Path("unused.conf")) == (True, "")
     assert calls[-1][1]["verify_tls"] is False
+
+
+def test_a_failed_sync_is_tried_again_soon_then_less_often(paths):
+    from datetime import datetime, timedelta
+
+    from pishow import config, db
+    from pishow.credentials import CredentialStore
+    from pishow.indexer import Indexer
+    from pishow.sources.sync import RETRY_MIN, SyncManager
+
+    src = config.Source(id="nc", name="NC", type="webdav", url="https://x.invalid",
+                        interval_min=60)
+    conn = db.open_db(paths.database)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    manager = SyncManager(paths, conn, Indexer(paths, db.connect(paths.database)), store,
+                          lambda: config.Config(sources=[src]))
+    start = datetime(2026, 1, 1, 8, 0)
+
+    def run(status):
+        conn.execute("INSERT INTO sync_runs (source_id, started_at, status) VALUES (?, ?, ?)",
+                     ("nc", start.isoformat(), status))
+
+    run("ok")
+    assert manager.next_due(src) == start + timedelta(minutes=60)
+    for n in range(1, 6):
+        run("error")
+        wanted = RETRY_MIN[min(n, len(RETRY_MIN)) - 1]
+        assert manager.next_due(src) == start + timedelta(minutes=wanted)

@@ -143,3 +143,76 @@ def test_sync_job_lists_gallery_source(paths, monkeypatch):
     assert conn.execute("SELECT relpath FROM images WHERE source_id = 'im'").fetchone()[0] == (
         "a1/a.jpg")
     assert "1 pictures" in manager.log_text("im")
+
+
+def test_photoprism_signs_in_again_when_the_session_ended(paths, monkeypatch):
+    src = config.Source(id="pp", name="Prism", type="photoprism", user="me",
+                        url="https://prism.example.org", interval_min=60)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.set_source_password("pp", "pw")
+    gallery._tokens.clear()
+    sessions = iter(["old", "new"])
+    calls = []
+
+    def opener(request, timeout):
+        url = request.full_url
+        if url.endswith("/session"):
+            return Response(json.dumps({"id": next(sessions)}).encode())
+        token = request.get_header("X-auth-token")
+        calls.append(token)
+        if token == "old":
+            raise urllib.error.HTTPError(url, 401, "expired", None, None)
+        if "/dl" in url:
+            return Response(b"jpeg")
+        return Response(json.dumps([{"UID": "p1", "FileName": "a.jpg"}]).encode())
+
+    monkeypatch.setattr(gallery.urllib.request, "urlopen", opener)
+    assert [e[0] for e in gallery.list_entries(src, paths)] == ["p1/a.jpg"]
+    assert calls == ["old", "new"]
+    gallery._tokens.clear()
+    sessions = iter(["old", "new"])
+    calls.clear()
+    assert b"".join(gallery.stream_original(src, "p1/a.jpg", paths, 10**6)) == b"jpeg"
+    assert calls == ["old", "new"]
+    gallery._tokens.clear()
+
+
+def test_immich_album_by_name_after_400(paths, monkeypatch):
+    """Immich validates the id as a UUID and answers 400 for an album name."""
+    src = config.Source(id="im", name="Immich", type="immich", path="Holiday",
+                        url="https://photos.example.org", interval_min=60)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.set_source_password("im", "key")
+    install(monkeypatch, [
+        ("/api/albums/Holiday", urllib.error.HTTPError("x", 400, "bad", None, None)),
+        ("/api/albums?name=Holiday", [{"id": "alb1", "albumName": "Holiday"}]),
+        ("/api/albums/alb1", {"assets": [{"id": "a1", "originalFileName": "a.jpg"}]}),
+    ])
+    assert [e[0] for e in gallery.list_entries(src, paths)] == ["a1/a.jpg"]
+
+
+def test_an_answer_of_another_shape_is_an_error(paths, monkeypatch):
+    """An empty listing would remove every picture of the source (ADR 0022)."""
+    src = config.Source(id="im", name="Immich", type="immich", path="",
+                        url="https://photos.example.org", interval_min=60)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.set_source_password("im", "key")
+    install(monkeypatch, [("/api/search/metadata", {})])
+    assert gallery.test(src, paths) == (False, "unexpected answer")
+
+
+def test_a_picture_deleted_in_the_gallery_is_gone(paths, monkeypatch):
+    src = config.Source(id="im", name="Immich", type="immich", path="",
+                        url="https://photos.example.org", interval_min=60)
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    store.set_source_password("im", "key")
+    install(monkeypatch, [])
+    import pytest
+
+    with pytest.raises(cache.FetchError) as err:
+        b"".join(cache.stream_original(paths, src, "a1/a.jpg"))
+    assert err.value.gone and not err.value.offline

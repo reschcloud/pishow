@@ -99,6 +99,9 @@ class _Formatter(string.Formatter):
 
 
 def _clean(line: str) -> str:
+    # a value may hold line breaks (XMP descriptions): one overlay line is one text line,
+    # and Pillow cannot lay out a line break with the baseline anchor of render._text
+    line = re.sub(r"[\r\n\t\v\f\x85\u2028\u2029]+", " ", line)
     line = _DOUBLE.sub(lambda m: m.group(1), line)
     line = _EDGE.sub("", line)
     return re.sub(r"\s{2,}", " ", line).strip()

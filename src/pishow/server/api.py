@@ -41,14 +41,12 @@ PREVIEW_KINDS = {"thumb": "t", "preview": "l", "small": "s", "medium": "m"}
 
 
 def image_json(row: sqlite3.Row, cfg: Any) -> dict[str, Any]:
-    """A picture is hidden when its path is a line of the word filter (ADR 0035);
-    picture addresses are exempt (ADR 0038)."""
+    """A picture as JSON (``hidden``: Config.is_hidden)."""
     data = {k: row[k] for k in IMAGE_FIELDS}
     if not data["place"] and row["geo_place"]:  # from the GPS position (ADR 0025)
         data["place"] = geo.label("en", row["geo_place"], row["geo_country"])
     data["favorite"] = bool(row["favorite"])
-    data["hidden"] = (not cfg.is_address(row["source_id"])
-                      and row["relpath"].casefold() in cfg.slideshow.exclude_terms())
+    data["hidden"] = cfg.is_hidden(row["source_id"], row["relpath"])
     data["keywords"] = [k.strip() for k in (row["keywords"] or "").split(",") if k.strip()]
     if "shown_at" in row.keys():  # noqa: SIM118 – sqlite3.Row has no __contains__ for keys
         data["shown_at"] = row["shown_at"]

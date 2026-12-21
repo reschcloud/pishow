@@ -298,6 +298,7 @@
   "reboot_countdown": "The frame restarts in 10 s. Select “Cancel restart” to stop it.",
   "poweroff_cancel": "Cancel shutdown",
   "poweroff_countdown": "The frame shuts down in 10 s. Select “Cancel shutdown” to stop it. To switch it on again, disconnect and connect the power supply.",
+  "msg_source_deleted": "Picture source removed.",
   "msg_saved": "Saved.",
   "msg_password_changed": "Password changed.",
   "msg_token_renewed": "New API token created.",

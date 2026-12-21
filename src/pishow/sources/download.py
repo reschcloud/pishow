@@ -17,10 +17,12 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import hashlib
 import os
 import posixpath
 import shutil
+import signal
 import ssl
 import sys
 import tempfile
@@ -176,6 +178,7 @@ def sync(url: str, dest: Path, mirror: bool, max_delete: int, max_file_mb: int,
     if direct is None:
         raise DownloadError("not a Dropbox share link")
     dest.mkdir(parents=True, exist_ok=True)
+    _remove_parts(dest)
     room = max(0, shutil.disk_usage(dest).free - RESERVE_BYTES)
     budget = room if max_bytes is None else min(room, max_bytes)
     archive, kind, name = fetch(direct, dest, budget)
@@ -446,8 +449,20 @@ def test(url: str) -> tuple[bool, str]:
     return False, f"the link delivers {kind}, not pictures"
 
 
+def _remove_parts(dest: Path) -> None:
+    """Half-written files of a run that was cancelled or killed (the ZIP may be GBs);
+    hidden files are not pictures, so nothing else would ever remove them. One sync of a
+    source runs at a time, so none of them is in use."""
+    for part in dest.rglob(".*.part"):
+        with contextlib.suppress(OSError):
+            part.unlink()
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    # cancel and reset send SIGTERM: leave through the finally blocks, which remove the
+    # file that is being written
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     parser = argparse.ArgumentParser(prog="pishow.sources.download")
     parser.add_argument("url")
     parser.add_argument("dest", type=Path)

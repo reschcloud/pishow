@@ -1961,6 +1961,18 @@
     ["blur", "pointerleave"].forEach(function (name) {
       tip.addEventListener(name, function () { tip.removeAttribute("data-dismissed"); });
     });
+    // touch has no hover: the first tap shows the text, a second tap opens the help
+    tip.addEventListener("click", function (event) {
+      if (!window.matchMedia("(hover: none)").matches || tip.hasAttribute("data-open")) return;
+      event.preventDefault();
+      document.querySelectorAll("a.info[data-open]").forEach(function (other) { other.removeAttribute("data-open"); });
+      tip.removeAttribute("data-dismissed");
+      tip.setAttribute("data-open", "");
+    });
+  });
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("a.info")) return;
+    document.querySelectorAll("a.info[data-open]").forEach(function (tip) { tip.removeAttribute("data-open"); });
   });
 
   // file fields: the browser's own control as a button in the language of the page

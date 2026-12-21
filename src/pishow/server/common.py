@@ -109,7 +109,10 @@ def same_origin(request: Request) -> bool:
     """Browsers send Origin with every cross-site POST; requests from scripts (curl, Home
     Assistant) send none and authenticate with the token."""
     origin = request.headers.get("origin") or request.headers.get("referer")
-    if not origin or origin == "null":
+    if origin == "null":
+        # a sandboxed frame or a cross-site redirect: a browser, but its page is unknown
+        return False
+    if not origin:
         return bearer(request) is not None or not request.cookies
     return urlsplit(origin).netloc == request.headers.get("host", "")
 

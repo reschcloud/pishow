@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 
 EVENT_DAYS = 30
 EVENT_LIMIT = 500
+MAX_EVENTS = 5000  # rows kept at most, whatever their age
 
 
 def now_iso(at: datetime | None = None) -> str:
@@ -29,6 +30,9 @@ def prune(conn: sqlite3.Connection, days: int = EVENT_DAYS) -> None:
     cutoff = now_iso(datetime.now(UTC) - timedelta(days=days))
     try:
         conn.execute("DELETE FROM events WHERE at < ?", (cutoff,))
+        # also a flood of events in a short time stays bounded
+        conn.execute("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - ?",
+                     (MAX_EVENTS,))
     except sqlite3.Error as exc:
         log.warning("logbook: cannot prune events: %s", exc)
 

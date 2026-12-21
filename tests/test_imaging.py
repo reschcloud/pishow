@@ -136,3 +136,15 @@ def test_unknown_overlay_font_uses_the_default():
     a, _ = overlay_box(["Fjord"], (1000, 500), 4, 50, font_name="nothing")
     b, _ = overlay_box(["Fjord"], (1000, 500), 4, 50)
     assert a.tobytes() == b.tobytes()
+
+
+def test_a_picture_too_large_for_the_memory_is_refused(tmp_path, monkeypatch):
+    import pytest
+
+    path = tmp_path / "scan.png"
+    Image.new("RGB", (300, 200)).save(path)
+    monkeypatch.setattr(imaging, "max_pixels", lambda: 300 * 200 - 1)
+    with pytest.raises(imaging.TooLarge):
+        imaging.open_image(path, (100, 100))
+    monkeypatch.setattr(imaging, "max_pixels", lambda: 300 * 200)
+    assert imaging.open_image(path, (100, 100)).size == (300, 200)

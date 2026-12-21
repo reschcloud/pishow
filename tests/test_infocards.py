@@ -220,6 +220,11 @@ def test_get_over_http_with_limits():
                 self.send_header("Location", "file:///etc/passwd")
                 self.end_headers()
                 return
+            elif self.path == "/hop":  # to another host: the token stays behind
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{self.server.server_port}/")
+                self.end_headers()
+                return
             else:
                 body = json.dumps({"method": self.command,
                                    "auth": self.headers.get("Authorization")}).encode()
@@ -241,6 +246,9 @@ def test_get_over_http_with_limits():
         assert r.ok and r.data == {"method": "GET", "auth": "Bearer tok"}
         assert not queries.fetch(config.Query(id="t", url=base + "/big"), "", "en").ok
         assert not queries.fetch(config.Query(id="t", url=base + "/away"), "", "en").ok
+        q = config.Query(id="t", url=base + "/hop", headers="Authorization: Bearer {{ secret }}")
+        r = queries.fetch(q, "tok", "en")
+        assert r.ok and r.data == {"method": "GET", "auth": None}
     finally:
         server.shutdown()
 
@@ -377,3 +385,21 @@ def test_an_example_adds_the_query_and_its_card_in_one_step(client, paths):  # n
                     data={**data, "id": "weather", "with_card": ""}, follow_redirects=False)
     assert r.headers["location"] == "/settings/queries/weather?saved=1"
     assert len(config.load(paths.config_file).cards) == 1
+
+
+def test_missing_value_shows_a_dash_through_filters_and_math():
+    src = ("{{ w.temp | round(0, 'common') | int }} {{ w.min | round(0, 'common') | int }}"
+           " {{ w.min + 1 }} {{ w.min | float | abs }}{% if w.min > 0 %}x{% endif %}")
+    assert queries.render("en", False, src, 200, w={"temp": 3.6}) == "4 – – –"
+    with pytest.raises(TypeError):  # the values of a query still report the error
+        queries.render("en", True, "{{ w.min | round }}", 200, w={})
+
+
+def test_a_missing_value_through_number_shows_a_dash():
+    assert queries.render("en", False, "{{ w.temp | number(1) }}", 200, w={}) == "–"
+
+
+def test_any_error_of_an_address_template_is_a_result_not_a_crash():
+    q = config.Query(id="t", url="https://x/?t={{ now() + 3600 }}")
+    r = queries.fetch(q, "", "en", answer())
+    assert not r.ok and r.error == "template: TypeError"

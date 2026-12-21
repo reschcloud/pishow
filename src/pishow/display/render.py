@@ -197,6 +197,23 @@ def framed(img: Image.Image, size: tuple[int, int], offset: tuple[int, int]) -> 
     return canvas
 
 
+def shadow_px(px: int) -> int:
+    """The offset of the text shadow: it grows with the text (2 px was too little to
+    read white text on snow or sky at 4K)."""
+    return max(2, round(px / 16))
+
+
+def _fitting_font(px: int, texts: list[str], width: float, make: Any = None) -> Any:
+    """The font of ``px`` pixels, or smaller until the widest text fits ``width``: a
+    long title or a portrait screen must not push text off the screen."""
+    make = make or font
+    f = make(px)
+    while px > 10 and texts and max(_width(f, t) for t in texts) > width:
+        px = max(10, px * 9 // 10)
+        f = make(px)
+    return f
+
+
 def edges_image(size: tuple[int, int], edges: tuple[float, float, float, float],
                 lines: list[str]) -> Image.Image:
     """Test picture for the covered edges: a white line along the visible area, marks in
@@ -210,7 +227,7 @@ def edges_image(size: tuple[int, int], edges: tuple[float, float, float, float],
     arm = max(12, min(inner) // 10)
     for cx, cy, dx, dy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
         draw.polygon([(cx, cy), (cx + dx * arm, cy), (cx, cy + dy * arm)], fill=WHITE)
-    f = font(max(14, inner[1] // 24))
+    f = _fitting_font(max(14, inner[1] // 24), lines, inner[0] * 0.9)
     y = y0 + (inner[1] - len(lines) * _line_height(f)) // 2
     for text in lines:
         draw.text((x0 + (inner[0] - _width(f, text)) // 2, y), text, font=f, fill=WHITE)
@@ -285,10 +302,7 @@ def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
     max_text_w = max(px, w - margin_x - max(margin_x, keep_right) - 2 * pad_x)
     texts = []
     for line, f in zip(lines, fonts, strict=True):
-        text = line
-        while _width(f, text) > max_text_w and len(text) > 2:  # shorten with an ellipsis
-            text = text[:-2].rstrip() + "…"
-        texts.append(text)
+        texts.append(_shorten(line[:MAX_LINE_CHARS], f, max_text_w))
     heights = [_line_height(f) for f in fonts]
     box_w = max(_width(f, t) for t, f in zip(texts, fonts, strict=True)) + 2 * pad_x
     box_h = sum(heights) + 2 * pad_y
@@ -299,10 +313,35 @@ def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
     for i, (text, f, lh) in enumerate(zip(texts, fonts, heights, strict=True)):
         x = pad_x
         if background < 0.3:  # no or faint box: a shadow keeps the text readable
-            _text(draw, (x + 2, y + 2), text, f, (0, 0, 0, 200))
+            d = shadow_px(px)
+            _text(draw, (x + d, y + d), text, f, (0, 0, 0, 200))
         _text(draw, (x, y), text, f, WHITE if i == 0 else MUTED)
         y += lh
     return _finish(box, layer, opacity_pct), (margin_x, h - margin_y - box_h)
+
+
+MAX_LINE_CHARS = 400  # more never fits on a screen; a long XMP caption costs no time
+
+
+def _fitting(text: str, fits: Any) -> int:
+    """The largest n with ``fits(text[:n])`` (at least 1), by halving: a line is measured
+    about log2(len) times, not once per character."""
+    low, high = 1, len(text)
+    while low < high:
+        mid = (low + high + 1) // 2
+        if fits(text[:mid]):
+            low = mid
+        else:
+            high = mid - 1
+    return low
+
+
+def _shorten(text: str, f: Any, width: int) -> str:
+    """``text``, with an ellipsis when it is wider than ``width``."""
+    if _width(f, text) <= width or len(text) <= 2:
+        return text
+    cut = _fitting(text, lambda part: _width(f, part.rstrip() + "…") <= width)
+    return text[:cut].rstrip() + "…"
 
 
 def _wrap(runs: list[tuple[str, bool]], fonts: tuple[Any, Any], width: int
@@ -325,9 +364,8 @@ def _wrap(runs: list[tuple[str, bool]], fonts: tuple[Any, Any], width: int
             lines.append([])
             used = 0.0
         while w > width and len(text) > 1:  # a word longer than the line: break it
-            cut = len(text)
-            while cut > 1 and f.getlength(text[:cut]) > width - used:
-                cut -= 1
+            room = width - used
+            cut = _fitting(text, lambda part, f=f, room=room: f.getlength(part) <= room)
             lines[-1].append((text[:cut], bold))
             text = text[cut:]
             w = f.getlength(text)
@@ -400,7 +438,8 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
             draw.line((pad_x, mid, box_w - pad_x, mid), fill=MUTED, width=max(1, px // 12))
             continue
         x = pad_x
-        targets = [(2, 2, (0, 0, 0, 200))] if background < 0.3 else []
+        d = shadow_px(px)
+        targets = [(d, d, (0, 0, 0, 200))] if background < 0.3 else []
         targets.append((0, 0, WHITE))
         for dx, dy, fill in targets:
             if kind == "li":
@@ -445,7 +484,8 @@ def info_image(size: tuple[int, int], title: str, lines: list[str]) -> Image.Ima
     w, h = size
     img = Image.new("RGB", size, (16, 18, 24))
     draw = ImageDraw.Draw(img)
-    big, small = font(max(24, h // 10)), font(max(14, h // 30))
+    big = _fitting_font(max(24, h // 10), [title], w * 0.94)
+    small = _fitting_font(max(14, h // 30), lines, w * 0.94)
     gap = h // 20
     total = _line_height(big) + gap + len(lines) * _line_height(small)
     y = (h - total) // 2
@@ -465,7 +505,14 @@ def setup_image(size: tuple[int, int], title: str,
     w, h = size
     img = Image.new("RGB", size, (16, 18, 24))
     draw = ImageDraw.Draw(img)
-    big, small = font(max(24, min(w, h) // 14)), font(max(14, min(w, h) // 36))
+    landscape = w >= h
+    n = max(1, len(steps))
+    step_w = w // n if landscape else w
+    big = _fitting_font(max(24, min(w, h) // 14), [title], w * 0.94)
+    px = max(14, min(w, h) // 36)
+    small = min(_fitting_font(px, footer or [], w * 0.94),
+                _fitting_font(px, [ln for _, lines in steps for ln in lines], step_w * 0.94),
+                key=lambda f: _line_height(f))
     draw.text(((w - _width(big, title)) // 2, h // 20), title, font=big, fill=WHITE)
     top = h // 20 + _line_height(big) + h // 30
     bottom = h
@@ -476,8 +523,6 @@ def setup_image(size: tuple[int, int], title: str,
             draw.text(((w - _width(small, line)) // 2, y), line, font=small, fill=MUTED)
             y += _line_height(small)
         bottom -= h // 40
-    landscape = w >= h
-    n = max(1, len(steps))
     cell_w, cell_h = (w // n, bottom - top) if landscape else (w, (bottom - top) // n)
     for i, (text, lines) in enumerate(steps):
         x0, y0 = (i * cell_w, top) if landscape else (0, top + i * cell_h)

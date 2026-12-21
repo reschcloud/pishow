@@ -40,7 +40,11 @@ since_file() {  # file: its number, or the current time if it is empty or not a 
 }
 
 command -v nmcli >/dev/null || die "NetworkManager (nmcli) is not installed" 3
-install -d -m 0755 "$STATE" "$PUBLIC" "$RUN"
+# only when missing: install -d sets the mode again, and that writes the folder's inode on
+# the SD card every 30 s (pishow-wifi.timer, ADR 0069)
+for d in "$STATE" "$PUBLIC" "$RUN"; do
+  [ -d "$d" ] || install -d -m 0755 "$d"
+done
 
 iface() {
   nmcli -t -f DEVICE,TYPE device 2>/dev/null | awk -F: '$2 == "wifi" { print $1; exit }'
@@ -268,7 +272,8 @@ cmd_auto() {
     [ "$(ap_clients)" -eq 0 ] || exit 0   # someone is setting up the frame right now
     # the router may only now be up (after a power cut): try the saved networks again
     ap_off
-    nmcli device connect "$IFACE" >/dev/null 2>&1 || true
+    # bounded: nmcli waits 90 s by default, and the unit has a time limit (install.sh)
+    nmcli --wait 10 device connect "$IFACE" >/dev/null 2>&1 || true
     wait_connected "$RETRY_WAIT" && { echo "connected again"; exit 0; }
     try_saved && { echo "connected again"; exit 0; }
     ap_on

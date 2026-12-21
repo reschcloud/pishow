@@ -48,7 +48,8 @@ report. Read these notes before you implement a finding. In short:
   cookie `SameSite=strict` (P1, P8).
 - Credentials may be cached only by file identity, never only in memory: `pishow passwd`
   and the boot-time password reset change the file from outside the server (P3).
-- Charts stay script-free SVG with `<title>` per point and a full value table (ADR 0028);
+- Charts stay script-free SVG with `<title>` per point, without a value table (ADR 0028,
+  0079);
   the cache probe write stays (P5). Do not lower `THUMB_PX` globally (P6). Slideshow
   shares must use the same filters as `load_candidates` (P7).
 - The SSE payload is part of the documented API; a display-to-server push needs a new ADR

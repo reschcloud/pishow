@@ -56,6 +56,24 @@ def test_invalid_source_is_skipped():
     assert [s.id for s in cfg.sources] == ["ok"]
 
 
+def test_one_bad_field_keeps_the_source():
+    cfg = config.from_dict({"sources": [
+        {"id": "nas", "type": "local", "path": "/srv/a", "min_rating": "lots"},
+    ]})
+    assert [s.id for s in cfg.sources] == ["nas"]
+    assert cfg.sources[0].min_rating == config.Source().min_rating
+
+
+def test_a_file_that_does_not_parse_is_kept(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[[sources]]\nid = "nas"\ntype = "local"\npath = "/srv/a\n')  # no quote
+    assert not config.readable(path)
+    assert config.load(path).sources == []
+    config.save(config.Config(), path)
+    assert (tmp_path / "config.toml.broken").read_text().startswith("[[sources]]")
+    assert config.readable(path) and config.readable(tmp_path / "missing.toml")
+
+
 def test_strict_raises():
     with pytest.raises(config.ConfigError) as err:
         config.from_dict({"display": {"schedule": "mon 25:00-07:00"}}, strict=True)

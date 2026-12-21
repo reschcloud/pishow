@@ -45,6 +45,14 @@ def test_missing_folder_keeps_rows(paths, tmp_path):
     assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 3
 
 
+def test_a_config_that_does_not_parse_deletes_no_rows(paths, tmp_path):
+    photos, cfg, idx = setup(paths, tmp_path)
+    idx.scan(cfg)
+    paths.config_file.write_text("[slideshow\n")  # what config.load reads as defaults
+    idx.scan(config.load(paths.config_file))
+    assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 3
+
+
 def test_unchanged_scan_writes_nothing(paths, tmp_path):
     """ADR 0069: a scan of an unchanged folder does not touch the database (it marked
     every row before, which rewrote the table every 15 min)."""
@@ -100,3 +108,20 @@ def test_older_metadata_is_read_again_and_previews_stay(paths, tmp_path):
     r = idx.scan(cfg)
     assert r.updated == 2 and thumb.exists()
     assert idx.conn.execute("SELECT COUNT(*) FROM images WHERE camera = 'stale'").fetchone()[0] == 0
+
+
+def test_a_folder_that_cannot_be_read_keeps_its_rows(paths, tmp_path):
+    """An I/O error in one subfolder (USB disk, network mount) is not a removal."""
+    import pytest
+
+    if os.geteuid() == 0:
+        pytest.skip("root reads every folder")
+    photos, cfg, idx = setup(paths, tmp_path)
+    idx.scan(cfg)
+    (photos / "2020").chmod(0)
+    try:
+        r = idx.scan(cfg)
+    finally:
+        (photos / "2020").chmod(0o755)
+    assert r.removed == 0
+    assert idx.conn.execute("SELECT COUNT(*) FROM images").fetchone()[0] == 3

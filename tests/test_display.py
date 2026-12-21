@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 """The display loop with SDL's dummy video driver (no screen needed)."""
 
+import threading
 import time
 
 import pytest
@@ -691,3 +692,38 @@ def test_one_failed_load_does_not_take_a_source_offline():
     assert details[0]["since"]
     health.worked("nc")
     assert not health.is_offline("nc") and health.active() == {}
+
+
+def test_an_unplugged_folder_does_not_empty_the_slideshow(app, tmp_path):
+    """A local source whose folder is gone keeps its pictures in the plan: when the disk
+    is back the slideshow goes on (the rows were kept, so no scan refills the plan)."""
+    run(app)
+    planned = len(app.playlist._cands)
+    folder = tmp_path / "p"
+    folder.rename(tmp_path / "unplugged")
+    for _ in range(5):
+        app.next_change = time.monotonic() - 1
+        app.retry_at = 0
+        run(app)
+    assert len(app.playlist._cands) == planned
+    assert app.retry_at > time.monotonic()  # no new turn at once after a failed one
+    (tmp_path / "unplugged").rename(folder)
+    first = app.current.image_id
+    app.next_change = app.retry_at = 0
+    run(app)
+    assert app.current.image_id != first
+
+
+def test_a_settings_save_does_not_wait_for_a_download(app):
+    """The prepare thread may load a picture for minutes; a reload lays out the shown
+    picture again in the background, and the loop goes on."""
+    run(app)
+    first = app.current.image_id
+    gate = threading.Event()
+    app.executor.submit(gate.wait, 10)  # a long download in the prepare thread
+    began = time.monotonic()
+    app.handle({"cmd": "reload"})
+    assert time.monotonic() - began < 2
+    assert wait_for(app, lambda: app._rerender is None)
+    assert app.current.image_id == first
+    gate.set()

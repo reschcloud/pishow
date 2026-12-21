@@ -56,7 +56,8 @@ class Core:
         uploads.seed(paths)
         self._cfg = config_mod.load(paths.config_file)
         self._cfg_mtime = self._mtime()
-        if self._cfg.source(uploads.SOURCE_ID) is None:  # deleted by an older version
+        if self._cfg.source(uploads.SOURCE_ID) is None and config_mod.readable(
+                paths.config_file):  # deleted by an older version; never over a bad file
             config_mod.save(uploads.keep_source(self._cfg, self._cfg, paths), paths.config_file)
             self._cfg = config_mod.load(paths.config_file)
             self._cfg_mtime = self._mtime()
@@ -86,6 +87,7 @@ class Core:
             on_event=self._watcher_event)
         self.started = time.time()
         self.login_failures: dict[str, list[float]] = {}
+        self.login_locked_logged: dict[str, float] = {}  # one logbook line per window
         self.password_work = asyncio.Semaphore(2)
         self.upload_feedback: dict[str, list[dict[str, str]]] = {}
         self._hidden_to_exclude()

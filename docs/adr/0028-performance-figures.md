@@ -1,6 +1,6 @@
 # 0028 – Performance figures of 30 days in the database, charts drawn on the server
 
-- Status: accepted
+- Status: accepted; the value table per chart superseded by 0079
 - Date: 2026-12-17
 
 ## Context

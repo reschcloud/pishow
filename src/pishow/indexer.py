@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pishow import config as config_mod
 from pishow import geo, imaging
 from pishow.cache import ensure_address_row, is_cached_source
 from pishow.config import Config, Source
@@ -44,8 +45,14 @@ def preview_path(paths: Paths, image_id: int, kind: str) -> Path:
     return paths.thumbs / str(image_id // 1000) / f"{image_id}-{kind}.jpg"
 
 
-def _walk(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
-    for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: log.warning("%s", e)):
+def _walk(root: Path, errors: list[OSError]) -> Iterator[tuple[Path, os.stat_result]]:
+    """The pictures under ``root``. A folder or file that cannot be read goes into
+    ``errors``: the scan must then not take its pictures for removed."""
+    def failed(exc: OSError) -> None:
+        log.warning("index: %s", exc)
+        errors.append(exc)
+
+    for dirpath, dirnames, filenames in os.walk(root, onerror=failed):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS)
         for name in sorted(filenames):
             if not imaging.is_image(name):
@@ -53,7 +60,10 @@ def _walk(root: Path) -> Iterator[tuple[Path, os.stat_result]]:
             full = Path(dirpath) / name
             try:
                 st = full.stat()
-            except OSError:
+            except FileNotFoundError:  # removed during the scan
+                continue
+            except OSError as exc:
+                failed(exc)
                 continue
             if st.st_size > 0:
                 yield full, st
@@ -136,11 +146,13 @@ class Indexer:
         # (ADR 0032); only removed sources lose them
         active = list(cfg.sources)
         ids = [s.id for s in cfg.sources]
-        stale = conn.execute(
-            f"SELECT id FROM images WHERE source_id NOT IN ({','.join('?' * len(ids))})", ids
-        ).fetchall()
-        self._delete(row["id"] for row in stale)
-        result.removed += len(stale)
+        # a config file that cannot be parsed reads as "no sources": keep every row then
+        if config_mod.readable(self.paths.config_file):
+            stale = conn.execute(
+                f"SELECT id FROM images WHERE source_id NOT IN ({','.join('?' * len(ids))})",
+                ids).fetchall()
+            self._delete(row["id"] for row in stale)
+            result.removed += len(stale)
         scan = int(conn.execute("SELECT COALESCE(MAX(scan), 0) + 1 FROM images").fetchone()[0])
         for src in active:
             if only and src.id != only:
@@ -162,7 +174,8 @@ class Indexer:
             indexed = {r["path"]: r for r in conn.execute(
                 "SELECT id, path, size, mtime, meta_rev FROM images WHERE source_id = ?",
                 (src.id,))}
-            for full, st in _walk(root):
+            errors: list[OSError] = []
+            for full, st in _walk(root, errors):
                 if st.st_size > max_bytes:
                     continue
                 result.seen += 1
@@ -191,6 +204,13 @@ class Indexer:
                 if outcome != "broken":
                     new_thumbs.append((image_id, full))
             gone = [r["id"] for r in indexed.values() if r["id"] not in seen_ids]
+            if errors or not root.is_dir():
+                # a read error (USB disk, network mount) or a folder that went away during
+                # the scan: what was not seen may still be there (favorites, previews)
+                if gone:
+                    log.warning("index: %s – %d read errors; %d pictures kept", src.id,
+                                len(errors), len(gone))
+                gone = []
             self._delete(iter(gone))
             result.removed += len(gone)
             for image_id, full in new_thumbs:

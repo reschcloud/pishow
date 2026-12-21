@@ -27,6 +27,11 @@ MIN_BYTES=1000000000         # 1 GB
 
 die() { echo "pishow-usb: $1" >&2; exit "$2"; }
 
+# one run at a time: the server's mount keeper and the web interface may both start
+# "mount", and two fsck runs on one file system can damage it
+exec 9>/run/pishow-usb.lock
+flock -n 9 || die "busy" 5
+
 # the disk (sdX, mmcblkN, nvmeNnM) that holds a mounted file system
 disk_of() {
   src=$(findmnt -no SOURCE "$1" 2>/dev/null) || return 0
@@ -84,7 +89,7 @@ format() {
 
 # the functions are not named like commands: a function "mount" would hide /bin/mount
 eject() {
-  sync
+  timeout 60 sync || true
   systemctl stop "$UNIT" || die "the cache drive is in use" 5
   echo "ok"
 }
@@ -95,8 +100,9 @@ remount() {
   if ! findmnt -rno TARGET "$part" >/dev/null 2>&1; then
     # a drive pulled out while in use: repair what fsck repairs without questions
     # (exit 1 and 2: repaired); the cache only holds copies, so nothing is lost
-    fsck.ext4 -p "$part" >/dev/null 2>&1
-    [ $? -lt 4 ] || fsck.ext4 -y "$part" >/dev/null 2>&1 || true
+    # bounded here: the caller's timeout cannot stop a process that runs as root
+    timeout 240 fsck.ext4 -p "$part" >/dev/null 2>&1
+    [ $? -lt 4 ] || timeout 240 fsck.ext4 -y "$part" >/dev/null 2>&1 || true
   fi
   systemctl reset-failed "$UNIT" 2>/dev/null || true
   systemctl start "$UNIT" || die "mount failed" 8

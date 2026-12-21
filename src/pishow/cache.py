@@ -202,15 +202,29 @@ def limit_bytes(cfg: Config, paths: Paths, conn: sqlite3.Connection) -> int:
     _, used = usage(conn, place)
     room = used + disk.free - RESERVE_BYTES  # also a size set by hand never fills the drive
     wanted = cfg.system.cache_gb * 1024**3 if cfg.system.cache_gb > 0 else disk.total * share
+    if place == paths.library and cfg.system.cache_dir:
+        # the drive is missing: a size set for it does not apply to the card
+        wanted = min(wanted, disk.total * AUTO_SHARE)
     return int(max(0, min(wanted, room)))
 
 
-def evict(conn: sqlite3.Connection, paths: Paths, limit: int) -> int:
-    """Delete the pictures loaded first until the cache fits ``limit``; returns how many."""
-    rows = conn.execute(
-        "SELECT id, path, COALESCE(cached_bytes, size) AS size, cached_at FROM images "
-        "WHERE remote = 1 "
-        "AND cached_at IS NOT NULL ORDER BY cached_at DESC, id DESC").fetchall()
+def trim(cfg: Config, paths: Paths, conn: sqlite3.Connection) -> int:
+    """Keep the cache in the place it uses now below its limit; returns how many went."""
+    return evict(conn, paths, limit_bytes(cfg, paths, conn), under=root(cfg, paths))
+
+
+def evict(conn: sqlite3.Connection, paths: Paths, limit: int,
+          under: Path | None = None) -> int:
+    """Delete the pictures loaded first until the cache fits ``limit``; returns how many.
+    ``under``: only the pictures in that folder, the place that ``limit`` is for. While
+    the cache drive is missing, its pictures do not count against the card."""
+    sql = ("SELECT id, path, COALESCE(cached_bytes, size) AS size, cached_at FROM images "
+           "WHERE remote = 1 AND cached_at IS NOT NULL")
+    args: tuple[str, ...] = ()
+    if under is not None:
+        sql += " AND path LIKE ?"
+        args = (f"{under}/%",)
+    rows = conn.execute(sql + " ORDER BY cached_at DESC, id DESC", args).fetchall()
     total = removed = 0
     fresh = time.time() - FRESH_S
     for i, row in enumerate(rows):
@@ -428,7 +442,7 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
         except Exception as exc:
             log.warning("preview of %s failed: %s", path, exc)
-    evict(conn, paths, limit_bytes(cfg, paths, conn))
+    trim(cfg, paths, conn)
     return path
 
 
@@ -526,7 +540,7 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
             imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
         except Exception as exc:
             log.warning("preview of %s failed: %s", path, exc)
-    evict(conn, paths, limit_bytes(cfg, paths, conn))
+    trim(cfg, paths, conn)
     return path
 
 
@@ -601,11 +615,21 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
         raise FetchError(f"local: {exc}", offline=False) from exc
     tmp = Path(name)
     try:
-        with os.fdopen(fd, "wb") as out, contextlib.closing(
-                stream_original(paths, src, relpath, max_bytes=max_bytes, timeout=timeout)
-        ) as chunks:
-            for data in chunks:
-                out.write(data)
+        out = os.fdopen(fd, "wb")
+        try:
+            with contextlib.closing(stream_original(paths, src, relpath, max_bytes=max_bytes,
+                                                    timeout=timeout)) as chunks:
+                written, in_ram = 0, where != path.parent
+                for data in chunks:
+                    written += len(data)
+                    if in_ram and written > RAM_MAX_BYTES:
+                        # larger than its listed size said: on to the card, before the
+                        # memory runs out
+                        out, tmp = _spill(out, tmp, path)
+                        in_ram = False
+                    out.write(data)
+        finally:
+            out.close()
         # no fsync: the file lives a few seconds; a crash loses nothing that the source
         # does not still have, and the card is spared the write (ADR 0069)
         if tmp.stat().st_size == 0:
@@ -619,6 +643,24 @@ def _download(paths: Paths, src: Source, relpath: str, path: Path, timeout: floa
     return tmp
 
 
+def _spill(out: Any, tmp: Path, path: Path) -> tuple[Any, Path]:
+    """Move a download that grew too large for memory to a file beside ``path``."""
+    out.close()
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".part")
+    moved = Path(name)
+    new = os.fdopen(fd, "wb")
+    try:
+        with open(tmp, "rb") as old:
+            shutil.copyfileobj(old, new)
+    except BaseException:
+        new.close()
+        moved.unlink(missing_ok=True)
+        raise
+    finally:
+        tmp.unlink(missing_ok=True)
+    return new, moved
+
+
 def stream_original(paths: Paths, src: Source, relpath: str,
                     chunk: int = 256 * 1024, *, max_bytes: int = 100 * 1024**2,
                     timeout: float = 60, limit: float = TRANSFER_LIMIT_S) -> Iterator[bytes]:
@@ -629,10 +671,19 @@ def stream_original(paths: Paths, src: Source, relpath: str,
     if src.type in GALLERY_TYPES:
         from pishow.sources import gallery
 
+        began, size = time.monotonic(), 0
         try:
-            yield from gallery.stream_original(src, relpath, paths, max_bytes, timeout)
+            for data in gallery.stream_original(src, relpath, paths, max_bytes, timeout):
+                size += len(data)
+                if time.monotonic() - began > limit:  # it answers, only slowly
+                    raise FetchError(f"{size // 1024} KiB in {limit:.0f} s", slow=True)
+                yield data
         except gallery.GalleryError as exc:
-            raise FetchError(str(exc), offline=str(exc) != "larger than the limit") from exc
+            message = str(exc)
+            # a picture deleted in the gallery before the next listing is gone, the
+            # source is not offline (ADR 0060)
+            raise FetchError(message, offline=message != "larger than the limit",
+                             gone=message == "HTTP 404") from exc
         return
     from pishow.sources import rclone
 

@@ -176,7 +176,8 @@ input[type=file]::file-selector-button {
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; align-content: start; margin-bottom: 14px; }
 .field > label, .label-row > label:not(.switch) { font-weight: var(--fw); }
 .label-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
-/* "i" with its text on hover and focus; a click opens the help page */
+/* "i" with its text on hover and focus; a click opens the help page (touch: the first tap
+   opens the text, a second tap the help page) */
 a.info { position: relative; display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; margin: -6px 0; border-radius: 50%; color: var(--muted); flex: none;
   vertical-align: middle; font-weight: 400; }
@@ -188,7 +189,7 @@ a.info .tip {
   /* hidden, but still the link's name for screen readers */
   clip-path: inset(50%); opacity: 0; pointer-events: none;
 }
-a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
+a.info:not([data-dismissed]):is(:hover, :focus-visible, [data-open]) .tip {
   clip-path: none; opacity: 1; pointer-events: auto;
 }
 @media (hover: hover) { a.info:hover { color: var(--accent-text); } }
