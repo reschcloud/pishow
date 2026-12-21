@@ -91,6 +91,7 @@ ICONS = {
     "mode_favorites": "heart-outline",
     "mode_on_this_day": "calendar-heart",
     "mode_top_rated": "star-outline",
+    "mode_webcams": "webcam",
 }
 
 

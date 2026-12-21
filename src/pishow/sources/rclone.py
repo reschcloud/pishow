@@ -20,7 +20,14 @@ import tempfile
 from pathlib import Path
 
 from pishow import credentials, imaging
-from pishow.config import DOWNLOAD_TYPES, GALLERY_TYPES, Config, Source, share_link
+from pishow.config import (
+    DOWNLOAD_TYPES,
+    GALLERY_TYPES,
+    WEBCAM_TYPES,
+    Config,
+    Source,
+    share_link,
+)
 
 log = logging.getLogger(__name__)
 
@@ -93,7 +100,7 @@ def remote_section(src: Source, password: str | None) -> dict[str, str]:
 def write_config(cfg: Config, passwords: dict[str, str], dest: Path) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     for src in cfg.sources:
-        if src.synced and src.type not in DOWNLOAD_TYPES and src.type not in GALLERY_TYPES:
+        if src.synced and src.type not in (*DOWNLOAD_TYPES, *GALLERY_TYPES, *WEBCAM_TYPES):
             parser[remote_name(src)] = remote_section(src, passwords.get(src.id))
     buffer = io.StringIO()
     parser.write(buffer)

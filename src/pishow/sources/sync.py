@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from pishow import cache, imaging
-from pishow.config import GALLERY_TYPES, Config, Source
+from pishow.config import GALLERY_TYPES, WEBCAM_TYPES, Config, Source
 from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
 from pishow.paths import Paths
@@ -294,19 +294,20 @@ class SyncManager:
         log_path = self.paths.sync_logs / f"{src.id}.log"
         status, message = "ok", ""
         try:
-            if src.type in GALLERY_TYPES:
-                entries = self._gallery_listing(src, started, log_path)
+            if src.type in WEBCAM_TYPES:
+                self._webcam_listing(src, started, log_path)
+            elif src.type in GALLERY_TYPES:
+                self._apply(src, self._gallery_listing(src, started, log_path), log_path)
             else:
-                entries = self._rclone_listing(src, started, log_path)
-            self._apply(src, entries, log_path)
+                self._apply(src, self._rclone_listing(src, started, log_path), log_path)
         except ListingFailed as exc:
             status, message = "error", str(exc)
         except (OSError, sqlite3.Error, rclone.RcloneError, cache.ListingError) as exc:
             status, message = "error", str(exc)
         except Exception as exc:
-            from pishow.sources import gallery
+            from pishow.sources import gallery, webcams
 
-            if isinstance(exc, gallery.GalleryError):
+            if isinstance(exc, (gallery.GalleryError, webcams.WebcamError)):
                 status, message = "error", str(exc)
             else:  # a bug or an answer nobody expected: the run must still end
                 log.exception("sync of %s", src.id)
@@ -323,6 +324,21 @@ class SyncManager:
         with log_path.open("w") as log_file:
             log_file.write(f"{_iso(started)} {src.type} list {src.url}\n")
         return gallery.list_entries(src, self.paths, self.get_config().system.max_file_mb)
+
+    def _webcam_listing(self, src: Source, started: datetime, log_path: Path) -> None:
+        """The cameras of a webcam directory (ADR 0081); their pictures come fresh when
+        they are shown."""
+        from pishow.sources import webcams
+
+        with log_path.open("w") as log_file:
+            log_file.write(f"{_iso(started)} {src.directory} list\n")
+        cams = webcams.list_cameras(src, self.paths)
+        result = cache.apply_webcams(self.conn, self.paths, src, cams,
+                                     cache.root(self.get_config(), self.paths))
+        with log_path.open("a") as log_file:
+            log_file.write(f"{_iso(_now())} {result.seen} cameras, {result.added} new,"
+                           f" {result.removed} removed\n")
+        cache.trim(self.get_config(), self.paths, self.conn)
 
     def _rclone_listing(self, src: Source, started: datetime, log_path: Path) -> list[Entry]:
         """``rclone lsjson`` of the folder; the list stays in memory (written to the card

@@ -145,7 +145,11 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   up a USB drive as cache drive, mounted by label at `/media/pishow-cache`, ADR 0024;
   `usb.Keeper` mounts it again when it is plugged in but not mounted, ADR 0036).
   `sources/gallery.py` adds Immich and PhotoPrism as cached sources over their HTTP API
-  (ADR 0046); they are skipped by rclone config. The source is the truth: every listing is
+  (ADR 0046); they are skipped by rclone config. `sources/webcams.py` reads the lists of
+  six public webcam directories (source type `webcams`, ADR 0081): one row per camera,
+  each picture loaded fresh shortly before its turn like a picture address
+  (`Source.live`, `cache._fetch_fresh`), with the credit of the directory always on screen
+  and never cut; the spotlight “Webcams” shows them. The source is the truth: every listing is
   applied fully, a picture the source no longer has leaves the frame (ADR 0022). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token
   as user (ADR 0013). `DOWNLOAD_TYPES` (Dropbox links) are fetched by
@@ -203,7 +207,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   display are skipped, not marked broken. Only decode errors mark an image `broken`.
 - Sources are read only: rclone gets only `sync`/`copy` from the remote to the Pi,
   `lsf`, `lsjson` and `cat`; never a command that writes to the remote. Immich and
-  PhotoPrism API access uses only list/download requests (ADR 0046).
+  PhotoPrism API access uses only list/download requests (ADR 0046). Webcam directories:
+  only directories whose operators publish on purpose, only list and picture requests,
+  and their credit always on screen (ADR 0081).
 - Listings of remote folders are applied fully, also when they remove most pictures
   (ADR 0022); only a source that does not answer or answers with an error keeps its rows.
   A load fails as offline only when it sends no data for 45 s; a transfer that is

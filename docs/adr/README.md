@@ -86,3 +86,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0078](0078-states-as-icons-and-a-calmer-live-view.md) | States as icon and word, and a calmer live view | accepted |
 | [0079](0079-charts-without-a-value-table.md) | Charts without a value table | accepted |
 | [0080](0080-updates-only-from-0-23.md) | Updates only from 0.23.0; settings of older releases are no longer converted | accepted |
+| [0081](0081-webcam-directories.md) | Webcam directories as a picture source | accepted |

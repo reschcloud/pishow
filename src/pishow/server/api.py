@@ -205,7 +205,7 @@ async def image_file(request: Request) -> Response:
     cfg = c.config()
     max_bytes = cfg.system.max_file_mb * 1024**2
     src = cfg.source(row["source_id"])
-    if src is not None and src.on_demand:  # one picture that changes (ADR 0033)
+    if src is not None and src.live:  # a picture that changes (ADR 0033, 0081)
         headers = {"Cache-Control": "private, no-cache"}
     elif kind == "original" and row["remote"]:
         # the cache holds a copy in screen size (ADR 0021): the original comes from its source

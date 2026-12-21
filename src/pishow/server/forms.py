@@ -32,6 +32,7 @@ SOURCE_FIELDS = {
             "interval_min", "min_rating"],
     "immich": ["name", "url", "path", "password", "interval_min", "min_rating"],
     "photoprism": ["name", "url", "path", "user", "password", "interval_min", "min_rating"],
+    "webcams": ["name", "directory", "path", "password", "interval_min"],
 }
 
 

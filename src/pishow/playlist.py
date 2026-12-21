@@ -262,7 +262,7 @@ class Playlist:
 
     # ------------------------------------------------------------------ candidates
     def _order_now(self) -> str:
-        if self.adhoc in ("favorites", "top_rated"):
+        if self.adhoc in ("favorites", "top_rated", "webcams"):
             return "shuffle"
         return self.adhoc or self.order
 

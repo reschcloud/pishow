@@ -26,7 +26,7 @@
   {% if src.type == 'webdav' %}
   <p class="help webdav-help">{{ t('h_webdav_nextcloud') }}</p>
   <p class="banner info">{{ icon('info') }} <span>{{ t('webdav_share_hint') }} <a href="/settings/sources/new?type=nextcloud_share">{{ t('o_type_nextcloud_share') }}</a></span></p>
-  {% elif src.type in ('nextcloud_share', 'dropbox_link', 'image_url', 'immich', 'photoprism') %}
+  {% elif src.type in ('nextcloud_share', 'dropbox_link', 'image_url', 'immich', 'photoprism', 'webcams') %}
   {% set k = {'nextcloud_share': 'share_link'}.get(src.type, src.type) %}
   <details class="howto"{% if is_new %} open{% endif %}>
     <summary>{{ t(k ~ '_title') }}</summary>
@@ -34,7 +34,7 @@
     <p class="help">{{ t(k ~ '_note') }}</p>
   </details>
   {% endif %}
-  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password, variant=src.type, options=drives if f.name == 'path' and src.type == 'local' else []) }}{% endfor %}
+  {% for f in fields %}{{ m.field(f, 'source', has_password=has_password, variant=src.type, options=drives if f.name == 'path' and src.type == 'local' else [], show_when='directory=nps|windy' if src.type == 'webcams' and f.name == 'password' else '') }}{% endfor %}
   {% if src.type == 'local' and drives %}<p class="help">{{ t('drives_found') }} {% for d in drives %}<code>{{ d }}</code> {% endfor %}</p>{% endif %}
   <div class="actions"><button type="submit" class="primary" data-save>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>
 </form>

@@ -308,6 +308,45 @@ def test_picture_address_caption_says_how_long_ago_it_was_fetched(app):
     assert app._fetched_text(image_id) == "vor 3 Tagen"
 
 
+def test_webcam_pictures_are_whole_and_name_their_directory(app, monkeypatch):
+    """ADR 0081: the caption names the camera, its place and the directory; the picture
+    is not cut, also when the slideshow fills the screen."""
+    from pishow import cache
+    from pishow.sources import webcams
+
+    src = config.Source(id="cams", name="Cams", type="webcams", directory="vegvesen",
+                        enabled=False)
+    app.cfg.sources.append(src)
+    app.cfg.slideshow.fit = "cover"
+    cache.apply_webcams(app.conn, app.paths, src,
+                        [webcams.Camera("1429020_1", "Flåm", "E16 · → Aurland", 60.9, 7.1)])
+    row = app.conn.execute("SELECT * FROM images WHERE source_id = 'cams'").fetchone()
+    seen = {}
+    monkeypatch.setattr("pishow.display.app.overlay_box",
+                        lambda lines, *a, **k: seen.setdefault("lines", lines))
+    app._caption(row, (320, 180), 0)
+    assert seen["lines"][:2] == ["Flåm", "E16 · → Aurland"]
+    assert seen["lines"][2].startswith("Statens vegvesen, NLOD")
+    picture = app.paths.data_dir / "cam.jpg"
+    make_jpeg(picture, (320, 240), color=(10, 200, 10))
+    composed = {}
+    monkeypatch.setattr("pishow.display.app.imaging.compose",
+                        lambda img, size, fit: composed.setdefault("fit", fit))
+    app._decode(row, picture, (320, 180))
+    assert composed["fit"] == "blur"
+    # the spotlight shows the directory although it is off in the slideshow
+    assert app._webcam_count() == 1
+    monkeypatch.setattr(webcams, "picture_url", lambda *a: (_ for _ in ()).throw(
+        webcams.WebcamError("unknown camera")))  # no network in the tests
+    app.handle({"cmd": "adhoc", "mode": "webcams", "seconds": 600})
+    assert wait_for(app, lambda: app.conn.execute(
+        "SELECT COUNT(*) FROM adhoc_sessions WHERE mode = 'webcams'").fetchone()[0] == 1)
+    app.playlist.set_adhoc("webcams")
+    assert [c.source_id for c in app._candidates()] == ["cams"]
+    app.playlist.set_adhoc(None)
+    assert "cams" not in {c.source_id for c in app._candidates()}
+
+
 def test_adhoc_session_records_history_and_ends_when_pictures_run_out(app):
     run(app)
     favs = [r["id"] for r in app.conn.execute(

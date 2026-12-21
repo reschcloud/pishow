@@ -104,7 +104,9 @@ async def home(request: Request) -> Response:
     return render(request, template, status=status, recent=recent, offline=offline,
                   shape=_screen_shape(cfg, display),
                   live_key=live_key(c, display),
-                  modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
+                  modes=[m for m in config_mod.ADHOC_MODES if m != "webcams" or any(
+                      s.type in config_mod.WEBCAM_TYPES for s in cfg.sources)],
+                  durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
                   next_url=f"/api/v1/images/{next_id}/medium" if next_id else "",
                   previous_url=f"/api/v1/images/{previous_id}/medium" if previous_id else "")
@@ -665,7 +667,8 @@ async def sources(request: Request) -> Response:
 
 
 # where the pictures of a source come from; a change makes the local copy obsolete
-LOCATION_FIELDS = ("type", "url", "vendor", "host", "port", "user", "share", "domain", "path")
+LOCATION_FIELDS = ("type", "url", "vendor", "host", "port", "user", "share", "domain", "path",
+                   "directory")
 
 
 async def source_edit(request: Request) -> Response:
@@ -702,6 +705,8 @@ async def source_edit(request: Request) -> Response:
         src = Source(type=kind)
         if kind in config_mod.DOWNLOAD_TYPES:
             src.interval_min = 360  # the whole folder is downloaded every time
+        elif kind in config_mod.WEBCAM_TYPES:
+            src.interval_min = 1440  # the list of cameras changes rarely (ADR 0081)
     names = forms.SOURCE_FIELDS[src.type]
     errors: dict[str, str] = {}
     if request.method == "POST" and not upload_post:
@@ -799,6 +804,10 @@ async def source_action(request: Request) -> Response:
             from pishow.sources import gallery
 
             result = await run_in_threadpool(gallery.test, src, c.paths)
+        elif src.type in config_mod.WEBCAM_TYPES:
+            from pishow.sources import webcams
+
+            result = await run_in_threadpool(webcams.test, src, c.paths)
         elif not src.remote:
             folder = Path(src.path)
             if not folder.is_dir():

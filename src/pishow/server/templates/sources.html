@@ -5,7 +5,7 @@
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_sources') }}</h1>
 {% if message %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_' ~ message) }}</span></p>{% endif %}
-{% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam', 'immich': 'images', 'photoprism': 'images'} %}
+{% set type_icon = {'local': 'usb', 'nextcloud_share': 'cloud', 'dropbox_link': 'cloud', 'smb': 'nas', 'webdav': 'cloud', 'sftp': 'server', 'image_url': 'webcam', 'immich': 'images', 'photoprism': 'images', 'webcams': 'webcam'} %}
 {% if rows %}
 <ul class="menu card">
   {% for r in rows %}

@@ -40,15 +40,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from pishow import credentials, imaging, stats, usb
-from pishow.config import GALLERY_TYPES, Config, Source, System
+from pishow.config import GALLERY_TYPES, WEBCAM_TYPES, Config, Source, System
 from pishow.paths import Paths
 
 log = logging.getLogger(__name__)
 
-CACHED_TYPES = ("nextcloud_share", "webdav", "sftp", "smb", *GALLERY_TYPES)  # remote lists
+# remote lists: the sync reads the list, pictures come when they are needed
+CACHED_TYPES = ("nextcloud_share", "webdav", "sftp", "smb", *GALLERY_TYPES, *WEBCAM_TYPES)
 FETCH_TIMEOUT_S = 45  # no data for this long: the source does not answer (ADR 0058)
 TRANSFER_LIMIT_S = 180  # a transfer that still runs after this is given up, source online
 FRESH_S = 120  # a file loaded or written this recently is in use: eviction and clean-up wait
@@ -67,6 +68,11 @@ RAM_SPARE_BYTES = 128 * 1024**2  # memory that must stay free besides 3 times th
 ADDRESS_GUESS_BYTES = 16 * 1024**2  # a picture address does not say its size in advance
 URL_FILE = "picture.jpg"  # the one picture of a picture address (ADR 0033)
 URL_TIMEOUT_S = 20  # a camera that does not answer must not hold up the slideshow
+# a webcam picture darker than this mean brightness (0–255) is night: skipped (ADR 0081)
+DARK_MEAN = 20
+# the directory knows these of a webcam; the picture file must not replace them
+WEBCAM_FIELDS = ("title", "place", "gps_lat", "gps_lon", "artist", "description",
+                 "keywords", "fingerprint")
 
 
 class FetchError(Exception):
@@ -291,7 +297,7 @@ def read_fields(src: Source, full: Path, st: os.stat_result | None = None
         "description": md.description, "keywords": ", ".join(md.keywords) or None,
         "rating": md.rating, "place": md.place, "fingerprint": fingerprint,
     }
-    if not md.taken_at and st is not None and src.type == "image_url":
+    if not md.taken_at and st is not None and src.live:
         fields["taken_at"] = datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")
     return "ok", fields
 
@@ -377,6 +383,8 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
     src = cfg.source(row["source_id"])
     if src is not None and src.on_demand:
         return _fetch_address(conn, paths, cfg, row, src, screen)
+    if src is not None and src.type in WEBCAM_TYPES:
+        return _fetch_webcam(conn, paths, cfg, row, src, screen)
     if row["size"] > max_bytes:
         raise FetchError("larger than the limit", offline=False)
     if row["cached_at"] and path.is_file() and fits(row["cached_for"], screen,
@@ -490,10 +498,45 @@ def ensure_address_row(conn: sqlite3.Connection, paths: Paths, cfg: Config,
 def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any,
                    src: Source, screen: tuple[int, int]) -> Path:
     """Ask the picture address again; the cached copy when it did not change."""
+    password = credentials.source_password(src.id, paths) if src.user else ""
+    return _fetch_fresh(conn, paths, cfg, row, src, screen, src.url,
+                        root(cfg, paths) / src.id / URL_FILE, f"the picture of {src.id}",
+                        user=src.user, password=password, verify_tls=src.verify_tls)
+
+
+def _fetch_webcam(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any,
+                  src: Source, screen: tuple[int, int]) -> Path:
+    """The current picture of a camera of a webcam directory (ADR 0081): asked again each
+    time, like a picture address. An error of one camera (HTTP status, a page without its
+    picture) skips only that camera; no answer at all counts for the source."""
+    from pishow.sources import webcams
+
+    try:
+        url = webcams.picture_url(src, row["relpath"], paths)
+    except webcams.WebcamError as exc:
+        raise FetchError(str(exc), offline=not str(exc).startswith(("HTTP", "no ", "unknown"))
+                         ) from exc
+    try:
+        return _fetch_fresh(conn, paths, cfg, row, src, screen, url,
+                            root(cfg, paths) / src.id / row["relpath"], row["relpath"],
+                            keep=WEBCAM_FIELDS, dark=True, extra=webcams.headers(src))
+    except FetchError as exc:
+        if str(exc).startswith("HTTP") or "not a picture" in str(exc):
+            raise FetchError(str(exc), offline=False) from exc
+        raise
+
+
+def _fetch_fresh(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any, src: Source,
+                 screen: tuple[int, int], url: str, path: Path, name: str, *,
+                 user: str = "", password: str = "", verify_tls: bool = True,
+                 keep: tuple[str, ...] = (), dark: bool = False,
+                 extra: dict[str, str] | None = None) -> Path:
+    """Ask ``url`` again (ETag, date, content hash); the cached copy when it did not
+    change. ``keep``: columns the picture file must not replace. ``dark``: a picture that
+    is almost black raises FetchError (not offline), so that only it is skipped."""
     from pishow.indexer import META_REV, PREVIEW_PX, preview_path
     from pishow.sources import download
 
-    path = root(cfg, paths) / src.id / URL_FILE
     with _lock(path):
         answer = _answers.setdefault(str(path), {})
         cached = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND "
@@ -501,32 +544,39 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         usable = (cached is not None and cached[0] and path.is_file()
                   and fits(cached[1], screen, cfg.system.cache_scale,
                            cfg.system.cache_jpeg_quality)
-                  and answer.get("url") == src.url)
+                  and answer.get("url") == url)
         if not usable:  # load it whole
             answer.clear()
-        answer["url"] = src.url
-        password = credentials.source_password(src.id, paths) if src.user else ""
+        answer["url"] = url
         began = time.monotonic()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             original = download.fetch_image(
-                src.url, scratch_dir(path.parent, ADDRESS_GUESS_BYTES), answer,
+                url, scratch_dir(path.parent, ADDRESS_GUESS_BYTES), answer,
                 cfg.system.max_file_mb * 1024 * 1024,
-                src.user, password, timeout=URL_TIMEOUT_S, verify_tls=src.verify_tls)
+                user, password, timeout=URL_TIMEOUT_S, verify_tls=verify_tls, extra=extra)
         except download.DownloadError as exc:
             stats.record_load(conn, src.id, time.monotonic() - began, 0, None, False)
             raise FetchError(str(exc)) from exc
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         if original is None:  # the same picture as last time
+            if dark and answer.get("dark"):
+                raise FetchError("dark", offline=False)
             conn.execute("UPDATE images SET cached_at = ? WHERE id = ?",
                          (time.time(), row["id"]))
             return path
         loaded = time.monotonic()
         try:
             st = original.stat()
+            if dark:
+                answer["dark"] = _is_dark(original)
+                if answer["dark"]:
+                    raise FetchError("dark", offline=False)
             status, fields = read_fields(src, original, st)
-            made_for = _keep(original, path, screen, cfg, f"the picture of {src.id}")
+            for column in keep:
+                fields.pop(column, None)
+            made_for = _keep(original, path, screen, cfg, name)
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
@@ -543,6 +593,17 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         _thumbnail(paths, row["id"], path)
     trim(cfg, paths, conn)
     return path
+
+
+def _is_dark(path: Path) -> bool:
+    """A webcam at night: the mean brightness of a small copy is below ``DARK_MEAN``."""
+    try:
+        with Image.open(path) as img:
+            img.draft("L", (160, 90))  # JPEG: decode at a fraction of the size
+            small = img.convert("L").resize((64, 36))
+            return ImageStat.Stat(small).mean[0] < DARK_MEAN
+    except Exception:
+        return False  # the decoder decides later whether the picture is broken
 
 
 _locks: dict[str, threading.Lock] = {}
@@ -848,6 +909,34 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
         raise
     for base in {paths.library, place or paths.library}:
         remove_strays(conn, base / src.id)
+    return result
+
+
+def apply_webcams(conn: sqlite3.Connection, paths: Paths, src: Source, cams: Iterable[Any],
+                  place: Path | None = None) -> ListingResult:
+    """The cameras of a webcam directory as rows (ADR 0081): the listing is the truth, as
+    for every remote folder; name, place and position come from the directory and are
+    written only when they changed (ADR 0069)."""
+    from pishow.sources import webcams
+
+    cams = list(cams)
+    known = {r["relpath"]: (r["size"], int(r["mtime"])) for r in conn.execute(
+        "SELECT relpath, size, mtime FROM images WHERE source_id = ?", (src.id,))}
+    # the file sizes of loaded pictures stay: a webcam picture changes, the camera not
+    result = apply_listing(conn, paths, src,
+                           [(c.relpath, *known.get(c.relpath, (0, 0))) for c in cams], place)
+    credit = webcams.CREDITS.get(src.directory, "")
+    rows = {r["relpath"]: r for r in conn.execute(
+        "SELECT id, relpath, title, place, gps_lat, gps_lon, artist, keywords FROM images "
+        "WHERE source_id = ?", (src.id,))}
+    with conn:
+        for cam in cams:
+            row = rows.get(cam.relpath)
+            want = (cam.title, cam.place or None, cam.lat, cam.lon, credit, cam.keywords or None)
+            if row is not None and tuple(row)[2:] != want:
+                conn.execute("UPDATE images SET title = ?, place = ?, gps_lat = ?, "
+                             "gps_lon = ?, artist = ?, keywords = ? WHERE id = ?",
+                             (*want, row["id"]))
     return result
 
 

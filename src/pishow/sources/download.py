@@ -331,11 +331,13 @@ def _remember_scheme(request: urllib.request.Request, state: dict[str, Any]) -> 
 
 def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
                 user: str = "", password: str = "", now: float | None = None,
-                timeout: float = TIMEOUT_S, verify_tls: bool = True) -> Path | None:
+                timeout: float = TIMEOUT_S, verify_tls: bool = True,
+                extra: dict[str, str] | None = None) -> Path | None:
     """Fetch one picture address into ``dest``. Returns the new file, or None when it did
-    not change (``state`` holds what the address answered last)."""
+    not change (``state`` holds what the address answered last). ``extra``: more request
+    headers (a webcam directory, ADR 0081)."""
     now = time.time() if now is None else now
-    headers = _headers(user, password, basic=state.get("auth") == "basic")
+    headers = {**_headers(user, password, basic=state.get("auth") == "basic"), **(extra or {})}
     if state.get("etag"):
         headers["If-None-Match"] = str(state["etag"])
     if state.get("last_modified"):

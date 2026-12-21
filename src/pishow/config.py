@@ -26,7 +26,8 @@ log = logging.getLogger(__name__)
 
 # the slideshow always shuffles and fades (ADR 0073); a spotlight in the live view shows
 # one of these for a while, then the shuffle returns
-ADHOC_MODES = ("newest", "long_unseen", "oldest", "favorites", "on_this_day", "top_rated")
+ADHOC_MODES = ("newest", "long_unseen", "oldest", "favorites", "on_this_day", "top_rated",
+               "webcams")
 ADHOC_MINUTES = (30, 60, 180, 360)
 FADE_S = 3.0  # the cross-fade between two pictures, fixed (ADR 0073)
 SQUARE_TOLERANCE = 0.05  # sides that differ by at most 5 % make a square picture
@@ -42,8 +43,13 @@ FITS = ("blur", "contain", "cover", "auto", "matching")
 CORNERS = ("off", "map", "qr")  # bottom right: nothing, the map of the country, the QR code
 ROTATIONS = (0, 90, 180, 270)
 SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav", "sftp",
-                "smb", "immich", "photoprism")
+                "smb", "immich", "photoprism", "webcams")
 GALLERY_TYPES = ("immich", "photoprism")
+# public lists of webcams; the sync reads the list, the display loads each picture fresh
+# shortly before its turn (ADR 0081)
+WEBCAM_TYPES = ("webcams",)
+WEBCAM_DIRECTORIES = ("fotowebcam", "vegvesen", "digitraffic", "hpwren", "nps", "windy")
+WEBCAM_MIN_INTERVAL_MIN = 60  # the list changes rarely; its servers are not ours
 DOWNLOAD_TYPES = ("dropbox_link",)  # fetched by sources/download.py, not rclone
 # no sync: the display loads the picture just before it shows it (ADR 0033)
 ON_DEMAND_TYPES = ("image_url",)
@@ -215,6 +221,8 @@ class Source:
     caption: bool = True
     # picture address: verify the HTTPS certificate of the server (ADR 0048)
     verify_tls: bool = True
+    # webcam directory (ADR 0081); its filter is ``path``
+    directory: str = field(default="fotowebcam", metadata=_choice(*WEBCAM_DIRECTORIES))
 
     @property
     def remote(self) -> bool:
@@ -229,6 +237,12 @@ class Source:
     def synced(self) -> bool:
         """The sync job lists or copies it."""
         return self.remote and not self.on_demand
+
+    @property
+    def live(self) -> bool:
+        """Its pictures change: each is loaded fresh shortly before its turn, never ahead
+        (picture addresses, ADR 0033; webcam directories, ADR 0081)."""
+        return self.on_demand or self.type in WEBCAM_TYPES
 
 
 @dataclass
@@ -313,6 +327,11 @@ class Config:
         """A picture address (webcam, file on the web): loaded on demand (ADR 0033)."""
         src = self.source(source_id)
         return src is not None and src.on_demand
+
+    def is_live(self, source_id: str) -> bool:
+        """Its pictures are loaded fresh shortly before their turn (``Source.live``)."""
+        src = self.source(source_id)
+        return src is not None and src.live
 
     def is_hidden(self, source_id: str, relpath: str) -> bool:
         """Hidden with "Hide": its path is a line of the word filter (ADR 0035); picture
@@ -499,6 +518,9 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
             raise ConfigError("url", "invalid_url")
         if src.interval_min < MIN_INTERVAL_MIN:
             raise ConfigError("interval_min", "interval_too_short")
+    elif src.type in WEBCAM_TYPES:
+        if src.interval_min < WEBCAM_MIN_INTERVAL_MIN:
+            raise ConfigError("interval_min", "interval_too_short_webcams")
     elif src.remote and src.interval_min < MIN_INTERVAL_MIN:
         raise ConfigError("interval_min", "interval_too_short")
     if src.type in ("sftp", "smb") and not src.host:

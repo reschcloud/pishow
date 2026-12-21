@@ -153,6 +153,13 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
   frame lists it at an interval, loads each picture when it shows it and removes what was
   deleted there; when the network is down it shows the cached pictures. pishow only reads
   from sources. Per source a minimum rating: only pictures with at least that many stars.
+- Webcam directories: public webcams from foto-webcam.eu (Alps), Statens vegvesen
+  (roads in Norway), Fintraffic (roads in Finland), HPWREN (mountains in California),
+  the US National Park Service and Windy (worldwide; both with a free API key of your
+  own), with a filter by name or place. The frame
+  loads each picture just before it shows it, shows it whole with the source the terms of
+  the directory ask for, and skips dark pictures at night. The spotlight “Webcams” shows
+  only them.
 - Slideshow: shuffle (every picture once before repeating) with a cross-fade of 3 s;
   a spotlight in the live view (newest, long unseen, oldest, favorites, around this time
   of year, 4 stars and up) for 30 minutes to 6 hours, ending early when all its pictures

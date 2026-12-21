@@ -1172,6 +1172,36 @@ def test_gallery_source_settings_and_connection_test(client, paths, monkeypatch)
     assert config_mod.load(paths.config_file).source("prism") is None
 
 
+def test_webcam_directory_settings_and_the_webcam_spotlight(client, paths, monkeypatch):
+    """ADR 0081: a webcam directory is a source; the spotlight comes with it."""
+    from pishow.server.core import Core
+    from pishow.sources import webcams
+
+    status = {"ok": True, "image_id": None, "paused": False, "display_on": True,
+              "seconds_left": 12, "interval_s": 30, "image_count": 3, "can_go_back": False,
+              "power_ready_in": 0, "power_pending": False, "offline_sources": []}
+    monkeypatch.setattr(Core, "display", lambda self, cmd, **a: status if cmd == "status" else {})
+    monkeypatch.setattr(webcams, "test", lambda src, p: (True, "0/926"))
+    login(client)
+    assert 'value="newest"' in client.get("/").text
+    assert 'value="webcams"' not in client.get("/").text  # no directory: no spotlight
+    assert "/settings/sources/new?type=webcams" in client.get("/settings/sources").text
+    page = client.get("/settings/sources/new?type=webcams").text
+    assert 'name="directory"' in page and 'data-show-when="directory=nps|windy"' in page
+    assert 'value="1440"' in page and "Set up a webcam directory" in page
+    form = {"name": "Norway", "directory": "vegvesen", "path": "E16", "interval_min": "30"}
+    r = client.post("/settings/sources/new?type=webcams", headers=ORIGIN, data=form)
+    assert r.status_code == 422 and "At least 60 minutes." in r.text
+    r = client.post("/settings/sources/new?type=webcams", headers=ORIGIN,
+                    follow_redirects=False, data={**form, "interval_min": "1440"})
+    assert r.status_code == 303
+    src = config.load(paths.config_file).source("norway")
+    assert (src.type, src.directory, src.path) == ("webcams", "vegvesen", "E16")
+    r = client.post("/settings/sources/norway/test", headers=ORIGIN)
+    assert "Connection works" in r.text and "926 pictures" in r.text
+    assert 'value="webcams"' in client.get("/").text
+
+
 def test_duplicate_setting(client, paths):
     login(client)
     page = client.get("/settings/slideshow").text

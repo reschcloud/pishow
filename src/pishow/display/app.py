@@ -229,8 +229,20 @@ class DisplayApp:
         return self.cfg.system.language or i18n.system_language()
 
     def _sources(self) -> dict[str, int]:
-        """Source id -> minimum rating, for the sources the slideshow shows."""
+        """Source id -> minimum rating, for the sources the slideshow shows. The spotlight
+        "Webcams" shows every webcam directory, also one left out of the slideshow
+        (ADR 0081)."""
+        if getattr(getattr(self, "playlist", None), "adhoc", None) == "webcams":
+            return {s.id: 0 for s in self.cfg.sources if s.type in config_mod.WEBCAM_TYPES}
         return {s.id: s.min_rating for s in self.cfg.sources if s.enabled}
+
+    def _webcam_count(self) -> int:
+        ids = [s.id for s in self.cfg.sources if s.type in config_mod.WEBCAM_TYPES]
+        if not ids:
+            return 0
+        return int(self.conn.execute(
+            f"SELECT COUNT(*) FROM images WHERE status = 'ok' AND source_id IN "
+            f"({','.join('?' * len(ids))})", ids).fetchone()[0])
 
     def _mix(self) -> dict[str, Any]:
         """How the playlist mixes the sources (ADR 0017)."""
@@ -448,7 +460,8 @@ class DisplayApp:
     def _start_adhoc(self, mode: str, seconds: int) -> None:
         if self.adhoc_mode is not None:
             self._finish_adhoc("replaced")
-        if self.playlist.adhoc_count(mode) == 0:
+        count = self._webcam_count() if mode == "webcams" else self.playlist.adhoc_count(mode)
+        if count == 0:
             # no suitable picture: record the short session without touching the playlist
             # or the picture already prepared for the normal slideshow
             self.adhoc_session_id = self._open_session(mode)
@@ -554,7 +567,7 @@ class DisplayApp:
         second failure (ADR 0060)."""
         image_id, source_id = row["id"], row["source_id"]
         # a picture that comes over the network now: its source's health counts
-        loads = row["remote"] and (row["cached_at"] is None or self.cfg.is_address(source_id))
+        loads = row["remote"] and (row["cached_at"] is None or self.cfg.is_live(source_id))
         if loads and self.health.is_offline(source_id):
             return Prepared(image_id, None, error="offline")
         try:
@@ -580,7 +593,11 @@ class DisplayApp:
         image_id = row["id"]
         try:
             img = imaging.open_image(path, size)
-            picture = imaging.compose(img, size, self.cfg.slideshow.fit)
+            fit = self.cfg.slideshow.fit
+            source = self.cfg.source(row["source_id"])
+            if source is not None and source.type in config_mod.WEBCAM_TYPES and fit != "contain":
+                fit = "blur"  # webcam pictures are shown whole, never cut (ADR 0081)
+            picture = imaging.compose(img, size, fit)
             img.close()
             return picture
         except (FileNotFoundError, PermissionError) as exc:
@@ -619,10 +636,18 @@ class DisplayApp:
         ov = self.cfg.overlay
         source = self.cfg.source(row["source_id"])
         address = source is not None and source.on_demand
-        if not (source.caption if address else ov.enabled):
+        webcam = source is not None and source.type in config_mod.WEBCAM_TYPES
+        # a webcam always names its directory: its terms ask for it (ADR 0081)
+        if not (webcam or (source.caption if address else ov.enabled)):
             return None
         try:
-            if address:
+            if webcam:
+                from pishow.sources.webcams import CREDITS
+
+                credit = " · ".join(x for x in (CREDITS.get(source.directory, ""),
+                                                self._fetched_text(row["id"])) if x)
+                lines = [x for x in (row["title"] or source.name, row["place"], credit) if x]
+            elif address:
                 lines = [x for x in (source.name, self._fetched_text(row["id"])) if x]
             else:
                 values = overlay.values(dict(row), self.lang, source.name if source else "",
@@ -644,10 +669,10 @@ class DisplayApp:
             return ""
         return i18n.age(self.lang, datetime.fromtimestamp(found[0]), datetime.now())
 
-    def _is_address(self, image_id: int) -> bool:
+    def _is_live(self, image_id: int) -> bool:
         row = self.conn.execute("SELECT source_id, remote FROM images WHERE id = ?",
                                 (image_id,)).fetchone()
-        return row is not None and bool(row["remote"]) and self.cfg.is_address(row["source_id"])
+        return row is not None and bool(row["remote"]) and self.cfg.is_live(row["source_id"])
 
     def _prefetch_next(self) -> None:
         self._address_pending = None
@@ -660,7 +685,7 @@ class DisplayApp:
         for stale in [k for k in self.prefetched if k != upcoming]:
             self.prefetched.pop(stale).cancel()
         if upcoming is not None and upcoming not in self.prefetched:
-            if self._is_address(upcoming) and (
+            if self._is_live(upcoming) and (
                     time.monotonic() < self.next_change - ADDRESS_LEAD_S):
                 self._address_pending = upcoming  # asked shortly before its turn
                 return
@@ -676,8 +701,8 @@ class DisplayApp:
                 "SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
             if row is None or not row["remote"] or row["cached_at"] is not None:
                 return
-            if self.cfg.is_address(row["source_id"]):
-                return  # loaded just before its turn, not ahead (ADR 0033)
+            if self.cfg.is_live(row["source_id"]):
+                return  # loaded just before its turn, not ahead (ADR 0033, 0081)
             if self.health.is_offline(row["source_id"]):
                 return
             cache.fetch(self._warm_conn, self.paths, self.cfg, row,
