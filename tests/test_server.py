@@ -1187,7 +1187,8 @@ def test_webcam_directory_settings_and_the_webcam_spotlight(client, paths, monke
     assert 'value="webcams"' not in client.get("/").text  # no directory: no spotlight
     assert "/settings/sources/new?type=webcams" in client.get("/settings/sources").text
     page = client.get("/settings/sources/new?type=webcams").text
-    assert 'name="directory"' in page and 'data-show-when="directory=nps|windy|trafikverket"' in page
+    assert 'name="directory"' in page
+    assert 'data-show-when="directory=nps|windy|trafikverket"' in page
     assert 'value="1440"' in page and "Set up a webcam directory" in page
     form = {"name": "Norway", "directory": "vegvesen", "path": "E16", "interval_min": "30"}
     r = client.post("/settings/sources/new?type=webcams", headers=ORIGIN, data=form)
