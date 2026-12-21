@@ -14,7 +14,7 @@
     <li>
       <a href="/settings/cards/{{ c.id }}">{{ icon('cards') }}
         <span><strong>{{ c.name }}</strong></span>
-        <span class="end">{% if active and active.id == c.id %}{{ m.badge('ok', t('card_on_now')) }}{% elif not c.enabled %}{{ m.badge('idle', t('card_off')) }}{% endif %}</span>
+        <span class="end">{% if active and active.id == c.id %}{{ m.badge('ok', t('card_on_now')) }}{% elif not c.enabled %}{{ m.badge('idle', t('card_off'), 'switch_off') }}{% endif %}</span>
       </a>
       <form {{ no_pm }} method="post" action="/settings/cards" class="move">
         <input type="hidden" name="form" value="move"><input type="hidden" name="id" value="{{ c.id }}">

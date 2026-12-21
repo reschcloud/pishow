@@ -30,7 +30,7 @@ SPDX-License-Identifier = "EUPL-1.2"
 [[annotations]]
 path = [
   "src/pishow/server/static/mdi/LICENSE",
-  "src/pishow/server/static/mdi/party-popper.png",
+  "src/pishow/server/static/mdi/spotlight-beam.png",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "Pictogrammers (Material Design Icons)"

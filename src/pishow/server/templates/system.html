@@ -18,7 +18,7 @@
     {% if info.addresses6 %}<dt>IPv6</dt><dd>{% for a in info.addresses6 %}<code>{{ a }}</code> {% endfor %}</dd>{% endif %}
     <dt>{{ t('screen') }}</dt><dd>{% if display and display.ok %}{% if display.screen and display.screen.open %}{{ display.screen.width }} × {{ display.screen.height }} · {{ display.screen.output or display.screen.driver }}{% else %}{{ t('screen_closed') }}{% endif %}{% else %}{{ m.badge('err', t('state_display_down')) }}{% endif %}</dd>
     {# a simple judgement of the writes to the SD card (ADR 0069) #}
-    <dt>{{ t('sd_wear') }} {{ m.info(t('sd_wear_help', limit=size(sd_wear.limit)), 'trouble') }}</dt><dd>{% if sd_wear.state == 'measuring' %}{{ m.badge('idle', t('sd_wear_measuring')) }}{% else %}{{ m.badge('ok' if sd_wear.state == 'ok' else 'warn', t('sd_wear_' ~ sd_wear.state)) }} <span class="muted">{{ t('sd_wear_day', day=size(sd_wear.day | int)) }}</span>{% endif %}</dd>
+    <dt>{{ t('sd_wear') }} {{ m.info(t('sd_wear_help', limit=size(sd_wear.limit)), 'trouble') }}</dt><dd>{% if sd_wear.state == 'measuring' %}{{ m.badge('idle', t('sd_wear_measuring'), 'clock') }}{% else %}{{ m.badge('ok' if sd_wear.state == 'ok' else 'warn', t('sd_wear_' ~ sd_wear.state)) }} <span class="muted">{{ t('sd_wear_day', day=size(sd_wear.day | int)) }}</span>{% endif %}</dd>
     {% if info.swap_written and info.uptime_s %}<dt>{{ t('swap_written') }} {{ m.info(t('swap_written_help'), 'trouble') }}</dt><dd>{{ t('disk_written_value', since=size(info.swap_written), day=size(info.swap_written * 86400 / [info.uptime_s, 3600] | max)) }}</dd>{% endif %}
     {% if not info.time_synchronized %}<dt>{{ t('clock') }}</dt><dd>{{ m.badge('warn', t('clock_unsynced')) }}</dd>{% endif %}
   </dl>
@@ -154,9 +154,9 @@
   <summary><h2>{{ t('updates_title') }}</h2></summary>
   {% if message_at == 'update' %}{{ message_banner() }}{% endif %}
   <dl class="meta">
-    <dt>{{ t('version') }}</dt><dd>pishow {{ version }}{% if update_available %} · {{ m.badge('warn', t('update_available', version=update_available.version)) }} <a href="{{ update_available.url }}" target="_blank" rel="noopener">{{ t('release_notes') }}</a>{% endif %}</dd>
-    {% if self_update.running %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('warn', t('self_update_running')) }}</dd>
-    {% elif update_due or message == 'self_update_due' %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('accent', t('self_update_due')) }}</dd>
+    <dt>{{ t('version') }}</dt><dd>pishow {{ version }}{% if update_available %} · {{ m.badge('accent', t('update_available', version=update_available.version), 'update') }} <a href="{{ update_available.url }}" target="_blank" rel="noopener">{{ t('release_notes') }}</a>{% endif %}</dd>
+    {% if self_update.running %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('accent', t('self_update_running'), 'update') }}</dd>
+    {% elif update_due or message == 'self_update_due' %}<dt>{{ t('state') }}</dt><dd>{{ m.badge('accent', t('self_update_due'), 'clock') }}</dd>
     {% elif self_update.last_result %}<dt>{{ t('self_update_last') }}</dt><dd>{{ m.badge('ok' if self_update.last_result == 'ok' else 'err', t('self_update_result_' ~ self_update.last_result.replace(' ', '_'))) }} <time class="muted" data-local="{{ self_update.last_run }}">{{ self_update.last_run }}</time></dd>{% endif %}
   </dl>
   {% if self_update.running %}<p class="help">{{ t('self_update_running_help') }}</p>{% endif %}
@@ -290,7 +290,7 @@
     <h3>{{ t('api_commands') }}{% if has_https %} {{ m.info(t('api_k_help'), 'api') }}{% endif %}</h3>
     <dl class="api">
       {% for key, cmd, anonymous in api_rows %}
-      <dt>{{ t(key) }}{% if not anonymous %} {{ m.badge('idle', t('api_needs_token')) }}{% endif %}</dt>
+      <dt>{{ t(key) }}{% if not anonymous %} {{ m.badge('idle', t('api_needs_token'), 'key') }}{% endif %}</dt>
       <dd><code>{{ cmd }}</code></dd>
       {% endfor %}
     </dl>

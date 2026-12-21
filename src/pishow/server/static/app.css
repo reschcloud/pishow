@@ -233,16 +233,19 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 .actions form { margin: 0; }
 
 /* status */
-.badge { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 1px 9px; line-height: 1.3; border-radius: 11px; background: var(--surface-2); color: var(--muted); }
-.badge .dot { align-self: center; }
-.badge + .badge { margin-left: .35rem; }
-.badge .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.field > .badge { justify-self: start; border-radius: var(--radius-ctl); }
-.badge.ok { background: var(--ok-soft); color: var(--ok-text); }
-.badge.warn { background: var(--warn-soft); color: var(--warn-text); }
-.badge.err { background: var(--err-soft); color: var(--err-text); }
-.badge.accent { background: var(--accent-soft); color: var(--accent-text); }
-.badge.idle { background: var(--idle-soft); color: var(--muted); }
+/* a state is an icon in its color and a plain word, no pill (ADR 0078); problems color
+   the word too, so that they stand out from the states that are fine */
+.badge { display: inline-flex; align-items: center; gap: .35em; max-width: 100%; vertical-align: -.15em; line-height: 1.3; color: var(--text); }
+.badge > .icon { flex: none; width: 1.15em; height: 1.15em; }
+.badge + .badge { margin-left: .9rem; }
+.field > .badge { justify-self: start; }
+.badge.ok > .icon { color: var(--ok-text); }
+.badge.warn { color: var(--warn-text); }
+.badge.err { color: var(--err-text); }
+.badge.accent > .icon { color: var(--accent-text); }
+.badge.idle { color: var(--muted); }
+.badge.alone { vertical-align: -.2em; }
+.badge.alone > .icon { width: 1.3em; height: 1.3em; }
 .banner { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: .5rem; padding: 10px 14px; border-radius: var(--radius-ctl); margin: 0 0 14px; }
 .banner > .icon { margin-top: .1em; }
 .banner > span:not(.actions) { flex: 1 1 12rem; min-width: 0; }
@@ -257,25 +260,21 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 /* companion */
 .now { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1.25rem; align-items: start; }
 .detail-img img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; border-radius: var(--radius-ctl); background: #000; }
-/* the picture area has the shape of the frame's screen and never changes size */
-.frame { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-ctl); background: #000; overflow: hidden; }
-.frame.portrait { aspect-ratio: 9 / 16; width: auto; height: min(70vh, 720px); max-width: 100%; margin: 0 auto; }
+/* the picture area has the shape of the visible screen and never changes size: the SVG
+   in the same grid cell gives the shape (its large width and height shrink to fit) */
+.frame-box { display: grid; justify-content: center; }
+.frame-box > * { grid-area: 1 / 1; }
+.frame-ratio { display: block; width: auto; height: auto; max-width: 100%; max-height: min(70vh, 720px); }
+.frame { display: block; width: 100%; height: 100%; min-width: 0; border-radius: var(--radius-ctl); background: #000; overflow: hidden; }
 .frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
-/* the copy of the screen has the shape of the visible screen (covered edges cut off):
-   its width and height attributes give the shape, not a fixed 16:9 */
-.frame.sized { aspect-ratio: auto; }
-.frame.sized img { height: auto; }
-.frame.portrait.sized { width: fit-content; height: auto; }
-.frame.portrait.sized img { width: auto; height: min(70vh, 720px); max-width: 100%; object-fit: contain; }
 .frame.empty { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
 .frame.empty .icon { width: 3rem; height: 3rem; }
 .now-side .state { margin: 0 0 .75rem; min-height: 1.8rem; }
-.now-title { margin: 0 0 .25rem; overflow-wrap: anywhere; }
+.now-source { display: flex; align-items: flex-start; gap: .5rem; margin: 0; color: var(--muted); overflow-wrap: anywhere; }
+.now-source .icon { flex: none; margin-top: .15em; }
 .controls { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
 .controls form { margin: 0; }
 .controls button { width: 3.2rem; height: 3.2rem; padding: 0; }
-.now-facts { display: grid; gap: .1rem; margin: .5rem 0; color: var(--muted); }
-.now-facts span { overflow-wrap: anywhere; }
 /* temporary modes in the live view */
 .adhoc-form { display: grid; gap: 12px; }
 .adhoc-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -288,7 +287,7 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 .adhoc-tile input { position: absolute; opacity: 0; pointer-events: none; }
 .adhoc-tile .icon { grid-row: span 2; width: 1.6rem; height: 1.6rem; color: var(--muted); }
 .adhoc-tile span { font-size: .85em; line-height: 1.3; }
-.adhoc-tile:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.adhoc-tile:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .adhoc-tile:has(input:checked) .icon { color: var(--accent); }
 .adhoc-tile:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) { .adhoc-tile:hover:not(:has(input:checked)) { border-color: var(--muted); } }
@@ -298,6 +297,10 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
 .adhoc-duration .segmented-track label { white-space: nowrap; }
 .adhoc-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--gap); }
 .adhoc-actions button { margin: 0 0 4px; } /* level with the options inside the track */
+/* the time a running spotlight has left, in its stop button */
+.adhoc-actions button .left { color: var(--muted); font-weight: 400; }
+h2.with-icon { display: flex; align-items: center; gap: .5rem; }
+h2.with-icon .icon { color: var(--accent-text); }
 .meta { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .5rem 0; align-items: baseline; }
 .meta dt { color: var(--muted); }
 .meta dd { margin: 0; overflow-wrap: anywhere; }
@@ -333,7 +336,8 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible) .tip {
   .history li { display: grid; grid-template-columns: 60px minmax(0, 1fr);
     grid-template-areas: "img text" "img actions"; gap: 2px 10px; padding: .4rem .5rem; align-items: center; }
   .history img { grid-area: img; width: 60px; height: 60px; }
-  .history-event { grid-template-areas: "icon text"; }
+  .history li.history-event { grid-template-areas: "icon text"; }
+  .history-event .history-text { align-self: center; }
   .history-event-icon { grid-area: icon; width: 60px; height: 60px; }
   .history-text { grid-area: text; align-self: end; }
   .history-actions { grid-area: actions; width: auto; justify-content: flex-end; justify-self: end; margin: 0; align-self: start; }
@@ -468,7 +472,6 @@ details:not(.fold):not(.more)[open] > summary::after { transform: rotate(90deg);
 .infocard ul { margin: 0; padding-left: 1.2em; }
 .infocard hr { border: 0; border-top: 1px solid #c8c8c8; margin: .4rem 0; }
 .infocard .gap { height: .5em; }
-.live-card { margin: .75rem 0; max-width: 100%; }
 .diagram { margin: 0 0 1rem; max-width: 560px; }
 .diagram svg { display: block; width: 100%; height: auto; }
 .diagram .screen { stroke: var(--line); stroke-width: 1; }
@@ -589,7 +592,7 @@ button.favorite .icon { color: var(--accent); fill: var(--accent); }
 /* live view: feedback while the frame works */
 .frame-wrap { position: relative; }
 .frame { transition: opacity var(--dur) var(--ease); }
-.frame.changing, .now-side.changing .now-title, .now-side.changing .meta { opacity: .55; }
+.frame.changing, .now-side.changing .now-source { opacity: .55; }
 .frame-wrap:has(.frame.changing)::after {
   content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -21px 0 0 -21px;
   border-radius: 50%; border: 3px solid rgba(255, 255, 255, .35); border-top-color: #fff;
@@ -784,7 +787,7 @@ details.more[open] > summary::after { content: "–"; }
 
 /* space between text and the controls that follow it (layout review) */
 p + .actions, .help + .actions, table + .actions, ul + .actions, ol + .actions,
-dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-top: 14px; }
+dl + .actions, details + .actions, .actions + .actions, .week + .actions, .help + .field { margin-top: 14px; }
 .actions + .help, .actions + p { margin-top: 10px; }
 .field > p:not(.help):not(.error) { margin: 0; }
 @media (max-width: 760px) {
@@ -816,9 +819,8 @@ dl + .actions, details + .actions, .actions + .actions, .help + .field { margin-
 .pills { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .pill { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 4px 0 14px;
   border-radius: 999px; background: var(--surface-2); font-weight: 500; max-width: 100%; }
-.pill > span:not(.dot) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pill > span:not(.badge) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill.on { background: var(--accent-soft); }
-.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .pill form { display: contents; }
 button.pill-btn { min-height: 28px; width: 28px; padding: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 button.pill-btn .icon { width: 18px; height: 18px; }

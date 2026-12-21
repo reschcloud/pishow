@@ -81,7 +81,9 @@
 {% endmacro %}
 
 {% macro back(href, text) %}<a class="back" href="{{ href }}">{{ icon('back') }}<span>{{ text }}</span></a>{% endmacro %}
-{% macro badge(kind, text) %}<span class="badge {{ kind }}"><span class="dot"></span>{{ text }}</span>{% endmacro %}
+{# a state: an icon in its color and the word (ADR 0078). icon: another icon than the one
+   of the kind; alone: only the icon, the word is its name (where the icon says as much) #}
+{% macro badge(kind, text, icon_name='', alone=False) %}{% if alone %}<span class="badge {{ kind }} alone" title="{{ text }}">{{ icon(icon_name or 'state_' ~ kind, text) }}</span>{% else %}<span class="badge {{ kind }}">{{ icon(icon_name or 'state_' ~ kind) }}<span>{{ text }}</span></span>{% endif %}{% endmacro %}
 
 {% macro exclude_field(f) %}
 {% set terms = [] %}{% for line in (f.value or '').splitlines() %}{% if line.strip() %}{% set _ = terms.append(line.strip()) %}{% endif %}{% endfor %}

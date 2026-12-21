@@ -295,6 +295,12 @@ def test_adhoc_modes_in_live_view(client, monkeypatch):
     monkeypatch.setattr(Core, "display", display)
     page = client.get("/").text
     assert 'action="/control/mode"' in page and "Spotlight" in page
+    # no spotlight runs: no tile is chosen; one must be chosen to start (ADR 0078)
+    assert 'name="mode" value="newest"' in page and 'value="newest" autocomplete' in page
+    assert re.search(r'name="mode" value="newest"[^>]* required>', page)
+    assert not re.search(r'name="mode" value="[a-z_]+"[^>]* checked', page)
+    # the heading has the icon that marks the pictures of a spotlight on the screen
+    assert re.search(r'<h2 id="modes-title" class="with-icon"><svg', page)
     assert "Long unseen" in page and "4 stars and up" in page
     assert 'name="minutes"' in page and 'value="360"' in page
     ok = client.post("/control/mode", headers={**ORIGIN, "X-Requested-With": "fetch"},
@@ -303,7 +309,11 @@ def test_adhoc_modes_in_live_view(client, monkeypatch):
     assert sent[-1] == ("adhoc", {"mode": "favorites", "seconds": 3600})
     status.update(adhoc="favorites", adhoc_left=3600, adhoc_minutes=60)
     page = client.get("/").text
-    assert "Favorites" in page and "1 h left" in page and 'value="off"' in page
+    assert "Favorites" in page and 'value="off"' in page
+    # the time left is in the stop button
+    assert re.search(r'value="off"[^>]*>.*?<span>End</span><span class="left">1 h left</span>'
+                     r'</button>', page)
+    assert re.search(r'name="mode" value="favorites"[^>]* checked', page)
     assert 'data-state="None|False|True|favorites"' in page
     assert page.count('class="adhoc-tile"') == 6 and 'Only pictures with a heart' in page
     minutes = re.findall(r'<input type="radio" name="minutes" value="(\d+)"[^>]*?( checked)?>',
@@ -338,10 +348,26 @@ def test_live_view_shows_only_available_facts(client, paths, monkeypatch):
     c.conn.commit()
     page = client.get("/", headers={"accept-language": "de"}).text
     now = page[page.index('<section class="now card"'):page.index('<section class="recent">')]
+    # the picture info is in the copy of the screen: beside it only the source
     assert "Aufnahmedatum" not in now and "<dt>" not in now and "–" not in now
-    assert "<h2 class=\"now-title\">Sommer</h2>" in now
-    assert "Tromsø" in now and "1. August 2022" in now and "12:00" not in now
-    assert "Ada · Pixel 7" in now and "Fotos" in now
+    assert "<h2" not in now.split('<h2 id="modes-title"')[0] and "Pixel 7" not in now
+    assert "Tromsø" not in now and "1. August 2022" not in now
+    assert re.search(r'<p class="now-source"><svg[^>]*>.*?</svg><span>Aus der Bildquelle '
+                     r'Fotos</span></p>', now)
+    # the frame has the shape of the visible screen before any picture loads: turned,
+    # without the covered edges (ADR 0078)
+    assert 'viewBox="0 0 1920 1080"' in now  # the display gave no size
+    status["screen"] = {"width": 1024, "height": 600, "open": True}
+    cfg = config.load(paths.config_file)
+    cfg.display.rotation, cfg.display.edge_top_pct = 90, 10.0
+    config.save(cfg, paths.config_file)
+    page = client.get("/", headers={"accept-language": "de"}).text
+    now = page[page.index('<section class="now card"'):page.index('<section class="recent">')]
+    assert 'class="frame-ratio" width="6000" height="9220" viewBox="0 0 600 922"' in now
+    # the screen button shows what it does: the screen is on, so it switches it off
+    off = re.search(r'action="/control/off".*?</button>', now, re.S).group(0)
+    from pishow.server.icons import icon
+    assert str(icon("display_off")) in off and str(icon("display_on")) not in off
     # favorite and hide are icon buttons without text
     assert 'value="favorite" class="icon-only"' in now
     assert 'value="hide" class="icon-only"' in now
@@ -797,9 +823,9 @@ def test_wifi_keeps_three_networks_in_order(client, monkeypatch):
     login(client)
     r = client.get("/settings/wifi")
     assert r.text.index("Heim") < r.text.index("Büro") < r.text.index("Oma")
-    # names only; the connected one has a badge with a dot and a word (DESIGN.md, ADR 0057)
-    assert ('<li class="pill on"><span>Heim</span> <span class="badge ok"><span class="dot">'
-            '</span>Connected') in r.text
+    # names only; the connected one has an icon named "Connected" (ADR 0078)
+    assert re.search(r'<li class="pill on"><span>Heim</span> <span class="badge ok alone" '
+                     r'title="Connected"><svg class="icon"[^>]*aria-label="Connected"', r.text)
     assert "netplan-wlan0-Heim</span>" not in r.text and 'value="netplan-wlan0-Heim"' in r.text
     assert 'value="add" disabled' in r.text  # three saved: no room
     assert 'value="connect" class="primary"' in r.text
@@ -2100,7 +2126,9 @@ def test_picture_sources_show_one_state(client, paths, monkeypatch):
     monkeypatch.setattr(Core, "display", lambda self, cmd, **a: {"offline_sources": offline})
     login(client)
     page = client.get("/settings/sources").text
-    assert '<span class="end"><span class="badge ok"><span class="dot"></span>OK</span>' in page
+    # fine: only the icon, named "OK"; a problem keeps its word (ADR 0078)
+    assert '<span class="end"><span class="badge ok alone" title="OK"><svg' in page
+    assert '<span class="dot">' not in page
     offline.append("local")
     page = client.get("/settings/sources").text
     assert "badge err" in page and "Error" in page

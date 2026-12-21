@@ -18,7 +18,7 @@
   <h2>{{ t('s_status') }}</h2>
   <dl class="meta">
     {% if connected_elsewhere %}<dt>{{ t('wifi_connected') }}</dt><dd>{{ m.badge('ok', st.connected_ssid) }}</dd>
-    {% elif not st.connected_ssid %}<dt>{{ t('wifi_connected') }}</dt><dd>{{ m.badge('idle', t('wifi_not_connected')) }}</dd>{% endif %}
+    {% elif not st.connected_ssid %}<dt>{{ t('wifi_connected') }}</dt><dd>{{ m.badge('idle', t('wifi_not_connected'), 'wifi') }}</dd>{% endif %}
     {% if st.ap.active %}<dt>{{ t('wifi_setup_network') }}</dt><dd>{{ m.badge('warn', st.ap.ssid) }}</dd>{% endif %}
     {% if st.result %}<dt>{{ t('wifi_last_attempt') }}</dt><dd>{{ m.badge('ok' if st.result[0] == 'ok' else 'err', st.result[2]) }} {{ t('wifi_result_' ~ st.result[0]) }} <time class="muted" data-local="{{ st.result[1] }}">{{ st.result[1] }}</time></dd>{% endif %}
   </dl>
@@ -30,7 +30,7 @@
   {# in the order the frame tries them; the connected one is marked #}
   <ol class="pills">
     {% for name in st.saved %}{% set ssid = st.ssids.get(name) or name %}{% set on = ssid == st.connected_ssid %}
-    <li class="pill{% if on %} on{% endif %}"><span>{{ ssid }}</span>{% if on %} {{ m.badge('ok', t('wifi_badge_connected')) }}{% endif %}
+    <li class="pill{% if on %} on{% endif %}"><span>{{ ssid }}</span>{% if on %} {{ m.badge('ok', t('wifi_badge_connected'), alone=True) }}{% endif %}
       {% if not loop.first %}<form {{ no_pm }} method="post"><input type="hidden" name="form" value="up"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_up') }}" aria-label="{{ t('wifi_up') }}: {{ ssid }}">{{ icon('up') }}</button></form>{% endif %}
       <form {{ no_pm }} method="post" data-confirm="{{ t('wifi_forget_confirm', name=ssid) }}"><input type="hidden" name="form" value="forget"><input type="hidden" name="name" value="{{ name }}"><button type="submit" class="pill-btn" title="{{ t('wifi_forget') }}" aria-label="{{ t('wifi_forget') }}: {{ ssid }}">{{ icon('close') }}</button></form>
     </li>

@@ -415,14 +415,14 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
 
 @lru_cache(maxsize=8)
 def _adhoc_icon(side: int) -> Image.Image:
-    """The white MDI party-popper icon (same pictogram as in the web interface)."""
-    path = PACKAGE_DIR / "server" / "static" / "mdi" / "party-popper.png"
+    """The white MDI spotlight icon (same pictogram as in the web interface, ADR 0078)."""
+    path = PACKAGE_DIR / "server" / "static" / "mdi" / "spotlight-beam.png"
     with Image.open(path) as source:
         return source.convert("RGBA").resize((side, side), Image.Resampling.LANCZOS)
 
 
 def adhoc_badge(img: Image.Image) -> Image.Image:
-    """The fixed party-popper badge in the top-left corner of a picture from an ad-hoc
+    """The fixed spotlight badge in the top-left corner of a picture from an ad-hoc
     session (ADR 0049). It has a fixed place and size and ignores the overlay settings."""
     w, h = img.size
     side = max(32, round(min(w, h) * 0.075))

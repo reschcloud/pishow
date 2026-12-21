@@ -60,7 +60,7 @@ ICONS = {
     "favorite": "heart",
     "favorite_off": "heart-outline",
     "unhide": "eye-outline",
-    "adhoc": "party-popper",
+    "adhoc": "spotlight-beam",  # "Spotlight" (ADR 0078); the same on the screen
     "logs": "format-list-bulleted",
     # one icon per action (ADR 0057)
     "test": "test-tube",
@@ -77,6 +77,12 @@ ICONS = {
     "down": "arrow-down",
     "forward": "arrow-right",
     "copy": "content-copy",
+    # states (ADR 0078): an icon before the word, or alone where it says it as clearly
+    "state_ok": "check-circle-outline",
+    "state_warn": "alert-outline",
+    "state_err": "alert-circle-outline",
+    "state_idle": "minus-circle-outline",
+    "state_accent": "information-outline",
     # ad-hoc modes (ADR 0047)
     "mode_newest": "creation",
     "mode_long_unseen": "timer-sand",

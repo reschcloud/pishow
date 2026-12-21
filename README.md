@@ -149,7 +149,7 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 - Slideshow: shuffle (every picture once before repeating) with a cross-fade of 3 s;
   a spotlight in the live view (newest, long unseen, oldest, favorites, around this time
   of year, 4 stars and up) for 30 minutes to 6 hours, ending early when all its pictures
-  were shown, with a party icon on its pictures; similar pictures shown only once; sources
+  were shown, with a spotlight icon on its pictures; similar pictures shown only once; sources
   weighted by hand with a slider and a bar of the shares;
   a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 4
   times as often (a switch each); hide single pictures from the live view; whole picture with a blurred background, black bars

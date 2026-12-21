@@ -732,7 +732,7 @@
         "Manuelle Gewichtung der Quellen: Aus zeigt jedes Bild gleich oft, große Bildquellen also öfter. Ein gibt jeder Bildquelle ihren Anteil: selten, weniger, normal, mehr oder oft. Die Gewichte sind 1, 2, 3, 5 und 9.",
         "Alle N Bilder abrufen (nur bei Bildquellen mit einem Bild): Das Bild kommt regelmäßig, z. B. eine Webcam nach je 10 Bildern.",
         "Die Liste zeigt rechts den ungefähren Anteil jeder Bildquelle. Er ändert sich beim Einstellen sofort.",
-        "Spotlight in der Live-Ansicht: Neueste, Lange nicht gesehen, Älteste, Favoriten, Um diese Jahreszeit oder Ab 4 Sternen für 30 Minuten bis 6 Stunden starten. Ein Spotlight endet früh, wenn alle seine Bilder gezeigt wurden. Danach zeigt die Diashow wieder zufällig. Ein Party-Symbol kennzeichnet seine Bilder auf dem Bildschirm und in der Zuletzt-Liste.",
+        "Spotlight in der Live-Ansicht: Neueste, Lange nicht gesehen, Älteste, Favoriten, Um diese Jahreszeit oder Ab 4 Sternen für 30 Minuten bis 6 Stunden starten. Ein Spotlight endet früh, wenn alle seine Bilder gezeigt wurden. Danach zeigt die Diashow wieder zufällig. Ein Scheinwerfer-Symbol kennzeichnet seine Bilder auf dem Bildschirm und in der Zuletzt-Liste.",
         "Ausblenden: Bilder, deren Dateiname, Ordner oder Bildinfo einen der Ausdrücke enthält, zeigt der Bilderrahmen nicht. Groß- und Kleinschreibung zählt nicht. Bild-Adressen (Webcams) bleiben sichtbar.",
         "Favoriten: Das Herz in der Live-Ansicht oder auf der Bildseite antippen. „Favoriten öfter zeigen“ unter Einstellungen › Diashow zeigt sie 4-mal so oft.",
         "Ein Bild ausblenden: „Ausblenden“ in der Live-Ansicht oder auf der Bildseite. Sein Pfad kommt in „Bilder mit diesen Wörtern ausblenden“. Zum Zurückholen den Eintrag unter Einstellungen › Diashow › Bilder ausblenden löschen oder auf der Bildseite „Wieder zeigen“ wählen. Bild-Adressen haben kein „Ausblenden“.",
@@ -1398,5 +1398,6 @@
   "h_infocard_margin_pct": "Abstand zum rechten und zum oberen Rand, in Prozent der kürzeren Bildschirmseite.",
   "f_infocard_opacity_pct": "Deckkraft der Schrift",
   "h_infocard_opacity_pct": "100 %: deckend. Darunter scheint das Bild durch die Schrift.",
-  "overlay_diagram_margin": "Randabstand"
+  "overlay_diagram_margin": "Randabstand",
+  "from_source": "Aus der Bildquelle {name}"
 }

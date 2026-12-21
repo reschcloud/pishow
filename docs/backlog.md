@@ -15,10 +15,6 @@ go into an ADR.
 - [ ] Test on real hardware: Pi Zero 2 W, Pi 3, Pi 4, Pi 5 (bookworm and trixie), HDMI TV
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
       Checklist: `docs/hardware-test.md`.
-- [ ] Status and info badges (`.badge`, `.pill`): remove the dot in front of the text;
-      where an icon says it as clearly, replace words such as "OK" or "Connected" by an
-      icon (state in `title` and `aria-label`, colors stay). Keep words where an icon is
-      unclear (for example an error with its reason).
 - [ ] SFTP: verify the host key (store it at the first connection, `known_hosts_file`).
 
 ## Later

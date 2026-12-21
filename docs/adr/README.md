@@ -83,3 +83,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0075](0075-one-text-style-and-one-edge-distance.md) | One text style for the screen, one edge distance and two opacities per element | accepted |
 | [0076](0076-shorter-telegram-messages.md) | Telegram messages in three lines | accepted |
 | [0077](0077-sd-card-writes-without-the-cache-filling.md) | The SD card wear without the cache filling | accepted |
+| [0078](0078-states-as-icons-and-a-calmer-live-view.md) | States as icon and word, and a calmer live view | accepted |

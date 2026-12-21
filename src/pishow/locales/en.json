@@ -732,7 +732,7 @@
         "Weight the sources by hand: off shows every picture equally often, so large picture sources come more often. On gives each picture source its share: rarely, less, normal, more or often. The weights are 1, 2, 3, 5 and 9.",
         "Fetch every N pictures (only for picture sources with one picture): the picture comes regularly, for example a webcam after every 10 pictures.",
         "The list shows the approximate share of each picture source on the right. It changes immediately while you set it.",
-        "Spotlight in the live view: start Newest, Long unseen, Oldest, Favorites, Around this time of year or 4 stars and up for 30 minutes to 6 hours. A spotlight ends early when all its pictures were shown. Then the slideshow is random again. A party icon marks its pictures on the screen and in the recent list.",
+        "Spotlight in the live view: start Newest, Long unseen, Oldest, Favorites, Around this time of year or 4 stars and up for 30 minutes to 6 hours. A spotlight ends early when all its pictures were shown. Then the slideshow is random again. A spotlight icon marks its pictures on the screen and in the recent list.",
         "Hide: the frame does not show pictures whose file name, folder or picture info contains one of the words. Capital letters do not matter. Picture addresses (webcams) stay visible.",
         "Favorites: tap the heart in the live view or on the picture page. “Show favorites more often” under Settings › Slideshow shows them 4 times as often.",
         "Hide a picture: “Hide” in the live view or on the picture page. Its path goes into “Hide pictures with these words”. Delete the entry under Settings › Slideshow › Hide pictures, or select “Show again” on the picture page. Picture addresses have no “Hide”.",
@@ -1397,5 +1397,6 @@
   "h_infocard_margin_pct": "Distance from the right and the top edge, in percent of the shorter side of the screen.",
   "f_infocard_opacity_pct": "Text opacity",
   "h_infocard_opacity_pct": "100 %: opaque. Below that, the picture shows through the text.",
-  "overlay_diagram_margin": "Edge distance"
+  "overlay_diagram_margin": "Edge distance",
+  "from_source": "From the picture source {name}"
 }

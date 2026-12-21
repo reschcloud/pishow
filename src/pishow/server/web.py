@@ -30,7 +30,6 @@ from pishow import (
     db,
     factory,
     i18n,
-    infocards,
     logbook,
     notify,
     overlay,
@@ -103,10 +102,6 @@ async def home(request: Request) -> Response:
             entry["image"] = {**_summary(request, row), "not_shown": _not_shown(cfg, row),
                               "adhoc": bool(row["adhoc_session"])}
     display = status["display"]
-    screen = display.get("screen") or {}
-    portrait = (screen.get("width") or 16) < (screen.get("height") or 9)
-    if cfg.display.rotation in (90, 270):
-        portrait = not portrait
     next_id = display.get("next_image_id")
     previous_id = display.get("previous_image_id")
     template = "_live.html" if request.query_params.get("part") == "live" else "home.html"
@@ -117,11 +112,8 @@ async def home(request: Request) -> Response:
     offline = [{"name": names.get(sid, sid), "error": str(details.get(sid, {}).get("error", "")),
                 "since": str(details.get(sid, {}).get("since", ""))}
                for sid in display.get("offline_sources") or []]
-    # the info card the frame shows now (ADR 0059)
-    card_html = infocards.to_html(infocards.shown_text(cfg, infocards.read(c.paths.data_dir)))
-    return render(request, template, status=status, recent=recent, portrait=portrait,
-                  card_html=card_html, offline=offline,
-                  screen_size=_screen_copy_size(c, display.get("image_id")),
+    return render(request, template, status=status, recent=recent, offline=offline,
+                  shape=_screen_shape(cfg, display),
                   live_key=live_key(c, display),
                   modes=config_mod.ADHOC_MODES, durations=config_mod.ADHOC_MINUTES,
                   current=_summary(request, status["image"]) if status["image"] else None,
@@ -143,7 +135,7 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     facts = [vals["place"], vals["date"], people, vals["source"]]
     recent_facts = [vals["date"], vals["place"], vals["source"]]
     name = vals["title"] or Path(str(row.get("relpath") or "")).name or str(row["id"])
-    return {"id": row["id"], "title": vals["title"], "name": name,
+    return {"id": row["id"], "title": vals["title"], "name": name, "source": vals["source"],
             "favorite": bool(row.get("favorite")),
             "hidden": _is_hidden(cfg, row), "hideable": not cfg.is_address(row["source_id"]),
             "facts": [value for value in facts if value],
@@ -881,22 +873,18 @@ async def source_test_picture(request: Request) -> Response:
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
-def _screen_copy_size(c: Any, image_id: Any) -> tuple[int, int] | None:
-    """Width and height of the copy of the screen (without the covered edges): the live
-    view gives them to its <img>, so that the frame has the shape of the visible screen."""
-    from PIL import Image
-
-    from pishow import screenshot
-
-    path = screenshot.path_for(c.paths.data_dir, image_id) if isinstance(image_id, int) \
-        else None
-    if path is None:
-        return None
-    try:
-        with Image.open(path) as img:
-            return img.size
-    except (OSError, ValueError):
-        return None
+def _screen_shape(cfg: Any, display: dict[str, Any]) -> tuple[int, int]:
+    """Width and height of the visible screen (turned, without the covered edges): the
+    shape of the picture in the live view, the same before and after a picture loads."""
+    screen = display.get("screen") or {}
+    w, h = screen.get("width") or 0, screen.get("height") or 0
+    if not (isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0):
+        w, h = 1920, 1080  # the display does not answer: the most common screen
+    if cfg.display.rotation in (90, 270):
+        w, h = h, w
+    top, right, bottom, left = cfg.display.edges()
+    return (max(1, round(w * (100 - left - right) / 100)),
+            max(1, round(h * (100 - top - bottom) / 100)))
 
 
 UPDATE_FIELDS = ["update_check", "auto_update", "update_from", "update_until"]
