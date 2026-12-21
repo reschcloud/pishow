@@ -43,6 +43,7 @@ WATCH_S = 60
 DISPLAY_DOWN_CHECKS = 3  # minutes without an answer before the display counts as down
 UPDATE_RECENT = timedelta(hours=2)  # older update results are not news after a restart
 FILE_API = "https://api.telegram.org/file"
+UPLOAD_TRIES = 3  # downloads of one photo before it is skipped
 UPLOAD_POLL_S = 15
 
 
@@ -118,6 +119,7 @@ class Uploads:
         self.store = store
         self.opener = opener
         self.offset = self._load_offset()
+        self._tries: dict[int, int] = {}  # update id -> failed downloads of its photo
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -176,6 +178,7 @@ class Uploads:
             if not isinstance(update, dict):
                 continue
             update_id = update.get("update_id")
+            before = self.offset
             if isinstance(update_id, int) and not isinstance(update_id, bool) and (
                     self.offset is None or update_id > self.offset):
                 self.offset = update_id
@@ -224,6 +227,15 @@ class Uploads:
                         saved += 1
             except Exception as exc:
                 log.warning("telegram uploads: %s", type(exc).__name__)
+                # keep the photo for the next poll (Telegram keeps it for 24 h), but do
+                # not let one photo that always fails block all later ones
+                if isinstance(update_id, int) and self.offset == update_id:
+                    tries = self._tries.get(update_id, 0) + 1
+                    if tries < UPLOAD_TRIES:
+                        self._tries = {update_id: tries}
+                        self.offset = before
+                        break
+                self._tries = {}
         if updates:
             self._save_offset()
         return saved
@@ -335,7 +347,7 @@ class Watcher:
                  update_version: Callable[[], str | None], current: str,
                  on_event: Callable[[str, str, dict[str, Any]], None] | None = None) -> None:
         self.notifier = notifier
-        self.on_event = on_event  # (kind, level, data) for Settings › Logs
+        self.on_event = on_event  # (kind, level, data) for Settings › System › Logs
         self.state_file = state_file
         self.disk = disk
         self.display_up = display_up

@@ -96,7 +96,7 @@
         {% if img.recent_facts %}<span class="muted">{{ img.recent_facts | join(' · ') }}</span>{% endif %}</span>
       <span class="history-actions">
         {% if can_control %}
-        <form {{ no_pm }} method="post" action="/control/show" data-focus-key="picture:recent:{{ img.id }}:show" data-fetch data-expect="image"><input type="hidden" name="id" value="{{ img.id }}"><button type="submit" class="icon-only" title="{{ t('show_now') if not img.not_shown else t('not_shown_short') }}" aria-label="{{ t('show_now') }}: {{ img.name }}"{% if img.not_shown %} disabled{% endif %}>{{ icon('slideshow') }}</button></form>
+        <form {{ no_pm }} method="post" action="/control/show" data-focus-key="picture:recent:{{ img.id }}:show" data-fetch data-expect="image"><input type="hidden" name="id" value="{{ img.id }}"><button type="submit" class="icon-only" title="{{ t('show_on_frame') if not img.not_shown else t('not_shown_short') }}" aria-label="{{ t('show_on_frame') }}: {{ img.name }}"{% if img.not_shown %} disabled{% endif %}>{{ icon('slideshow') }}</button></form>
         {{ m.marks(img, back='/', icon_only=true, focus='recent') }}
         {% endif %}
         <a class="button icon-only" href="/image/{{ img.id }}" data-focus-key="picture:recent:{{ img.id }}:info" title="{{ t('more') }}" aria-label="{{ t('more') }}: {{ img.name }}">{{ icon('open') }}</a>

@@ -133,8 +133,6 @@ def test_delete_single_uploaded_pictures(client, paths, tmp_path):  # noqa: F811
     rows = {r["relpath"]: r["id"] for r in core.conn.execute(
         "SELECT id, relpath FROM images WHERE source_id = 'uploads'")}
     assert 'href="/settings/sources/uploads"' in client.get("/settings/sources").text
-    old = client.get("/settings/uploads", follow_redirects=False)
-    assert old.status_code == 308 and old.headers["location"] == "/settings/sources/uploads"
     page = client.get("/settings/sources/uploads").text
     assert page.count('name="id"') == 3 and "Uploaded pictures (3)" in page
     assert 'enctype="multipart/form-data"' in page and "Telegram" in page
@@ -182,3 +180,16 @@ def test_uploads_page_without_the_source(client, paths, tmp_path):  # noqa: F811
     r = client.post("/settings/sources/uploads", headers=ORIGIN,
                     files={"files": ("ok.jpg", jpeg_bytes(tmp_path), "image/jpeg")})
     assert r.status_code == 200 and config.load(paths.config_file).source("uploads")
+
+
+def test_upload_needs_a_length(client, paths):  # noqa: F811
+    headers = {"Authorization": f"Bearer {token(paths)}",
+               "Content-Type": "multipart/form-data; boundary=x"}
+
+    def chunks():
+        yield b"--x--\r\n"
+
+    assert client.post("/api/v1/images", headers=headers,
+                       content=chunks()).status_code == 411
+    assert client.post("/api/v1/images", headers={**headers, "Content-Length": "abc"},
+                       content=b"--x--\r\n").status_code in (400, 411)

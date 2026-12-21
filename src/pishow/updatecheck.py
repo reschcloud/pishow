@@ -1,15 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Update check for server apps (reschcloud project standard, section 4).
-
-Copy into the app, set REPOSITORY, call ``start(current_version)`` once at startup and
-read ``available()`` when rendering the page (footer / settings). No dependencies.
+"""Update check (reschcloud project standard, section 4): tells the web interface
+whether a newer pishow release exists. The server calls ``start(VERSION)`` once; pages
+read ``available()``. Self-updates (selfupdate.py) use the same answer.
 
 - asks https://api.github.com/repos/<repo>/releases/latest at most once every 24 hours
-- sends nothing except standard headers and "User-Agent: <app>/<version>"
+- sends nothing except standard headers and "User-Agent: pishow/<version>"
 - silent when offline; keeps the last result
-- off with <PREFIX>_UPDATE_CHECK=false (and/or a UI setting: pass ``enabled``)
-- development builds (version not X.Y.Z) never check
+- off with PISHOW_UPDATE_CHECK=false or the setting ``system.update_check``
+- versions that are not X.Y.Z (a checkout with a changed version) never check
 """
 
 from __future__ import annotations
@@ -27,7 +26,7 @@ from dataclasses import dataclass
 REPOSITORY = "reschcloud/pishow"
 ENV_SWITCH = "PISHOW_UPDATE_CHECK"
 UPDATE_COMMAND = (
-    "curl -fsSL https://github.com/reschcloud/pishow/releases/latest/download/install.sh"
+    f"curl -fsSL https://github.com/{REPOSITORY}/releases/latest/download/install.sh"
     " | sudo sh"
 )
 INTERVAL_S = 24 * 60 * 60

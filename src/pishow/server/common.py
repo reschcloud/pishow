@@ -5,14 +5,16 @@
 from __future__ import annotations
 
 import hmac
+import re
 import socket
+import unicodedata
 from typing import Any
 from urllib.parse import urlsplit
 
 from markupsafe import Markup
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import RedirectResponse, Response
 from starlette.templating import Jinja2Templates
 
 from pishow import i18n, updatecheck
@@ -172,3 +174,27 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         **context,
     }
     return templates.TemplateResponse(request, name, ctx, status_code=status_code)
+
+
+def redirect(url: str) -> Response:
+    """303 to ``url``: the answer to a form that changed something."""
+    return RedirectResponse(url, status_code=303)
+
+
+def need(request: Request, level: str) -> Response | None:
+    """For pages: redirect to the sign-in page instead of answering 401."""
+    if allowed(request, level):
+        return None
+    if LEVELS[access(request)] == 0 or level == "admin":
+        return redirect(f"/login?next={request.url.path}")
+    raise HTTPException(403)
+
+
+def slugify(text: str, taken: set[str]) -> str:
+    """An id from a name: ASCII letters, digits and dashes, not one of ``taken``."""
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    base = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:24] or "source"
+    candidate, n = base, 2
+    while candidate in taken:
+        candidate, n = f"{base}-{n}", n + 1
+    return candidate

@@ -49,9 +49,9 @@ def _api(url: str, suffix: str) -> str:
 
 
 def _password(src: Source, paths: Paths) -> str:
-    from pishow.sources.download import _source_password
+    from pishow.credentials import source_password
 
-    return _source_password(src.id, paths)
+    return source_password(src.id, paths)
 
 
 def _login_photoprism(api: str, src: Source, password: str) -> str:

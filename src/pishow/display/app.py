@@ -22,6 +22,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from PIL import Image
@@ -76,6 +77,13 @@ FAILURE_WINDOW_S = 10 * 60  # an older failure does not count towards them
 ADDRESS_LEAD_S = 10
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
+
+
+def web_url(scheme: str, host: str, suffix: str) -> str:
+    """An address of the web interface; an IPv6 address goes into brackets."""
+    if ":" in host:
+        host = f"[{host}]"
+    return f"{scheme}://{host}{suffix}/"
 
 
 class SourceHealth:
@@ -182,6 +190,7 @@ class DisplayApp:
         self._rerender: tuple[int, Future[Prepared]] | None = None
         self.retry_at = 0.0  # monotonic; no new turn before it after a failed one
         self._unreachable_logged: dict[str, float] = {}
+        self._open_error = ""  # the last reason the screen did not open
         self.overlay_until = 0.0
         self.overlay_visible = False
         self.frame_plain = None
@@ -235,11 +244,6 @@ class DisplayApp:
         return {"favorite": config_mod.BOOST if show.favorites else 1.0,
                 "new": config_mod.BOOST if show.new_pictures else 1.0,
                 "new_days": config_mod.NEW_DAYS}
-
-    @property
-    def offline(self) -> dict[str, float]:
-        """Source id -> monotonic time until which it counts as offline."""
-        return self.health.active()
 
     def _offline_sources(self) -> frozenset[str]:
         return frozenset(self.health.active())
@@ -396,7 +400,7 @@ class DisplayApp:
         elif cmd == "adhoc":
             mode = str(message.get("mode") or "")
             if not mode:
-                self._stop_adhoc()
+                self._finish_adhoc("stopped")
                 return
             if mode not in config_mod.ADHOC_MODES:
                 return
@@ -493,9 +497,6 @@ class DisplayApp:
         if self.is_on and self.screen.is_open:
             self._prefetch_next()  # the normal next picture can load in the background
 
-    def _stop_adhoc(self) -> None:
-        self._finish_adhoc("stopped")
-
     def _reload(self) -> None:
         old = self.cfg
         self.cfg = config_mod.load(self.paths.config_file)
@@ -533,32 +534,55 @@ class DisplayApp:
         row = reader.execute("SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
         if row is None:
             return Prepared(image_id, None, error="gone")
-        loads = row["remote"] and (row["cached_at"] is None or self._on_demand(row))
-        if loads and self.health.is_offline(row["source_id"]):
-            return Prepared(image_id, None, error="offline")
-        full, offset = size, (0, 0)
+        full = size
         size, offset = inner_area(full, self.cfg.display.edges())
+        path = self._fetch(reader, row, full)
+        if isinstance(path, Prepared):
+            return path
+        picture = self._decode(row, path, size)
+        if isinstance(picture, Prepared):
+            return picture
+        keep_right = self._paste_corner(picture, size, row)
+        box = self._caption(row, size, keep_right)
+        if box is not None:
+            box = (box[0], (box[1][0] + offset[0], box[1][1] + offset[1]))
+        return Prepared(image_id, framed(picture, full, offset), box)
+
+    def _fetch(self, reader: Any, row: Any, screen: tuple[int, int]) -> Path | Prepared:
+        """The file of a picture, loaded from its source if needed; a Prepared with the
+        error when it cannot be had. Remote sources count as offline only after the
+        second failure (ADR 0060)."""
+        image_id, source_id = row["id"], row["source_id"]
+        # a picture that comes over the network now: its source's health counts
+        loads = row["remote"] and (row["cached_at"] is None or self.cfg.is_address(source_id))
+        if loads and self.health.is_offline(source_id):
+            return Prepared(image_id, None, error="offline")
         try:
-            path = cache.fetch(reader, self.paths, self.cfg, row, screen=full)
+            path = cache.fetch(reader, self.paths, self.cfg, row, screen=screen)
         except cache.FetchError as exc:
             if exc.slow:  # the source answers, the source stays on: skip only this picture
                 return Prepared(image_id, None, error=f"slow: {exc}")
             if exc.offline:  # the second time: cached pictures only for a while (ADR 0060)
-                log.warning("source %s did not answer for %s: %s", row["source_id"],
-                            image_id, exc)
-                if self.health.failed(row["source_id"], str(exc)):
+                log.warning("source %s did not answer for %s: %s", source_id, image_id, exc)
+                if self.health.failed(source_id, str(exc)):
                     return Prepared(image_id, None, error=f"offline: {exc}")
                 return Prepared(image_id, None, error=f"gone: {exc}")  # only this picture
             if self._root_missing(row):
-                return Prepared(image_id, None, error=f"unreachable: {row['source_id']}")
+                return Prepared(image_id, None, error=f"unreachable: {source_id}")
             return Prepared(image_id, None, error=f"gone: {exc}")
         if loads:
-            self.health.worked(row["source_id"])
+            self.health.worked(source_id)
+        return Path(path)
+
+    def _decode(self, row: Any, path: Path, size: tuple[int, int]) -> Any:
+        """The picture laid out for ``size``, or a Prepared with the error. Only a decode
+        error marks a picture broken; a missing drive or memory does not."""
+        image_id = row["id"]
         try:
-            fit = self.cfg.slideshow.fit
             img = imaging.open_image(path, size)
-            picture = imaging.compose(img, size, fit)
+            picture = imaging.compose(img, size, self.cfg.slideshow.fit)
             img.close()
+            return picture
         except (FileNotFoundError, PermissionError) as exc:
             # unmounted disk, file removed since the last scan: not the image's fault
             if self._root_missing(row):
@@ -572,37 +596,45 @@ class DisplayApp:
             return Prepared(image_id, None, error=str(exc) or exc.__class__.__name__)
         except Exception as exc:
             return Prepared(image_id, None, error=str(exc) or exc.__class__.__name__)
-        box = None
+
+    def _paste_corner(self, picture: Any, size: tuple[int, int], row: Any) -> int:
+        """The map or the QR code into the corner; returns the width the text must keep
+        free on the right."""
         ov = self.cfg.overlay
-        keep_right = 0
-        if ov.corner != "off":
-            try:
-                tile = self._corner(ov, size, row)
-                if tile is not None:
-                    tile_img, where, keep_right = tile
-                    picture.paste(tile_img, where, tile_img)
-            except Exception:  # the picture is fine; show it without the map or the code
-                log.exception("%s in the corner", ov.corner)
+        if ov.corner == "off":
+            return 0
+        try:
+            tile = self._corner(ov, size, row)
+            if tile is not None:
+                tile_img, where, keep_right = tile
+                picture.paste(tile_img, where, tile_img)
+                return keep_right
+        except Exception:  # the picture is fine; show it without the map or the code
+            log.exception("%s in the corner", ov.corner)
+        return 0
+
+    def _caption(self, row: Any, size: tuple[int, int], keep_right: int) -> Any:
+        """The box with the picture info, or None. A picture address has a caption of its
+        own (its name and how long ago it was asked) instead of the picture info."""
+        ov = self.cfg.overlay
         source = self.cfg.source(row["source_id"])
-        caption = source is not None and source.on_demand  # a picture address: own caption
-        if caption and source.caption or not caption and ov.enabled:
-            try:
-                if caption:
-                    lines = [x for x in (source.name, self._fetched_text(image_id)) if x]
-                else:
-                    values = overlay.values(dict(row), self.lang,
-                                            source.name if source else "",
-                                            gps_place=ov.gps_place)
-                    lines = overlay.render(ov.template, values)
-                text = self.cfg.display
-                box = overlay_box(lines, size, text.text_size_pct, ov.background_pct,
-                                  ov.margin_pct, keep_right, font_name=text.font,
-                                  bold=text.bold, opacity_pct=ov.opacity_pct)
-            except Exception:  # the picture is fine; show it without text
-                log.exception("overlay of image %s", image_id)
-        if box is not None:
-            box = (box[0], (box[1][0] + offset[0], box[1][1] + offset[1]))
-        return Prepared(image_id, framed(picture, full, offset), box)
+        address = source is not None and source.on_demand
+        if not (source.caption if address else ov.enabled):
+            return None
+        try:
+            if address:
+                lines = [x for x in (source.name, self._fetched_text(row["id"])) if x]
+            else:
+                values = overlay.values(dict(row), self.lang, source.name if source else "",
+                                        gps_place=ov.gps_place)
+                lines = overlay.render(ov.template, values)
+            text = self.cfg.display
+            return overlay_box(lines, size, text.text_size_pct, ov.background_pct,
+                               ov.margin_pct, keep_right, font_name=text.font,
+                               bold=text.bold, opacity_pct=ov.opacity_pct)
+        except Exception:  # the picture is fine; show it without text
+            log.exception("overlay of image %s", row["id"])
+            return None
 
     def _fetched_text(self, image_id: int) -> str:
         """How long ago a picture address was asked last, for its caption."""
@@ -612,14 +644,10 @@ class DisplayApp:
             return ""
         return i18n.age(self.lang, datetime.fromtimestamp(found[0]), datetime.now())
 
-    def _on_demand(self, row: Any) -> bool:
-        src = self.cfg.source(row["source_id"])
-        return src is not None and src.on_demand
-
     def _is_address(self, image_id: int) -> bool:
         row = self.conn.execute("SELECT source_id, remote FROM images WHERE id = ?",
                                 (image_id,)).fetchone()
-        return row is not None and bool(row["remote"]) and self._on_demand(row)
+        return row is not None and bool(row["remote"]) and self.cfg.is_address(row["source_id"])
 
     def _prefetch_next(self) -> None:
         self._address_pending = None
@@ -648,7 +676,7 @@ class DisplayApp:
                 "SELECT * FROM images WHERE id = ?", (image_id,)).fetchone()
             if row is None or not row["remote"] or row["cached_at"] is not None:
                 return
-            if self._on_demand(row):
+            if self.cfg.is_address(row["source_id"]):
                 return  # loaded just before its turn, not ahead (ADR 0033)
             if self.health.is_offline(row["source_id"]):
                 return
@@ -806,7 +834,7 @@ class DisplayApp:
             self.frame_overlay = None
 
     def _show(self, prepared: Prepared) -> None:
-        old = self._visible_frame(copy=True)
+        old = self._visible_frame()
         self.current = prepared
         self.shown_adhoc = self.adhoc_mode is not None
         self._frames(prepared)
@@ -818,7 +846,7 @@ class DisplayApp:
         self.overlay_visible = self.frame_overlay is not None
         self.overlay_until = now + duration if duration else float("inf")
         if old is not None and config_mod.FADE_S > 0:  # always a cross-fade (ADR 0073)
-            new = self._visible_frame(copy=True)
+            new = self._visible_frame()
             if new is not None:
                 self._fade(old, new)
         self._blit(self._visible_frame(), card=True)
@@ -862,9 +890,8 @@ class DisplayApp:
             self.needs_redraw = True
             self._snapshot()
 
-    def _visible_frame(self, copy: bool = False) -> Any:
-        """The picture as it is on the screen now; ``copy``: a surface of its own (for
-        the cross-fade)."""
+    def _visible_frame(self) -> Any:
+        """The picture as it is on the screen now (the frame surface itself, no copy)."""
         if self.current is None:
             return None
         if self.overlay_visible and self.frame_overlay is not None:
@@ -928,7 +955,7 @@ class DisplayApp:
     def _check_card(self, force: bool = False) -> None:
         """Read the card the server wrote (card.json) and draw it again when its text,
         the settings or the screen changed (ADR 0059)."""
-        path = self.paths.data_dir / infocards.CARD_FILE
+        path = infocards.path(self.paths.data_dir)
         try:
             mtime = path.stat().st_mtime
         except OSError:
@@ -983,20 +1010,22 @@ class DisplayApp:
         start = time.monotonic()
         clock = pygame.time.Clock()
         shade = self._dim_overlay(surface.get_size())
-        while True:
-            progress = (time.monotonic() - start) / duration
-            if progress >= 1:
-                break
-            new.set_alpha(round(255 * progress))
-            surface.blit(old, (0, 0))
-            surface.blit(new, (0, 0))
-            self._blit_card(surface)
-            if shade is not None:
-                surface.blit(shade, (0, 0))
-            pygame.display.flip()
-            pygame.event.pump()
-            clock.tick(30)
-        new.set_alpha(None)
+        try:  # ``new`` is the frame itself: it must not keep the alpha
+            while True:
+                progress = (time.monotonic() - start) / duration
+                if progress >= 1:
+                    break
+                new.set_alpha(round(255 * progress))
+                surface.blit(old, (0, 0))
+                surface.blit(new, (0, 0))
+                self._blit_card(surface)
+                if shade is not None:
+                    surface.blit(shade, (0, 0))
+                pygame.display.flip()
+                pygame.event.pump()
+                clock.tick(30)
+        finally:
+            new.set_alpha(None)
 
     def _record(self, image_id: int) -> None:
         session = self.adhoc_session_id if self.adhoc_mode is not None else None
@@ -1050,10 +1079,8 @@ class DisplayApp:
             port = os.environ.get("PISHOW_PORT", "80")
             suffix = "" if port == "80" else f":{port}"
             addrs = system.ip_addresses()[:1]
-            host = addrs[0] if addrs else socket.gethostname() + ".local"
-            if ":" in host:
-                host = f"[{host}]"
-            self._web_url_cache = f"http://{host}{suffix}/"
+            self._web_url_cache = web_url(
+                "http", addrs[0] if addrs else socket.gethostname() + ".local", suffix)
             self._web_url_at = now
         return self._web_url_cache
 
@@ -1071,14 +1098,14 @@ class DisplayApp:
     def _urls(self) -> list[str]:
         """Addresses of the web interface, the first with the IP address."""
         scheme, suffix, https = self._web_base()
-        urls = [f"{scheme}://{addr}{suffix}/" for addr in system.ip_addresses()[:2]]
+        urls = [web_url(scheme, addr, suffix) for addr in system.ip_addresses()[:2]]
         name = ""
         if https:  # the name in an uploaded certificate opens without a warning
             from pishow.server import tls
 
             with contextlib.suppress(Exception):
                 name = tls.public_name(self.paths)
-        urls.append(f"{scheme}://{name or socket.gethostname() + '.local'}{suffix}/")
+        urls.append(web_url(scheme, name or socket.gethostname() + ".local", suffix))
         return urls
 
     def _check_setup(self) -> None:
@@ -1242,9 +1269,15 @@ class DisplayApp:
         try:
             self.screen.open()
         except Exception as exc:
-            log.warning("cannot open the screen: %s (retry in %d s)", exc, OPEN_RETRY_S)
+            # once per cause, not every 10 s for days without a connected screen
+            if str(exc) != self._open_error:
+                log.warning("cannot open the screen: %s (retry every %d s)", exc, OPEN_RETRY_S)
+                self._open_error = str(exc)
             self.screen.close()
             return False
+        if self._open_error:
+            log.info("screen open again")
+        self._open_error = ""
         self._cache_size()  # the server loads for this screen from now on
         if self.screen.size != old_size:
             self._drop_prefetch()

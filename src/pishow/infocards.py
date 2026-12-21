@@ -4,9 +4,9 @@
 file through which the server hands the finished text to the display.
 
 The server fills in the values of the queries (queries.py) and writes the text of the
-card that is on into ``card.json``; the display reads it and draws it. Both decide by
-the same schedule which card is on, so a card also leaves the screen at the end of its
-time when the server does not write.
+card that is on into ``card.json`` (in memory when it can, ADR 0069); the display reads
+it and draws it. Both decide by the same schedule which card is on, so a card also
+leaves the screen at the end of its time when the server does not write.
 
 Markdown here is a small part of it, one line of the source is one line on the screen:
 ``#``/``##`` headings, ``- `` list items, ``---`` a rule, ``**bold**``, ``*italic*``
@@ -164,9 +164,32 @@ def to_html(text: str) -> Markup:
 
 
 # ------------------------------------------------------------------ the file
+def _folders(data_dir: Path, write: bool = False) -> list[Path]:
+    """Memory first, then the data folder (ADR 0069): a card with the time in it changes
+    every minute. Both processes run as the same user."""
+    from pishow import cache
+
+    ram = cache.scratch_dir(data_dir, 64 * 1024) if write else cache.ram_folder()
+    return [ram, data_dir] if ram not in (None, data_dir) else [data_dir]
+
+
+def path(data_dir: Path) -> Path:
+    """The file the display reads: the one in memory if there is one."""
+    folders = _folders(data_dir)
+    for folder in folders:
+        if (folder / CARD_FILE).exists():
+            return folder / CARD_FILE
+    return folders[0] / CARD_FILE
+
+
 def write(data_dir: Path, card_id: str | None, text: str) -> None:
     """Server: the text of the card that is on (None: no card)."""
     data = {"card": card_id, "text": text if card_id else "", "written": time.time()}
+    folders = _folders(data_dir, write=True)
+    # an older file in the other folder must not answer for this one
+    for other in [f for f in _folders(data_dir) if f != folders[0]]:
+        (other / CARD_FILE).unlink(missing_ok=True)
+    data_dir = folders[0]
     fd, tmp = tempfile.mkstemp(dir=data_dir, prefix=f".{CARD_FILE}.")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -180,7 +203,7 @@ def write(data_dir: Path, card_id: str | None, text: str) -> None:
 
 def read(data_dir: Path) -> dict[str, Any] | None:
     try:
-        data = json.loads((data_dir / CARD_FILE).read_text("utf-8"))
+        data = json.loads(path(data_dir).read_text("utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict) or not isinstance(data.get("text"), str):

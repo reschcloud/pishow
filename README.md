@@ -122,6 +122,13 @@ start; the result and the log are shown there. Settings and pictures stay.
 If a new version misbehaves later, `sudo sh install.sh --rollback` (see
 [Rollback](#rollback)) returns to the previous one.
 
+Versions before 0.23.0 cannot update to 0.24.0 or later directly. Install 0.23.0 first,
+then update again:
+
+```sh
+curl -fsSL https://github.com/reschcloud/pishow/releases/download/v0.23.0/install.sh | sudo sh -s -- --version 0.23.0
+```
+
 ## Tested devices
 
 Devices on which the [hardware test](docs/hardware-test.md) passed. Other models from the

@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from pishow import system
+
 log = logging.getLogger(__name__)
 
 HELPER = "/usr/local/sbin/pishow-wifi"
@@ -86,12 +88,8 @@ def parse_networks(text: str) -> list[Network]:
 
 
 def _nmcli(*args: str) -> str:
-    try:
-        result = subprocess.run(["nmcli", "-t", *args], capture_output=True, text=True,
-                                timeout=15, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return result.stdout if result.returncode == 0 else ""
+    result = system.run(["nmcli", "-t", *args], timeout=15)
+    return result.stdout if result is not None and result.returncode == 0 else ""
 
 
 def _read(name: str) -> str:
@@ -167,17 +165,20 @@ def scan() -> tuple[bool, str]:
     return _helper("scan")
 
 
-def connect(ssid: str, password: str, hidden: bool) -> tuple[bool, str]:
+def _network(command: str, ssid: str, password: str, hidden: bool) -> tuple[bool, str]:
+    """``connect`` or ``add``: the network goes to the helper on stdin, one line each."""
     if "\n" in ssid or "\n" in password:
         return False, "invalid input"
-    return _helper("connect", stdin=f"{ssid}\n{password}\n{int(hidden)}\n")
+    return _helper(command, stdin=f"{ssid}\n{password}\n{int(hidden)}\n")
+
+
+def connect(ssid: str, password: str, hidden: bool) -> tuple[bool, str]:
+    return _network("connect", ssid, password, hidden)
 
 
 def add(ssid: str, password: str, hidden: bool) -> tuple[bool, str]:
     """Save a network without joining it now."""
-    if "\n" in ssid or "\n" in password:
-        return False, "invalid input"
-    return _helper("add", stdin=f"{ssid}\n{password}\n{int(hidden)}\n")
+    return _network("add", ssid, password, hidden)
 
 
 def order(names: list[str]) -> tuple[bool, str]:

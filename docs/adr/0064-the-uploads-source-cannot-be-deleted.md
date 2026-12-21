@@ -1,6 +1,6 @@
 # 0064 – The uploads source cannot be deleted
 
-- Status: accepted
+- Status: accepted; re-adding the source at the start superseded by 0080
 - Date: 2026-12-20
 
 ## Context

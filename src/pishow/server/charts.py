@@ -37,7 +37,6 @@ class Chart:
     right: int = W - RIGHT
     width: int = W
     height: int = H
-    rows: list[tuple[str, str]] = field(default_factory=list)  # table view: time, value
 
 
 def nice_max(value: float) -> float:
@@ -90,7 +89,6 @@ def line(title: str, unit: str, points: Sequence[tuple[int, float | None]], star
         segments[-1].append(xy)
         last = t
         label = f"{when(t)}: {fmt(v)}"
-        chart.rows.append((when(t), fmt(v)))
         chart.hits.append((xy[0], xy[1], 0, 0, label))
     chart.path = " ".join("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in seg) for seg in segments)
     chart.area = " ".join(
@@ -121,7 +119,6 @@ def bars(title: str, unit: str, values: Sequence[tuple[int, float | None, str]],
         label = f"{when(t)}: {fmt(v)}" + (f" · {extra}" if extra else "")
         chart.bars.append((x, y, max(slot - gap, 1.0), chart.base - y, label))
         chart.hits.append((x, TOP, max(slot - gap, 1.0), chart.base - TOP, label))
-        chart.rows.append((when(t), fmt(v) + (f" · {extra}" if extra else "")))
     chart.yticks = _yticks(top, tick or fmt)
     chart.xticks = _xticks(start, end, span, _axis_label(span))
     return chart

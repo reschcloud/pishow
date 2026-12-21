@@ -310,13 +310,13 @@ def fetch(query: Any, secret: str, lang: str = "en",
           opener: Callable[..., tuple[int, str, bytes]] = _open) -> Result:
     """Ask the query once and work out its values."""
     try:
-        url = render(lang, True, query.url, 4096, secret=secret).strip()
+        url = render(lang, True, query.url, MAX_VALUE, secret=secret).strip()
         headers = {"User-Agent": "pishow",  # no version: nothing that tells this frame apart
                    "Accept": "application/json, text/plain;q=0.9, */*;q=0.5"}
         for line in query.headers.splitlines():
             if ":" in line:
                 name, value = line.split(":", 1)
-                headers[name.strip()] = render(lang, True, value.strip(), 4096, secret=secret)
+                headers[name.strip()] = render(lang, True, value.strip(), MAX_VALUE, secret=secret)
     except Exception as exc:  # TemplateError, but also {{ now() + 3600 }}: TypeError
         return Result(time.time(), False, f"template: {type(exc).__name__}")
     if urlsplit(url).scheme not in ("http", "https"):
@@ -495,7 +495,7 @@ class Queries:
         text, error = ("", "")
         if card is not None:
             text, error = self.preview(cfg, card.text)
-            if error:
+            if error and error != self.card_error:  # once, not every 15 s
                 log.warning("info card %s: %s", card.id, error)
         self.card_error = error
         state = (card.id if card is not None and text.strip() else None, text)

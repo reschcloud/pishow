@@ -16,6 +16,10 @@ go into an ADR.
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
       Checklist: `docs/hardware-test.md`.
 - [ ] SFTP: verify the host key (store it at the first connection, `known_hosts_file`).
+- [ ] WLAN password not in the process list: `pishow-wifi` passes it to `nmcli` as an
+      argument, visible in `/proc/<pid>/cmdline` for a few seconds. Write a keyfile with
+      mode 0600 and `nmcli connection load` it instead, or use `passwd-file`; test the
+      setup network and joining a network on a Pi before release.
 
 ## Later
 

@@ -4,7 +4,7 @@
 {% block content %}
 {{ m.back('/settings/cards', t('s_cards')) }}
 <h1>{% if is_new %}{{ t('add_card') }}{% else %}{{ card.name }}{% endif %}</h1>
-{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_saved') }}</span></p>{% endif %}
 {% if on_now %}<p class="banner info" role="status">{{ icon('info') }} <span>{{ t('card_shown_now') }}</span></p>{% endif %}
 {{ m.error_summary(fields | selectattr('error') | list) }}
 {% if template_error %}<p class="banner err" role="alert">{{ icon('alert') }} <span>{{ t('card_template_error') }}: <code>{{ template_error }}</code></span></p>{% endif %}

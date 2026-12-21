@@ -29,8 +29,16 @@ log = logging.getLogger(__name__)
 ADHOC_MODES = ("newest", "long_unseen", "oldest", "favorites", "on_this_day", "top_rated")
 ADHOC_MINUTES = (30, 60, 180, 360)
 FADE_S = 3.0  # the cross-fade between two pictures, fixed (ADR 0073)
+SQUARE_TOLERANCE = 0.05  # sides that differ by at most 5 % make a square picture
+
+
+def shape(width: int, height: int) -> str:
+    """"landscape", "portrait" or "square" (ADR 0065)."""
+    if abs(width - height) <= SQUARE_TOLERANCE * max(width, height):
+        return "square"
+    return "landscape" if width > height else "portrait"
+
 FITS = ("blur", "contain", "cover", "auto", "matching")
-POSITIONS = ("bottom-left", "bottom-right", "top-left", "top-right")  # older releases
 CORNERS = ("off", "map", "qr")  # bottom right: nothing, the map of the country, the QR code
 ROTATIONS = (0, 90, 180, 270)
 SOURCE_TYPES = ("local", "nextcloud_share", "dropbox_link", "image_url", "webdav", "sftp",
@@ -57,7 +65,7 @@ FONTS = ("", "atkinson", "cabin", "crimson", "arvo", "comic")
 SYNC_MODES = ("mirror", "copy")
 WEBDAV_VENDORS = ("nextcloud", "owncloud", "other")
 LANGUAGES = ("", "de", "en")  # "" = follow the system locale (display) / browser (web)
-_TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 # Telegram chat IDs: numbers (groups negative) or @channelname, separated by commas
 _CHAT_IDS = re.compile(r"^\s*((-?\d{1,20}|@[A-Za-z0-9_]{5,32})\s*(,\s*|$))*$")
@@ -132,8 +140,8 @@ class Display:
     schedule: str = "mon-sun 07:00-23:00"  # a week of time windows (schedule.py, ADR 0072)
     sleep: bool = False  # suspend the Pi while the schedule has the display off (ADR 0011)
     dim_enabled: bool = False  # darker picture at night (ADR 0044)
-    dim_from: str = field(default="22:00", metadata={"pattern": _TIME})
-    dim_to: str = field(default="07:00", metadata={"pattern": _TIME})
+    dim_from: str = field(default="22:00", metadata={"pattern": TIME_RE})
+    dim_to: str = field(default="07:00", metadata={"pattern": TIME_RE})
     dim_pct: int = field(default=40, metadata=_range(0, 90))
     # covered edges of the screen (frame, bezel, overscan): % of the height or width that
     # stays black; the picture, the text and the QR code fit into the rest
@@ -167,8 +175,8 @@ class System:
     language: str = field(default="", metadata=_choice(*LANGUAGES))
     update_check: bool = True
     auto_update: bool = False  # install new pishow releases by itself (ADR 0010)
-    update_from: str = field(default="03:00", metadata={"pattern": _TIME})
-    update_until: str = field(default="05:00", metadata={"pattern": _TIME})
+    update_from: str = field(default="03:00", metadata={"pattern": TIME_RE})
+    update_until: str = field(default="05:00", metadata={"pattern": TIME_RE})
     # picture cache for remote folders (ADR 0018): off keeps only the shown and the next
     # picture; cache_gb 0 = automatic (half the card, 1 GB stays free)
     cache: bool = True
@@ -325,7 +333,7 @@ class ConfigError(ValueError):
         self.message = message
 
 
-def _coerce(f: Any, value: Any, name: str) -> Any:
+def coerce(f: Any, value: Any, name: str) -> Any:
     """Convert ``value`` to the type of dataclass field ``f``; raise ConfigError if it fails."""
     kind = f.type if isinstance(f.type, str) else getattr(f.type, "__name__", str(f.type))
     try:
@@ -377,152 +385,12 @@ def _build(cls: Any, data: dict[str, Any], prefix: str, strict: bool) -> Any:
         if f.name not in data:
             continue
         try:
-            setattr(obj, f.name, _coerce(f, data[f.name], f"{prefix}{f.name}"))
+            setattr(obj, f.name, coerce(f, data[f.name], f"{prefix}{f.name}"))
         except ConfigError as exc:
             if strict:
                 raise
             log.warning("config: %s – using the default", exc)
     return obj
-
-
-def _legacy(data: dict[str, Any], strict: bool = False) -> dict[str, Any]:
-    """Keys of older releases under their new names (the file is rewritten on save)."""
-    overlay = data.get("overlay")
-    if isinstance(overlay, dict) and "background" in overlay and "background_pct" not in overlay:
-        overlay = dict(overlay)
-        with contextlib.suppress(TypeError, ValueError, OverflowError):
-            overlay["background_pct"] = round(float(overlay.pop("background")) * 100)
-        data = {**data, "overlay": overlay}
-    show = data.get("slideshow")
-    if isinstance(show, dict) and ("mix" in show or isinstance(show.get("favorites"), str)
-                                   or isinstance(show.get("new_pictures"), str)):
-        # before 0.21: choices instead of switches (ADR 0073)
-        show = dict(show)
-        if "mix" in show and "weighted" not in show:
-            show["weighted"] = show.pop("mix") == "weights"
-        for name in ("favorites", "new_pictures"):
-            if isinstance(show.get(name), str) and show[name] in ("normal", "more", "often"):
-                show[name] = show[name] != "normal"
-        data = {**data, "slideshow": show}
-    companion = data.get("companion")
-    if isinstance(companion, dict) and isinstance(companion.get("public"), str) and (
-            companion["public"] in ("off", "view", "control")):
-        # before 0.21: three levels; "view" alone is no longer offered, so it closes
-        data = {**data, "companion": {**companion, "public": companion["public"] == "control"}}
-    show = data.get("slideshow")
-    if not strict and isinstance(show, dict) and "interval_s" in show:  # older: from 3 s
-        with contextlib.suppress(TypeError, ValueError):
-            if float(show["interval_s"]) < MIN_INTERVAL_S:
-                data = {**data, "slideshow": {**show, "interval_s": MIN_INTERVAL_S}}
-    overlay = data.get("overlay")
-    if isinstance(overlay, dict) and "qr" not in overlay and "qr_position" in overlay:
-        on = overlay["qr_position"] in POSITIONS  # older: "off" was a position
-        data = {**data, "overlay": {**overlay, "qr": on, "qr_position":
-                                    overlay["qr_position"] if on else "bottom-right"}}
-    overlay = data.get("overlay")
-    if isinstance(overlay, dict) and "qr_margin_x_pct" not in overlay and (
-            "corner" not in overlay):  # older: shared
-        data = {**data, "overlay": {**overlay,
-                                    "qr_margin_x_pct": overlay.get("margin_x_pct", 2),
-                                    "qr_margin_y_pct": overlay.get("margin_y_pct", 3)}}
-    overlay = data.get("overlay")
-    if isinstance(overlay, dict) and "corner" not in overlay and "qr" in overlay:
-        # before 0.16: the QR code switch and its own place (ADR 0056); a frame keeps what
-        # it showed, so one without the code gets no map either
-        moved = {k: v for k, v in overlay.items() if not k.startswith("qr_") or k == "qr_text"}
-        moved["corner"] = "qr" if overlay.get("qr") in (True, "true", 1, "on") else "off"
-        for name in ("margin_x_pct", "margin_y_pct", "size_pct", "opacity_pct"):
-            if f"qr_{name}" in overlay:
-                moved[f"corner_{name}"] = overlay[f"qr_{name}"]
-        moved.pop("qr", None)
-        data = {**data, "overlay": moved}
-    display = data.get("display")
-    if isinstance(display, dict) and "schedule_weekdays" not in display and (
-            "on_time" in display or "off_time" in display):
-        on = str(display.get("on_time", "07:00"))
-        off = str(display.get("off_time", "23:00"))
-        window = f"{on}-{off}"
-        display = {**display, "schedule_weekdays": window, "schedule_weekend": window}
-        data = {**data, "display": display}
-    if isinstance(display, dict) and "schedule" not in display and (
-            "schedule_weekdays" in display or "schedule_weekend" in display):
-        week = _legacy_week(display, Display())
-        if week is not None:
-            data = {**data, "display": {**display, "schedule": week}}
-    if isinstance(data.get("cards"), list) and any(
-            isinstance(c, dict) and "schedule" not in c and "schedule_weekdays" in c
-            for c in data["cards"]):  # before 0.21: weekdays and weekend (ADR 0072)
-        cards = []
-        for raw in data["cards"]:
-            if isinstance(raw, dict) and "schedule" not in raw:
-                week = _legacy_week(raw, Card())
-                raw = raw if week is None else {**raw, "schedule": week}
-            cards.append(raw)
-        data = {**data, "cards": cards}
-    if isinstance(display, dict) and display.get("language"):  # older: the screen only
-        system = data.get("system") if isinstance(data.get("system"), dict) else {}
-        if "language" not in system:
-            data = {**data, "system": {**system, "language": display["language"]}}
-    system = data.get("system")
-    if isinstance(system, dict) and "max_library_gb" in system and "cache_gb" not in system:
-        data = {**data, "system": {**system, "cache_gb": system["max_library_gb"]}}
-    raw_sources = [s for s in data.get("sources") or [] if isinstance(s, dict)]
-    # older: a limit per source; the largest one becomes the limit of all (ADR 0033)
-    limits = [s["max_file_mb"] for s in raw_sources
-              if isinstance(s.get("max_file_mb"), int) and not isinstance(s["max_file_mb"], bool)]
-    system = data.get("system") if isinstance(data.get("system"), dict) else {}
-    if limits and "max_file_mb" not in system:
-        data = {**data, "system": {**system, "max_file_mb": max(100, *limits)}}
-    if any(s.get("type") == "image_url" and not s.get("url") and s.get("urls")
-           for s in raw_sources):  # older: several addresses; the first one stays
-        sources = []
-        for raw in data.get("sources") or []:
-            if isinstance(raw, dict) and raw.get("type") == "image_url" and not raw.get("url"):
-                first = next((u.strip() for u in str(raw.get("urls", "")).splitlines()
-                              if u.strip()), "")
-                raw = {**raw, "url": first}
-            sources.append(raw)
-        data = {**data, "sources": sources}
-    return _legacy_text(data)
-
-
-def _legacy_text(data: dict[str, Any]) -> dict[str, Any]:
-    """Before 0.22 (ADR 0075): the font with the picture info, a text size for it and one
-    for the cards, and two distances from the edges per element."""
-    overlay = data.get("overlay") if isinstance(data.get("overlay"), dict) else None
-    display = data.get("display") if isinstance(data.get("display"), dict) else {}
-    if overlay is not None:
-        moved = {new: overlay[old] for old, new in (
-            ("font", "font"), ("bold", "bold"), ("size_pct", "text_size_pct"))
-            if old in overlay and new not in display}
-        if moved:
-            data = {**data, "display": {**display, **moved}}
-    for section, prefixes in (("overlay", ("", "corner_")), ("infocard", ("",))):
-        raw = data.get(section)
-        if not isinstance(raw, dict):
-            continue
-        for prefix in prefixes:
-            # the distance up or down was a share of the height: the shorter side of most
-            # screens; the sideways one, of the wider side, would grow
-            old = raw.get(f"{prefix}margin_y_pct", raw.get(f"{prefix}margin_x_pct"))
-            if old is not None and f"{prefix}margin_pct" not in raw:
-                raw = {**raw, f"{prefix}margin_pct": old}
-        data = {**data, section: raw}
-    return data
-
-
-def _legacy_week(raw: dict[str, Any], default: Any) -> str | None:
-    """The week of the two fields before ADR 0072; None if they do not fit."""
-    from pishow.schedule import from_weekdays_weekend
-
-    # the defaults of the two fields back then
-    days, end = ("07:00-23:00", "07:00-23:00") if isinstance(default, Display) else (
-        "06:00-22:00", "07:00-22:00")
-    try:
-        return from_weekdays_weekend(str(raw.get("schedule_weekdays", days)),
-                                     str(raw.get("schedule_weekend", end)))
-    except ValueError:
-        return None
 
 
 def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
@@ -532,7 +400,6 @@ def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
             raise ConfigError("sources", "invalid")
         log.warning("config: sources must be a list – ignoring them")
         data = {**data, "sources": []}
-    data = _legacy(data, strict)
     cfg = Config()
     for section in ("slideshow", "overlay", "display", "companion", "system", "notify",
                     "infocard"):
@@ -625,20 +492,10 @@ def validate_source(src: Source, existing_ids: set[str]) -> None:
         if direct is None:
             raise ConfigError("url", "invalid_dropbox_link")
     if src.type == "image_url":
-        try:
-            parts = urlsplit(src.url.strip())
-            valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
-        except ValueError:
-            valid = False
-        if not valid:
+        if not _http_url(src.url):
             raise ConfigError("url", "invalid_image_url")
     elif src.type in GALLERY_TYPES:
-        try:
-            parts = urlsplit(src.url.strip())
-            valid = parts.scheme in ("http", "https") and parts.hostname and parts.port != 0
-        except ValueError:
-            valid = False
-        if not valid:
+        if not _http_url(src.url):
             raise ConfigError("url", "invalid_url")
         if src.interval_min < MIN_INTERVAL_MIN:
             raise ConfigError("interval_min", "interval_too_short")

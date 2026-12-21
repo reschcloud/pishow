@@ -39,7 +39,9 @@ def sd_notify(message: str) -> None:
 
 
 # ---------------------------------------------------------------------------- power
-def _run(args: list[str], timeout: float = 10) -> subprocess.CompletedProcess[str] | None:
+def run(args: list[str], timeout: float = 10) -> subprocess.CompletedProcess[str] | None:
+    """Run a command and capture its output; None (and a warning) if it could not run
+    or took longer than ``timeout``."""
     try:
         return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -51,7 +53,7 @@ def power(action: str) -> bool:
     """``poweroff`` or ``reboot`` through the sudoers rule that install.sh creates."""
     if action not in ("poweroff", "reboot"):
         raise ValueError(action)
-    result = _run(["sudo", "-n", "/usr/bin/systemctl", action])
+    result = run(["sudo", "-n", "/usr/bin/systemctl", action])
     if result is None or result.returncode != 0:
         log.error("%s failed: %s", action, result.stderr.strip() if result else "")
         return False
@@ -65,7 +67,7 @@ UNATTENDED_STAMP = Path("/var/lib/apt/periodic/unattended-upgrades-stamp")
 
 def _apt_value(key: str) -> str | None:
     """The effective value of an APT setting (all files in apt.conf.d), as apt sees it."""
-    result = _run(["apt-config", "shell", "V", key], timeout=10)
+    result = run(["apt-config", "shell", "V", key], timeout=10)
     if result is None or result.returncode != 0:
         return None
     # output: V='1'
@@ -91,7 +93,7 @@ def auto_updates() -> dict[str, Any]:
 
 def set_auto_updates(on: bool) -> bool:
     """Switch them through the sudoers rule that install.sh creates."""
-    result = _run(["sudo", "-n", AUTO_UPDATES_HELPER, "on" if on else "off"], timeout=30)
+    result = run(["sudo", "-n", AUTO_UPDATES_HELPER, "on" if on else "off"], timeout=30)
     if result is None or result.returncode != 0:
         log.error("auto updates: %s", result.stderr.strip() if result else "")
         return False
@@ -116,7 +118,7 @@ def suspend_available() -> bool:
 
 def suspend_for(seconds: int) -> bool:
     """Suspend now; the RTC wakes the Pi after ``seconds``. Through the sudoers rule."""
-    result = _run(["sudo", "-n", SLEEP_HELPER, str(int(seconds))], timeout=60)
+    result = run(["sudo", "-n", SLEEP_HELPER, str(int(seconds))], timeout=60)
     if result is None or result.returncode != 0:
         log.error("suspend: %s", result.stderr.strip() if result else "")
         return False
@@ -134,17 +136,17 @@ def cec(on: bool) -> bool:
         return False
     base = ["cec-ctl", "-d", "/dev/cec0"]
     # register as a playback device first; harmless if already registered
-    _run([*base, "--playback", "--osd-name", "pishow"], timeout=5)
+    run([*base, "--playback", "--osd-name", "pishow"], timeout=5)
     if on:
-        ok = _run([*base, "--to", "0", "--image-view-on"], timeout=5)
-        _run([*base, "--to", "0", "--active-source", "phys-addr=" + _phys_addr(base)], timeout=5)
+        ok = run([*base, "--to", "0", "--image-view-on"], timeout=5)
+        run([*base, "--to", "0", "--active-source", "phys-addr=" + _phys_addr(base)], timeout=5)
     else:
-        ok = _run([*base, "--to", "0", "--standby"], timeout=5)
+        ok = run([*base, "--to", "0", "--standby"], timeout=5)
     return ok is not None and ok.returncode == 0
 
 
 def _phys_addr(base: list[str]) -> str:
-    result = _run([*base], timeout=5)
+    result = run([*base], timeout=5)
     if result:
         for line in result.stdout.splitlines():
             if "Physical Address" in line:
@@ -205,7 +207,7 @@ def parse_ip4(text: str) -> list[str]:
 
 def ip_addresses() -> list[str]:
     """IPv4 addresses of the frame; the first one is the one for the QR code."""
-    result = _run(["ip", "-4", "-o", "addr", "show", "scope", "global"], timeout=3)
+    result = run(["ip", "-4", "-o", "addr", "show", "scope", "global"], timeout=3)
     if result and result.returncode == 0 and (found := parse_ip4(result.stdout)):
         return found
     addresses: list[str] = []  # without iproute2: the address of the default route
@@ -215,7 +217,7 @@ def ip_addresses() -> list[str]:
             addresses.append(sock.getsockname()[0])
     except OSError:
         pass
-    result = _run(["hostname", "-I"], timeout=3)
+    result = run(["hostname", "-I"], timeout=3)
     if result and result.returncode == 0:
         for addr in result.stdout.split():
             if addr not in addresses and ":" not in addr:
@@ -241,7 +243,7 @@ def parse_ip6(text: str) -> list[str]:
 
 
 def ip6_addresses() -> list[str]:
-    result = _run(["ip", "-6", "-o", "addr", "show", "scope", "global"], timeout=3)
+    result = run(["ip", "-6", "-o", "addr", "show", "scope", "global"], timeout=3)
     return parse_ip6(result.stdout) if result and result.returncode == 0 else []
 
 

@@ -108,41 +108,6 @@ def normalize(text: str) -> str:
     return format_week(parse_week(text))
 
 
-def parse_windows(text: str) -> list[tuple[time, time]]:
-    """Time windows ``HH:MM-HH:MM``, one per line (the format before ADR 0072)."""
-    out: list[tuple[time, time]] = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        if "-" not in line:
-            raise ValueError(line)
-        start, end = (part.strip() for part in line.split("-", 1))
-        if not re_time(start) or not re_time(end):
-            raise ValueError(line)
-        out.append((_parse(start), _parse(end)))
-    return out
-
-
-def from_weekdays_weekend(weekdays: str, weekend: str) -> str:
-    """The week of the two fields before ADR 0072: a window across midnight goes on the
-    next morning, equal times meant the whole day."""
-    week: Week = [[] for _ in DAYS]
-    for days, text in ((range(5), weekdays), (range(5, 7), weekend)):
-        for on, off in parse_windows(text):
-            a, b = on.hour * 60 + on.minute, off.hour * 60 + off.minute
-            for day in days:
-                if a == b:
-                    week[day].append((0, DAY_MIN))
-                elif a < b:
-                    week[day].append((a, b))
-                else:
-                    week[day].append((a, DAY_MIN))
-                    if b:
-                        week[(day + 1) % 7].append((0, b))
-    return format_week([_merge(day) for day in week])
-
-
 def _day_windows(week: Week, day: date) -> list[tuple[int, int]]:
     return week[day.weekday()]
 

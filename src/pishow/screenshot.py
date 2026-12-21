@@ -65,6 +65,8 @@ def write(data_dir: Path, image_id: int, picture: Any,
         (other / IMAGE).unlink(missing_ok=True)
     tmp = target / (IMAGE + ".tmp")
     small.save(tmp, "JPEG", quality=80)
+    # the old note goes first: in between, no picture is claimed by the new copy
+    (target / META).unlink(missing_ok=True)
     os.replace(tmp, target / IMAGE)
     meta = target / (META + ".tmp")
     meta.write_text(json.dumps({"id": image_id}), encoding="utf-8")

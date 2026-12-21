@@ -146,7 +146,7 @@ def test_auto_updates_state(monkeypatch, tmp_path):
 
     helper = tmp_path / "helper"
     helper.write_text("")
-    monkeypatch.setattr(system, "_run", fake_run)
+    monkeypatch.setattr(system, "run", fake_run)
     monkeypatch.setattr(system.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(system, "AUTO_UPDATES_HELPER", str(helper))
     monkeypatch.setattr(system, "UNATTENDED_STAMP", tmp_path / "missing")
@@ -161,7 +161,7 @@ def test_set_auto_updates_uses_sudo_rule(monkeypatch):
     from pishow import system
 
     calls = []
-    monkeypatch.setattr(system, "_run", lambda args, timeout=10: calls.append(args)
+    monkeypatch.setattr(system, "run", lambda args, timeout=10: calls.append(args)
                         or subprocess.CompletedProcess(args, 0, "", ""))
     assert system.set_auto_updates(True)
     assert calls == [["sudo", "-n", system.AUTO_UPDATES_HELPER, "on"]]
@@ -271,7 +271,7 @@ def test_self_update_state_reads_the_log(tmp_path, monkeypatch):
         calls.append(args)
         return subprocess.CompletedProcess(args, 3, "inactive\n", "")
 
-    monkeypatch.setattr(selfupdate, "_run", fake_run)
+    monkeypatch.setattr(selfupdate, "run", fake_run)
     state = selfupdate.state()
     assert state["available"] and not state["running"]
     assert state["last_result"] == "rolled back" and len(state["log"]) == 3
@@ -279,7 +279,7 @@ def test_self_update_state_reads_the_log(tmp_path, monkeypatch):
     log.write_text("pishow-self-update: failed (1)\n")
     assert selfupdate.state()["last_result"] == "failed"
     calls.clear()
-    monkeypatch.setattr(selfupdate, "_run", lambda args, timeout=10: calls.append(args)
+    monkeypatch.setattr(selfupdate, "run", lambda args, timeout=10: calls.append(args)
                         or subprocess.CompletedProcess(args, 0, "", ""))
     assert selfupdate.start()
     assert calls == [["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block",
@@ -322,7 +322,7 @@ def test_suspend_available_and_helper_call(monkeypatch, tmp_path):
     state.write_text("freeze\n")
     assert not system.suspend_available()
     calls = []
-    monkeypatch.setattr(system, "_run", lambda args, timeout=10: calls.append(args)
+    monkeypatch.setattr(system, "run", lambda args, timeout=10: calls.append(args)
                         or subprocess.CompletedProcess(args, 0, "", ""))
     assert system.suspend_for(3600)
     assert calls == [["sudo", "-n", str(helper), "3600"]]
@@ -442,7 +442,7 @@ def test_update_state_without_an_answer_from_systemd(tmp_path, monkeypatch):
     log = tmp_path / "update.log"
     monkeypatch.setattr(selfupdate, "LOG", log)
     monkeypatch.setattr(selfupdate, "available", lambda: True)
-    monkeypatch.setattr(selfupdate, "_run", lambda *a, **k: None)  # timeout
+    monkeypatch.setattr(selfupdate, "run", lambda *a, **k: None)  # timeout
     assert selfupdate.running() is None
     log.write_text("pishow-self-update: started 2026-12-17 20:00:00 CET\nBuilding\n")
     assert selfupdate.state()["running"] is True
@@ -497,3 +497,61 @@ def test_usb_keeper_mounts_the_cache_drive_again(tmp_path, monkeypatch):
     label.unlink()
     keeper.check(now=10**6)
     assert not usb.ejected_flag(tmp_path).exists()
+
+
+def test_auto_update_that_did_not_start_is_tried_on_another_day(tmp_path, monkeypatch):
+    from datetime import date
+
+    from pishow import selfupdate
+
+    updater, started, datetime = _updater(tmp_path, monkeypatch)
+    monkeypatch.setattr(selfupdate, "start", lambda: started.append(1) and False)
+    today = date.today()
+    assert not updater.tick(datetime(today.year, today.month, today.day, 3, 30))
+    assert started == [1] and updater.last_attempt()["start_failed"]
+    # not again on the same day (no message every 5 minutes) ...
+    assert not updater.tick(datetime(today.year, today.month, today.day, 3, 35))
+    assert started == [1]
+    # ... but in the window of another day
+    other = date.fromordinal(today.toordinal() + 1)
+    monkeypatch.setattr(selfupdate, "start", lambda: started.append(2) or True)
+    assert updater.tick(datetime(other.year, other.month, other.day, 3, 30))
+    assert started == [1, 2] and "start_failed" not in updater.last_attempt()
+
+
+def test_cec_switches_the_tv_with_its_physical_address(monkeypatch):
+    import subprocess
+
+    from pishow import system
+
+    calls = []
+
+    def fake_run(args, timeout=10):
+        calls.append(args[3:])
+        out = "Physical Address : 3.0.0.0\n" if len(args) == 3 else ""
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    monkeypatch.setattr(system, "cec_available", lambda: True)
+    monkeypatch.setattr(system, "run", fake_run)
+    assert system.cec(True)
+    assert ["--to", "0", "--image-view-on"] in calls
+    assert ["--to", "0", "--active-source", "phys-addr=3.0.0.0"] in calls
+    calls.clear()
+    assert system.cec(False) and ["--to", "0", "--standby"] in calls
+    monkeypatch.setattr(system, "run", lambda args, timeout=10: None)  # cec-ctl hangs
+    assert not system.cec(False)
+    assert system._phys_addr(["cec-ctl"]) == "1.0.0.0"  # the default address
+    monkeypatch.setattr(system, "cec_available", lambda: False)
+    assert not system.cec(True)
+
+
+def test_fb_blank_writes_the_dpms_value(monkeypatch, tmp_path):
+    from pishow import system
+
+    target = tmp_path / "blank"
+    real = system.Path
+    monkeypatch.setattr(system, "Path", lambda p: target if p.endswith("/blank") else real(p))
+    assert system.fb_blank(True) and target.read_text() == "4"
+    assert system.fb_blank(False) and target.read_text() == "0"
+    monkeypatch.setattr(system, "Path", lambda p: tmp_path / "missing" / "blank")
+    assert not system.fb_blank(True)

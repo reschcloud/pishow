@@ -212,21 +212,21 @@ EOF
   systemctl daemon-reload
 }
 
-usb_helper() {
-  helper=$("$TARGET/bin/python" -c 'import pathlib, pishow; print(pathlib.Path(pishow.__file__).parent / "sbin" / "pishow-usb")')
+install_helper() {  # $1: name of a root helper in the package's sbin folder
+  helper=$("$TARGET/bin/python" -c 'import pathlib, sys, pishow; print(pathlib.Path(pishow.__file__).parent / "sbin" / sys.argv[1])' "$1")
   if [ -f "$helper" ]; then
-    install -m 0755 "$helper" /usr/local/sbin/pishow-usb.new
-    mv /usr/local/sbin/pishow-usb.new /usr/local/sbin/pishow-usb
+    install -m 0755 "$helper" "/usr/local/sbin/$1.new"
+    mv "/usr/local/sbin/$1.new" "/usr/local/sbin/$1"
   fi
+}
+
+usb_helper() {
+  install_helper pishow-usb
   systemctl enable --quiet "$USB_UNIT" 2>/dev/null || warn "USB cache drive: mount unit not enabled"
 }
 
 wifi_helper() {
-  helper=$("$TARGET/bin/python" -c 'import pathlib, pishow; print(pathlib.Path(pishow.__file__).parent / "sbin" / "pishow-wifi")')
-  if [ -f "$helper" ]; then
-    install -m 0755 "$helper" /usr/local/sbin/pishow-wifi.new
-    mv /usr/local/sbin/pishow-wifi.new /usr/local/sbin/pishow-wifi
-  fi
+  install_helper pishow-wifi
   if command -v nmcli >/dev/null 2>&1 && [ -x /usr/local/sbin/pishow-wifi ]; then
     systemctl enable --quiet --now pishow-wifi.timer || warn "pishow-wifi.timer did not start"
   else
@@ -387,6 +387,29 @@ wait_healthy() {
 
 current_version() {
   if [ -x "$PREFIX/current/bin/pishow" ]; then "$PREFIX/current/bin/pishow" version 2>/dev/null || true; fi
+}
+
+version_lt() {  # version_lt A B: A is an older version than B
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]
+}
+
+# Updates start at this release at the earliest: it is the last one that reads the
+# configuration keys of older releases (ADR 0080).
+MIN_UPDATE_FROM=0.23.0
+
+normalize_config() {  # $1: release folder of 0.23.x; rewrites config.toml with its code
+  [ -f "$CONF/config.toml" ] && [ -x "$1/bin/python" ] || return 0
+  runuser -u "$USER_NAME" -- "$1/bin/python" -I -c '
+import sys, tomllib
+from pathlib import Path
+from pishow import config
+p = Path(sys.argv[1])
+try:
+    tomllib.loads(p.read_text("utf-8"))
+except (OSError, ValueError):
+    sys.exit(0)
+config.save(config.load(p), p)
+' "$CONF/config.toml" || warn "could not rewrite $CONF/config.toml with the previous version"
 }
 
 # ---------------------------------------------------------------------------- uninstall
@@ -552,12 +575,6 @@ if [ ! -f "$SERVICE_ENV" ]; then
     warn "port 80 is in use; pishow uses port 8080"
   fi
   lang=$(sed -n 's/^LANG=//p' /etc/default/locale 2>/dev/null | tr -d '"' | head -n 1)
-  # Read the old file as the service user; never source it or copy arbitrary variables.
-  legacy=$(runuser -u "$USER_NAME" -- timeout 3 head -c 16384 -- "$CONF/pishow.env" 2>/dev/null | sed -nE \
-    -e '/^PISHOW_(HTTPS_)?PORT=[0-9]{1,5}$/p' \
-    -e '/^PISHOW_BIND=(\[[a-zA-Z0-9_.:%-]+\]|[a-zA-Z0-9_.:%*-]*)$/p' \
-    -e '/^PISHOW_UPDATE_CHECK=(true|false|yes|no|on|off|0|1)$/Ip' \
-    -e '/^LANG=[a-zA-Z0-9_.@-]+$/p')
   env_tmp=$(mktemp /etc/.pishow.env.XXXXXX)
   cat >"$env_tmp" <<EOF
 # pishow settings for the services (restart after a change: sudo systemctl restart 'pishow-*')
@@ -569,9 +586,6 @@ PISHOW_BIND=::
 PISHOW_UPDATE_CHECK=true
 LANG=${lang:-C.UTF-8}
 EOF
-  if [ -n "$legacy" ]; then
-    printf '\n# Settings migrated from the previous installation\n%s\n' "$legacy" >>"$env_tmp"
-  fi
   chmod 0644 "$env_tmp"
   mv -f "$env_tmp" "$SERVICE_ENV"
 fi
@@ -610,6 +624,10 @@ fi
 stamp=$(date +%Y%m%d%H%M%S)
 TARGET="$PREFIX/releases/$NEW_VERSION-$stamp"
 say "Version: ${OLD_VERSION:-none} → $NEW_VERSION"
+if [ -n "$OLD_VERSION" ] && version_lt "$OLD_VERSION" "$MIN_UPDATE_FROM" &&
+    ! version_lt "$NEW_VERSION" 0.24.0; then
+  die "pishow $OLD_VERSION cannot update to $NEW_VERSION directly. Install $MIN_UPDATE_FROM first (README › Update): curl -fsSL https://github.com/$REPO/releases/download/v$MIN_UPDATE_FROM/install.sh | sudo sh -s -- --version $MIN_UPDATE_FROM. Then update again."
+fi
 python3 -m venv --system-site-packages "$TARGET" || { rm -rf "$TARGET"; die "cannot create $TARGET"; }
 "$TARGET/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check \
   -c "$CONSTRAINTS" "$PACKAGE" || { rm -rf "$TARGET"; die "pip install failed"; }
@@ -668,6 +686,9 @@ usb_helper
 
 stop_services
 OLD_TARGET=$(readlink "$PREFIX/current" 2>/dev/null || true)
+case "$OLD_VERSION" in
+  0.23.*) [ -z "$OLD_TARGET" ] || normalize_config "$OLD_TARGET" ;;
+esac
 ln -sfn "$TARGET" "$PREFIX/current"
 # keep the newest releases for --rollback, and always the one we come from
 ls -1dt "$PREFIX"/releases/* 2>/dev/null | tail -n +$((KEEP_RELEASES + 1)) | while read -r old; do

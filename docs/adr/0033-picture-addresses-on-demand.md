@@ -1,6 +1,6 @@
 # 0033 – Picture addresses are loaded just before they are shown; one file limit for all sources
 
-- Status: accepted
+- Status: accepted; conversion of older configurations superseded by 0080
 - Date: 2026-12-17
 
 ## Context

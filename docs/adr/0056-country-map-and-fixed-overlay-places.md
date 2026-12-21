@@ -1,6 +1,6 @@
 # 0056 – Map of the country in the corner, fixed places for text, map and badge
 
-- Status: accepted
+- Status: accepted; conversion of the old QR settings superseded by 0080
 - Date: 2026-12-19
 
 ## Context

@@ -16,7 +16,7 @@
 {% block content %}
 {{ m.back('/settings', t('nav_settings')) }}
 <h1>{{ t('s_' ~ section) }}</h1>
-{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_saved') }}</span></p>{% endif %}
 {{ m.error_summary(errors) }}
 {# the slideshow settings are three cards in one form: general, picture sources, hidden pictures #}
 {% set split = section == 'slideshow' %}

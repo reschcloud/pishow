@@ -1,6 +1,6 @@
 # 0010 – pishow updates itself from the web interface and, if switched on, in a time window
 
-- Status: accepted
+- Status: accepted; updates from every older release superseded by 0080
 - Date: 2026-12-16
 - Supersedes: [0004](0004-update-check.md)
 

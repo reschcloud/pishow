@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Important events of the frame for Settings › Logs (ADR 0049).
+"""Important events of the frame for Settings › System › Logs (ADR 0049).
 
 Events are stored for 30 days. ``kind`` names the message in the locales, ``data`` holds
 its values as JSON. Secrets and passwords never go into an event.

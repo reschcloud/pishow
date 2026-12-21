@@ -9,6 +9,8 @@ After every sync the source is re-indexed; the display notices the change by its
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+import hashlib
 import logging
 import os
 import shutil
@@ -18,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from pishow import cache, imaging
 from pishow.config import GALLERY_TYPES, Config, Source
@@ -37,6 +40,13 @@ LIST_TIMEOUT_S = 30 * 60  # only a list of files: much longer means the server h
 INDEX_DURING_SYNC_S = 60  # a long first sync shows pictures while it copies
 LOG_LIMIT = 200_000
 RUNS_KEPT = 30
+
+
+Entry = tuple[str, int, int]  # a listed picture: relative path, size, modification time
+
+
+class ListingFailed(RuntimeError):
+    """rclone did not deliver a listing (error, timeout, cancelled): the rows stay."""
 
 
 def _now() -> datetime:
@@ -71,6 +81,7 @@ class SyncManager:
         self.get_config = get_config
         self.requested: set[str] = set()
         self.reset_ids: set[str] = set()  # copies to drop before the next sync
+        self._rclone_mark = ""  # what rclone.conf was last written from
         self._cancelled = False
         self.rescan_requested = False
         self.current: str | None = None
@@ -120,9 +131,18 @@ class SyncManager:
             self.cancel()
 
     def write_rclone_config(self) -> None:
+        """Write rclone.conf when its sources or passwords changed. ``rclone obscure``
+        gives new text for the same password every time: without this check every
+        listing would rewrite the file (ADR 0069)."""
         cfg = self.get_config()
-        rclone.write_config(cfg, self.credentials.load().source_passwords,
-                            self.paths.rclone_config)
+        passwords = self.credentials.load().source_passwords
+        mark = hashlib.sha256(repr((
+            [(s.id, s.type, dataclasses.astuple(s)) for s in cfg.sources if s.synced],
+            sorted(passwords.items()))).encode()).hexdigest()
+        if mark == self._rclone_mark and self.paths.rclone_config.exists():
+            return
+        rclone.write_config(cfg, passwords, self.paths.rclone_config)
+        self._rclone_mark = mark  # in memory only: no password hash on the card
 
     # ------------------------------------------------------------------ state for the UI
     def last_run(self, source_id: str) -> sqlite3.Row | None:
@@ -254,6 +274,9 @@ class SyncManager:
                 message = message or self._last_error(log_path) or f"rclone exit {code}"
         except (OSError, sqlite3.Error, rclone.RcloneError) as exc:
             status, message = "error", str(exc)
+        except Exception as exc:  # a bug: the run must still end, not stay "running"
+            log.exception("sync of %s", src.id)
+            status, message = "error", type(exc).__name__
         finally:
             self._process = None
             self.current = None
@@ -270,53 +293,14 @@ class SyncManager:
         self._cancelled = False
         log_path = self.paths.sync_logs / f"{src.id}.log"
         status, message = "ok", ""
-        text = ""
         try:
             if src.type in GALLERY_TYPES:
-                from pishow.sources import gallery
-
-                with log_path.open("w") as log_file:
-                    log_file.write(f"{_iso(started)} {src.type} list {src.url}\n")
-                entries = gallery.list_entries(
-                    src, self.paths, self.get_config().system.max_file_mb)
-                result = cache.apply_listing(self.conn, self.paths, src, entries,
-                                             cache.root(self.get_config(), self.paths))
-                with log_path.open("a") as log_file:
-                    log_file.write(f"{_iso(_now())} {result.seen} pictures, {result.added} new,"
-                                   f" {result.changed} changed, {result.removed} removed\n")
-                cache.trim(self.get_config(), self.paths, self.conn)
+                entries = self._gallery_listing(src, started, log_path)
             else:
-                self.write_rclone_config()
-                cmd = cache.list_command(src, self.paths.rclone_config,
-                                         self.get_config().system.max_file_mb)
-                # the list stays in memory: written to the card it would cost a few MB per run
-                with log_path.open("w") as log_file:
-                    log_file.write(f"{_iso(started)} lsjson {cmd[2]}\n")
-                    log_file.flush()
-                    self._process = subprocess.Popen(
-                        cmd, stdout=subprocess.PIPE, stderr=log_file, text=True,
-                        preexec_fn=lambda: os.nice(10),  # noqa: PLW1509 – no threads in the child
-                    )
-                    try:
-                        text, _ = self._process.communicate(timeout=LIST_TIMEOUT_S)
-                        code = self._process.returncode
-                    except subprocess.TimeoutExpired:
-                        self._process.kill()
-                        self._process.communicate()
-                        code, message = -1, "timeout"
-                if self._cancelled:
-                    code, message = -1, "cancelled"
-                if code != 0:
-                    status = "error"
-                    message = message or self._last_error(log_path) or f"rclone exit {code}"
-                else:
-                    entries = cache.parse_listing(text)
-                    result = cache.apply_listing(self.conn, self.paths, src, entries,
-                                                 cache.root(self.get_config(), self.paths))
-                    with log_path.open("a") as log_file:
-                        log_file.write(f"{_iso(_now())} {result.seen} pictures, {result.added} new,"
-                                       f" {result.changed} changed, {result.removed} removed\n")
-                    cache.trim(self.get_config(), self.paths, self.conn)
+                entries = self._rclone_listing(src, started, log_path)
+            self._apply(src, entries, log_path)
+        except ListingFailed as exc:
+            status, message = "error", str(exc)
         except (OSError, sqlite3.Error, rclone.RcloneError, cache.ListingError) as exc:
             status, message = "error", str(exc)
         except Exception as exc:
@@ -324,12 +308,57 @@ class SyncManager:
 
             if isinstance(exc, gallery.GalleryError):
                 status, message = "error", str(exc)
-            else:
-                raise
+            else:  # a bug or an answer nobody expected: the run must still end
+                log.exception("sync of %s", src.id)
+                status, message = "error", type(exc).__name__
         finally:
             self._process = None
             self.current = None
         self._finish(src, run_id, status, message, log_path)
+
+    def _gallery_listing(self, src: Source, started: datetime,
+                         log_path: Path) -> list[Entry]:
+        from pishow.sources import gallery
+
+        with log_path.open("w") as log_file:
+            log_file.write(f"{_iso(started)} {src.type} list {src.url}\n")
+        return gallery.list_entries(src, self.paths, self.get_config().system.max_file_mb)
+
+    def _rclone_listing(self, src: Source, started: datetime, log_path: Path) -> list[Entry]:
+        """``rclone lsjson`` of the folder; the list stays in memory (written to the card
+        it would cost a few MB per run)."""
+        self.write_rclone_config()
+        cmd = cache.list_command(src, self.paths.rclone_config,
+                                 self.get_config().system.max_file_mb)
+        text, message = "", ""
+        with log_path.open("w") as log_file:
+            log_file.write(f"{_iso(started)} lsjson {cmd[2]}\n")
+            log_file.flush()
+            self._process = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=log_file, text=True,
+                preexec_fn=lambda: os.nice(10),  # noqa: PLW1509 – no threads in the child
+            )
+            try:
+                text, _ = self._process.communicate(timeout=LIST_TIMEOUT_S)
+                code = self._process.returncode
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+                self._process.communicate()
+                code, message = -1, "timeout"
+        if self._cancelled:
+            code, message = -1, "cancelled"
+        if code != 0:
+            raise ListingFailed(message or self._last_error(log_path) or f"rclone exit {code}")
+        return cache.parse_listing(text)
+
+    def _apply(self, src: Source, entries: list[Entry], log_path: Path) -> None:
+        """The listing is the truth (ADR 0022); then the cache keeps to its size."""
+        result = cache.apply_listing(self.conn, self.paths, src, entries,
+                                     cache.root(self.get_config(), self.paths))
+        with log_path.open("a") as log_file:
+            log_file.write(f"{_iso(_now())} {result.seen} pictures, {result.added} new,"
+                           f" {result.changed} changed, {result.removed} removed\n")
+        cache.trim(self.get_config(), self.paths, self.conn)
 
     def _finish(self, src: Source, run_id: int | None, status: str, message: str,
                 log_path: os.PathLike[str]) -> None:

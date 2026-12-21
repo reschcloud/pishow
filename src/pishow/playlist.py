@@ -25,6 +25,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from pishow.config import shape
+
 HISTORY_LIMIT = 500
 
 
@@ -74,9 +76,7 @@ def _fits_orientation(width: int | None, height: int | None, orientation: str) -
     """Square pictures and those of ``orientation`` fit; unknown sizes too."""
     if not width or not height:
         return True
-    if abs(width - height) <= 0.05 * max(width, height):  # imaging.SQUARE_TOLERANCE
-        return True
-    return (width > height) == (orientation == "landscape")
+    return shape(width, height) in ("square", orientation)
 
 
 def load_candidates(conn: sqlite3.Connection,

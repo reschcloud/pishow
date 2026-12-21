@@ -16,24 +16,21 @@ import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 from pishow import config as config_mod
 from pishow import geo, imaging
-from pishow.cache import ensure_address_row, is_cached_source
+from pishow.cache import THUMB_PX, ensure_address_row, is_cached_source, now_iso
 from pishow.config import Config, Source
 from pishow.paths import Paths
 
 log = logging.getLogger(__name__)
 
-THUMB_PX = 480
 # previews for the web pages: kind -> longest side in px; s and m are made on demand from
 # a larger preview (the live view: list 72 px wide, picture about 900 px)
 PREVIEW_PX = {"t": THUMB_PX, "l": 1600, "s": 160, "m": 960}
 PREVIEW_FROM = {"s": ("t", "l"), "m": ("l",)}
 META_REV = 3  # raise when read_metadata learns new fields: rows are read again
-LARGE_PX = PREVIEW_PX["l"]
 _SKIP_DIRS = {"@eaDir", "#recycle", "$RECYCLE.BIN", "lost+found", "System Volume Information"}
 
 
@@ -78,10 +75,6 @@ class ScanResult:
     broken: int = 0
 
 
-def _now() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
-
-
 def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
                 st: os.stat_result, scan: int, existing: sqlite3.Row | None) -> str:
     from pishow.cache import read_fields
@@ -89,7 +82,7 @@ def _index_file(conn: sqlite3.Connection, src: Source, root: Path, full: Path,
     status, fields = read_fields(src, full, st)
     row = {
         "source_id": src.id, "path": str(full), "relpath": str(full.relative_to(root)),
-        "size": st.st_size, "mtime": st.st_mtime, "status": status, "indexed_at": _now(),
+        "size": st.st_size, "mtime": st.st_mtime, "status": status, "indexed_at": now_iso(),
         "scan": scan, "meta_rev": META_REV, **fields,
     }
     cols = ", ".join(row)
@@ -133,7 +126,7 @@ class Indexer:
                     log.exception("places from GPS")
             finally:
                 self.running = False
-            self.last_result, self.last_finished = result, _now()
+            self.last_result, self.last_finished = result, now_iso()
             return result
 
     def _scan(self, cfg: Config, only: str | None, settle_s: float = 0) -> ScanResult:

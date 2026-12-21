@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 """German and English texts (locales/*.json) and date formatting without Babel.
 
-Both dictionaries must have the same keys; tests/test_i18n.py checks that.
+Both dictionaries must have the same keys; tests/test_misc.py checks that.
 """
 
 from __future__ import annotations

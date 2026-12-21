@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from pishow import imaging
+from pishow import credentials, imaging
 from pishow.config import DOWNLOAD_TYPES, GALLERY_TYPES, Config, Source, share_link
 
 log = logging.getLogger(__name__)
@@ -159,7 +159,7 @@ def run_test(src: Source, conf: Path, timeout: float = 60, preview: Path | None 
         from pishow.sources import download
 
         return download.test_image(src.url, src.user,
-                                   download._source_password(src.id) if src.user else "",
+                                   credentials.source_password(src.id) if src.user else "",
                                    verify_tls=src.verify_tls, preview=preview,
                                    max_file=max_file)
     if src.type in DOWNLOAD_TYPES:

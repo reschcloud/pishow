@@ -6,6 +6,7 @@ and it does not depend on pygame's optional SDL_ttf module, which some builds la
 from __future__ import annotations
 
 import bisect
+import logging
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 from pishow.paths import PACKAGE_DIR
+
+log = logging.getLogger(__name__)
 
 FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -28,11 +31,19 @@ WHITE = (255, 255, 255, 255)
 MUTED = (200, 200, 200, 255)
 
 
-@lru_cache(maxsize=16)
-def font(px: int) -> Any:
-    for candidate in FONT_CANDIDATES:
+def _system_font(candidates: tuple[str, ...], px: int) -> Any:
+    """The first font file of ``candidates`` that exists, or None."""
+    for candidate in candidates:
         if Path(candidate).exists():
             return ImageFont.truetype(candidate, px)
+    return None
+
+
+@lru_cache(maxsize=16)
+def font(px: int) -> Any:
+    found = _system_font(FONT_CANDIDATES, px)
+    if found is not None:
+        return found
     try:
         return ImageFont.load_default(size=px)  # Pillow >= 10.1
     except TypeError:
@@ -41,10 +52,8 @@ def font(px: int) -> Any:
 
 @lru_cache(maxsize=16)
 def bold_font(px: int) -> Any:
-    for candidate in BOLD_CANDIDATES:
-        if Path(candidate).exists():
-            return ImageFont.truetype(candidate, px)
-    return font(px)
+    found = _system_font(BOLD_CANDIDATES, px)
+    return found if found is not None else font(px)
 
 
 @lru_cache(maxsize=8)
@@ -197,6 +206,10 @@ def framed(img: Image.Image, size: tuple[int, int], offset: tuple[int, int]) -> 
     return canvas
 
 
+SHADOW = (0, 0, 0, 200)
+SHADOW_BELOW = 0.3  # boxes fainter than this get a shadow behind the text
+
+
 def shadow_px(px: int) -> int:
     """The offset of the text shadow: it grows with the text (2 px was too little to
     read white text on snow or sky at 4K)."""
@@ -243,13 +256,22 @@ def corner(size: tuple[int, int], item: tuple[int, int], position: str,
     return x, y
 
 
+_QR_FAILED: set[str] = set()  # texts already reported
+
+
 def qr_image(text: str, side: int) -> Image.Image | None:
     """A QR code of ``text`` on white, about ``side`` pixels square (None without segno)."""
     try:
         import segno
     except ImportError:
         return None
-    matrix = segno.make(text, error="m", micro=False).matrix
+    try:
+        matrix = segno.make(text, error="m", micro=False).matrix
+    except ValueError:  # DataOverflowError: too long for a QR code
+        if text not in _QR_FAILED:
+            _QR_FAILED.add(text)
+            log.warning("the QR code text is too long (%d characters)", len(text))
+        return None
     quiet = 2  # modules of white around the code; the white box itself adds no more
     modules = len(matrix) + 2 * quiet
     scale = max(2, side // modules)
@@ -312,9 +334,9 @@ def overlay_box(lines: list[str], size: tuple[int, int], size_pct: float,
     y = pad_y
     for i, (text, f, lh) in enumerate(zip(texts, fonts, heights, strict=True)):
         x = pad_x
-        if background < 0.3:  # no or faint box: a shadow keeps the text readable
+        if background < SHADOW_BELOW:  # no or faint box: a shadow keeps it readable
             d = shadow_px(px)
-            _text(draw, (x + d, y + d), text, f, (0, 0, 0, 200))
+            _text(draw, (x + d, y + d), text, f, SHADOW)
         _text(draw, (x, y), text, f, WHITE if i == 0 else MUTED)
         y += lh
     return _finish(box, layer, opacity_pct), (margin_x, h - margin_y - box_h)
@@ -439,7 +461,7 @@ def card_box(lines: list[Any], size: tuple[int, int], width_pct: int, size_pct: 
             continue
         x = pad_x
         d = shadow_px(px)
-        targets = [(d, d, (0, 0, 0, 200))] if background < 0.3 else []
+        targets = [(d, d, SHADOW)] if background < SHADOW_BELOW else []
         targets.append((0, 0, WHITE))
         for dx, dy, fill in targets:
             if kind == "li":

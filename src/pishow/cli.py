@@ -95,12 +95,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     drivers = screen.drm_drivers()
     problems = screen.gl_problems(drivers)
     gl = f"missing {', '.join(problems)} (sudo apt install {screen.GL_PACKAGES})"
+    limit = screen.max_texture(drivers)
     print(f"gpu:        {', '.join(sorted(drivers)) or 'none'}"
-          + (f", max {screen.max_texture(drivers)} px" if screen.max_texture(drivers) else ""))
+          + (f", max {limit} px" if limit else ""))
     print(f"gl:         {gl if problems else 'yes'}")
     for o in outputs:
         w, _, h = o.mode.partition("x")
-        limit = screen.max_texture(drivers)
         if limit and w.isdigit() and h.isdigit() and max(int(w), int(h.split("i")[0])) > limit:
             print(f"warning:    {o.connector} prefers {o.mode}, more than the GPU can draw; "
                   "pishow picks a smaller mode")

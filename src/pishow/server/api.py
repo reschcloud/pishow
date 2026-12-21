@@ -213,28 +213,37 @@ async def image_file(request: Request) -> Response:
             raise HTTPException(404)
         if row["size"] > max_bytes:
             raise HTTPException(413, "larger than the limit")
-        assert src is not None
         return StreamingResponse(
             cache.stream_original(c.paths, src, row["relpath"], max_bytes=max_bytes),
             media_type=mimetypes.guess_type(row["relpath"])[0] or "application/octet-stream",
             headers={**headers, "Content-Disposition":
                      f"inline; filename*=UTF-8''{quote(Path(row['relpath']).name)}"})
     code = PREVIEW_KINDS.get(kind, "")
-    if not row["remote"] and path.is_file() and path.stat().st_size > max_bytes:
-        raise HTTPException(413, "larger than the limit")
     usable = (code, *PREVIEW_FROM.get(code, ())) if code else ()
-    if row["remote"] and not path.is_file() and (
-            not any(preview_path(c.paths, row["id"], k).exists() for k in usable)):
+
+    def look() -> tuple[bool, int, bool]:
+        """File checks in the thread pool: a slow network or USB folder must not stop
+        the event loop."""
+        is_file = path.is_file()
+        size = path.stat().st_size if is_file and not row["remote"] else 0
+        previews = any(preview_path(c.paths, row["id"], k).exists() for k in usable)
+        return is_file, size, previews
+
+    is_file, size, previews = await run_in_threadpool(look)
+    if size > max_bytes:
+        raise HTTPException(413, "larger than the limit")
+    if row["remote"] and not is_file and not previews:
         path = await run_in_threadpool(_load, c, row["id"])  # not in the cache (ADR 0018)
+        is_file = True
     if kind == "original":
-        if not path.is_file():
+        if not is_file:
             raise HTTPException(404)
         return FileResponse(path, headers=headers, filename=path.name,
                             content_disposition_type="inline")
     if not code:
         raise HTTPException(404)
     dest = preview_path(c.paths, row["id"], code)
-    if not dest.exists():
+    if not await run_in_threadpool(dest.exists):
         dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], path, code)
         if dest is None:
             raise HTTPException(404)
@@ -515,8 +524,6 @@ async def system_power(request: Request) -> Response:
         raise HTTPException(404)
 
     def later() -> None:
-        import time
-
         time.sleep(1)  # answer first
         system.power(action)
 
@@ -531,9 +538,18 @@ async def receive_uploads(request: Request) -> tuple[list[str], list[dict[str, s
     """Store the files of a multipart request (field ``files``) as uploads, then add the
     uploads source and index it. Returns (stored names, rejected [{name, error}])."""
     c = core(request)
-    length = int(request.headers.get("content-length") or 0)
     max_bytes = c.config().system.max_file_mb * 1024**2
-    if length and not await run_in_threadpool(uploads.room_for, c.paths, length):
+    # the length is checked before anything is read; without it (chunked) the free
+    # space could not be checked, and the server (h11) keeps the body to this length
+    try:
+        length = int(request.headers.get("content-length", ""))
+    except ValueError:
+        raise HTTPException(411) from None
+    if length < 0:
+        raise HTTPException(400)
+    if length > MAX_UPLOAD_FILES * (max_bytes + 64 * 1024):
+        raise HTTPException(413)
+    if not await run_in_threadpool(uploads.room_for, c.paths, length):
         return [], [{"name": "", "error": "disk_full"}]
     saved: list[str] = []
     rejected: list[dict[str, str]] = []

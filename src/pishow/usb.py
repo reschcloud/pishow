@@ -21,6 +21,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pishow import system
+
 log = logging.getLogger(__name__)
 
 HELPER = "/usr/local/sbin/pishow-usb"
@@ -91,15 +93,11 @@ def parse_lsblk(text: str, system_disks: set[str]) -> list[Drive]:
 def _system_disks() -> set[str]:
     disks = set()
     for point in ("/", "/boot", "/boot/firmware"):
-        try:
-            src = subprocess.run(["findmnt", "-no", "SOURCE", point], capture_output=True,
-                                 text=True, timeout=5, check=False).stdout.strip()
-            if src.startswith("/dev/"):
-                parent = subprocess.run(["lsblk", "-no", "PKNAME", src], capture_output=True,
-                                        text=True, timeout=5, check=False).stdout.split()
-                disks.update(parent[:1])
-        except (OSError, subprocess.SubprocessError):
-            pass
+        found = system.run(["findmnt", "-no", "SOURCE", point], timeout=5)
+        src = found.stdout.strip() if found is not None else ""
+        if src.startswith("/dev/"):
+            parent = system.run(["lsblk", "-no", "PKNAME", src], timeout=5)
+            disks.update(parent.stdout.split()[:1] if parent is not None else [])
     return disks
 
 

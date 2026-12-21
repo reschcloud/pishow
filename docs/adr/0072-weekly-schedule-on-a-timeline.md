@@ -1,6 +1,6 @@
 # 0072 – A weekly schedule with a line per day, edited on a timeline
 
-- Status: accepted
+- Status: accepted; conversion of the old schedule fields superseded by 0080
 - Date: 2026-12-20
 
 ## Context

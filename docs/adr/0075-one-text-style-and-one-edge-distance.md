@@ -1,6 +1,6 @@
 # 0075 – One text style for the screen, one edge distance and two opacities per element
 
-- Status: accepted
+- Status: accepted; take-over of older files superseded by 0080
 - Date: 2026-12-21
 
 ## Context

@@ -96,7 +96,7 @@ def test_no_source_in_the_slideshow_says_what_to_do_with_a_qr_code(app, monkeypa
     app._draw_info(empty=True)
     title, steps, footer = drawn[-1]
     assert title == "No picture source in the slideshow"
-    assert footer == ["Forgot the admin password? On the Pi: sudo pishow passwd"]
+    assert footer == ["Forgotten admin password: on the Pi, enter sudo pishow passwd."]
     assert steps[0][0].endswith("/settings/slideshow")  # the QR code opens the settings
 
 
@@ -593,7 +593,7 @@ def test_a_slow_download_skips_the_picture_but_keeps_its_source(app, monkeypatch
     app.handle({"cmd": "show", "id": target})
     assert wait_for(app, lambda: target not in app.playlist._cands and app._nav is None)
     assert app.current.image_id != target
-    assert not app.offline
+    assert not app.health.active()
     status = app.conn.execute("SELECT status FROM images WHERE id = ?", (target,)).fetchone()
     assert status[0] == "ok"
 

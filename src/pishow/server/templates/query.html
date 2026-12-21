@@ -5,7 +5,7 @@
 {{ m.back('/settings/cards#queries', t('s_cards')) }}
 <h1>{% if is_new %}{{ t('add_query') }}{% else %}{{ t('query') }} <code>{{ query.id }}</code>{% endif %}</h1>
 {% if saved and new_card %}<p class="banner ok" role="status">{{ icon('check') }} <span>{{ t('qx_saved_with_card', name=new_card.name) }}</span><span class="actions"><a class="button" href="/settings/cards/{{ new_card.id }}">{{ icon('cards') }}<span>{{ t('qx_open_card') }}</span></a></span></p>
-{% elif saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{% elif saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_saved') }}</span></p>{% endif %}
 {% if example %}<p class="banner info" role="status">{{ icon('info') }} <span>{{ t('qx_taken', name=t('qx_' ~ example ~ '_title')) }} {{ t('qx_taken_card') }}</span></p>{% endif %}
 {% if is_new %}
 <details class="howto" id="examples"{% if not example %} open{% endif %}>
@@ -21,9 +21,8 @@
   {% for f in fields %}{{ m.field(f, 'query', has_password=has_secret, topic='infocards') }}{% endfor %}
   {% if example_card %}
   <div class="field sub">
-    <div class="label-row"><label class="switch"><input type="checkbox" name="with_card" {{ no_pm_input }}{% if with_card %} checked{% endif %}><span class="switch-track"></span><span>{{ t('qx_with_card', name=example_card.name) }}</span></label></div>
+    <div class="label-row"><label class="switch"><input type="checkbox" name="with_card" aria-describedby="h-with-card" {{ no_pm_input }}{% if with_card %} checked{% endif %}><span class="switch-track"></span><span>{{ t('qx_with_card', name=example_card.name) }}</span></label>{{ m.info(t('qx_with_card_help'), 'infocards', 'h-with-card') }}</div>
     <pre class="log">{{ example_card.text }}</pre>
-    <p class="help">{{ t('qx_with_card_help') }}</p>
   </div>
   {% endif %}
   <div class="actions"><button type="submit" class="primary" data-save{% if example %}="unsaved"{% endif %}>{{ icon('check') }}<span>{{ t('save') }}</span></button></div>

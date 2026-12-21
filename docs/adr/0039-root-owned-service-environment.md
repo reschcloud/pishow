@@ -1,6 +1,6 @@
 # 0039 – Keep the service environment outside the application's directory
 
-- Status: accepted
+- Status: accepted; take-over of the old env file superseded by 0080
 - Amends: [0003](0003-install-and-update.md) (service environment location only)
 
 ## Context

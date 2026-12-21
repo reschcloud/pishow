@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""The installed version. scripts/release.sh sets it; between releases it ends in -dev."""
+"""The installed version; scripts/release.sh sets it for each release."""
 
 VERSION = "0.23.0"

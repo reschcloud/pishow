@@ -25,7 +25,7 @@
     {% endfor %}
   </ul>
   {% else %}<p class="muted">{{ t('no_cards') }}</p>{% endif %}
-  <div class="actions"><a class="button primary" href="/settings/cards/new">{{ icon('add') }}<span>{{ t('add_card') }}</span></a><a class="button" href="/settings/queries/new#examples">{{ icon('copy') }}<span>{{ t('qx_from_example') }}</span></a></div>
+  <div class="actions"><a class="button primary" href="/settings/cards/new">{{ icon('add') }}<span>{{ t('add_card') }}</span></a><a class="button" href="/settings/queries/new#examples">{{ icon('example') }}<span>{{ t('qx_from_example') }}</span></a></div>
 </section>
 {% if cards %}
 <form {{ no_pm }} method="post" action="/settings/cards#schedule" class="card form" id="schedule">

@@ -161,8 +161,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   slideshow always shuffles (ADR 0073), every image once per round; the other orders run
   only as a spotlight. `slideshow.weighted` (mix `"weights"`) picks the source by weight first,
   `every_n` brings a single-picture source's picture after N others; sources with several
-  pictures do not have this option (ADR 0040). `peek_next` reserves the
-  pick that `next` returns (ADR 0017). `long_unseen` sorts by the last showing from
+  pictures do not have this option (ADR 0040). `peek_ahead` reserves the
+  picks that `next` returns (ADR 0017; `peek_next` is its first one). `long_unseen` sorts by the last showing from
   `history` (ADR 0043). `slideshow.duplicates` collapses pictures with equal or similar
   `images.fingerprint` (ADR 0042). `slideshow.fit = "matching"` keeps only pictures in the
   orientation of the screen and square ones (`load_candidates(orientation=…)`, ADR 0065). `Playlist.set_adhoc` temporarily overrides the order and
@@ -185,7 +185,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (`wifi.py`, plus `pishow-wifi.timer` running `pishow-wifi auto`, ADR 0016), udev rule for fb blanking, and the boot-time password
   reset from `pishow-password.txt` on the boot partition (ADR 0003, 0006).
   The service environment is root-owned `/etc/pishow.env` (ADR 0039), separate from
-  application files. Only documented, validated values migrate from the old file.
+  application files.
 
 ## Invariants and pitfalls
 
@@ -299,8 +299,10 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   edges (steps of 0.1, ADR 0062); the unit comes from the field name suffix
   (`forms.UNITS`) and is not part of the label.
 - Every UI text exists in `locales/de.json` and `locales/en.json`
-  (`tests/test_misc.py` checks the keys). Field labels follow `f_<section>_<field>`,
-  help `h_<section>_<field>`, options `o_<field>_<value>`.
+  (`tests/test_misc.py` checks the keys). Labels of config fields follow
+  `f_<section>_<field>`, help `h_<section>_<field>`, options `o_<field>_<value>`; texts
+  of forms built by hand use the prefix of their page (`wifi_`, `cert_`, `week_`).
+  Running text writes time units out ("10 seconds", "10 Sekunden").
 
 ## Tests
 
@@ -327,7 +329,9 @@ HDMI-CEC, DPMS, rclone against real servers, `install.sh` (test it on a Pi with
   operators go into the upgrade notes.
 - Older installations update themselves by running the newest `install.sh
   --unattended` (ADR 0010): keep that option working (no questions, exit 3 after a
-  rollback, nonzero on failure) and keep the installer able to update every older release.
+  rollback, nonzero on failure). Updates start at `MIN_UPDATE_FROM` in `install.sh`
+  (0.23.0, ADR 0080); `config.load` reads only the keys of the current release. A renamed
+  setting needs a new ADR that raises `MIN_UPDATE_FROM`, or a conversion in `config.load`.
 
 ## Architecture decisions
 

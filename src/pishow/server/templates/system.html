@@ -251,7 +251,7 @@
   <div class="field{% if errors.current %} has-error{% endif %}"><label for="current">{{ t('current_password') }}</label><input id="current" name="current" type="password" autocomplete="current-password">{% if errors.current %}<p class="error">{{ t('err_' ~ errors.current) }}</p>{% endif %}</div>
   <div class="field{% if errors.password %} has-error{% endif %}"><label for="password">{{ t('new_password') }}</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8">{% if errors.password %}<p class="error">{{ t('err_' ~ errors.password) }}</p>{% endif %}</div>
   <div class="field{% if errors.password2 %} has-error{% endif %}"><label for="password2">{{ t('repeat_password') }}</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8">{% if errors.password2 %}<p class="error">{{ t('err_' ~ errors.password2) }}</p>{% endif %}</div>
-  <div class="actions"><button type="submit">{{ icon('key') }}<span>{{ t('change_password') }}</span></button></div>
+  <div class="actions"><button type="submit">{{ icon('password') }}<span>{{ t('change_password') }}</span></button></div>
 </form>
 </details>
 {% if tls_info %}
@@ -267,8 +267,7 @@
   </dl>
   <form {{ no_pm }} method="post" action="#certificate" enctype="multipart/form-data" class="form">
     <input type="hidden" name="form" value="certificate">
-    <p class="muted">{{ m.info(t('cert_upload_help'), 'security') }} {{ t('cert_formats') }}</p>
-    <div class="field{% if errors.cert %} has-error{% endif %}"><label for="cert">{{ t('cert_file') }}</label><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required {{ no_pm_input }}>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
+    <div class="field{% if errors.cert %} has-error{% endif %}"><div class="label-row"><label for="cert">{{ t('cert_file') }}</label>{{ m.info(t('cert_upload_help') ~ ' ' ~ t('cert_formats'), 'security', 'h-cert') }}</div><input id="cert" name="cert" type="file" accept=".pem,.crt,.cer" required aria-describedby="h-cert" {{ no_pm_input }}>{% if errors.cert %}<p class="error">{{ t('err_' ~ errors.cert) }}</p>{% endif %}</div>
     <div class="field"><div class="label-row"><label for="key">{{ t('cert_key_file') }}</label>{{ m.info(t('cert_key_help'), 'security', 'h-key') }}</div><input id="key" name="key" type="file" accept=".pem,.key" aria-describedby="h-key" {{ no_pm_input }}></div>
     <div class="actions">
       <button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('cert_upload') }}</span></button>
@@ -298,7 +297,7 @@
   </div>
 </details>
 <details class="card fold" id="logs">
-  <summary><h2>{{ t('s_logs') }} {{ m.info(t('logs_help', days=30), 'start') }}</h2></summary>
+  <summary><h2>{{ t('s_logs') }} {{ m.info(t('logs_help', days=log_days), 'start') }}</h2></summary>
   {% if events %}
   <ol class="event-list">
     {% for e in events %}

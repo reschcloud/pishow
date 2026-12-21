@@ -135,7 +135,7 @@ MIGRATIONS: list[str] = [
     CREATE INDEX adhoc_sessions_started ON adhoc_sessions(started_at);
     ALTER TABLE history ADD COLUMN adhoc_session INTEGER
     """,
-    # 11: important events for Settings › Logs, kept for 30 days (ADR 0049)
+    # 11: important events for Settings › System › Logs, kept for 30 days (ADR 0049)
     """
     CREATE TABLE events (
         id INTEGER PRIMARY KEY,

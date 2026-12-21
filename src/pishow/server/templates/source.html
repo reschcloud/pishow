@@ -5,7 +5,7 @@
 {% set uploads_source = uploads_only or (not is_new and src.id == 'uploads') %}
 {{ m.back('/settings/sources', t('s_sources')) }}
 <h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}</h1>
-{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('saved') }}</span></p>{% endif %}
+{% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_saved') }}</span></p>{% endif %}
 {% if not is_new and not src.enabled %}<p class="banner warn" role="status">{{ icon('alert') }} <span>{{ t('source_not_in_slideshow') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
 {% if cleared %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_cache_cleared') }}</span></p>{% endif %}
 {% if test %}

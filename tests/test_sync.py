@@ -353,3 +353,32 @@ def test_a_failed_sync_is_tried_again_soon_then_less_often(paths):
         run("error")
         wanted = RETRY_MIN[min(n, len(RETRY_MIN)) - 1]
         assert manager.next_due(src) == start + timedelta(minutes=wanted)
+
+
+def test_rclone_config_is_written_only_when_it_changes(paths, monkeypatch):
+    src = config.Source(id="nc", name="NC", type="webdav", url="https://x.invalid")
+    cfg = config.Config(sources=[src])
+    store = CredentialStore(paths.credentials_file)
+    store.ensure()
+    writes = []
+    monkeypatch.setattr(rclone, "write_config", lambda c, p, dest: (
+        writes.append(dict(p)), dest.write_text("x")))
+    m = sync.SyncManager(paths, db.open_db(paths.database),
+                         Indexer(paths, db.connect(paths.database)), store, lambda: cfg)
+    m.write_rclone_config()
+    m.write_rclone_config()  # every listing: no new file, no rclone obscure
+    assert len(writes) == 1
+    cfg.sources[0] = config.Source(id="nc", name="NC", type="webdav", url="https://y.invalid")
+    m.write_rclone_config()
+    assert len(writes) == 2
+    paths.rclone_config.unlink()
+    m.write_rclone_config()
+    assert len(writes) == 3
+
+
+def test_an_unexpected_error_still_ends_the_run(manager, monkeypatch):
+    monkeypatch.setattr(rclone, "sync_command",
+                        lambda *a, **k: (_ for _ in ()).throw(KeyError("odd")))
+    manager._sync(SRC)
+    row = manager.last_run(SRC.id)
+    assert row["status"] == "error" and row["message"] == "KeyError"

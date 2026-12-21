@@ -8,14 +8,14 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted |
 | [0002](0002-license-eupl-1-2.md) | License under EUPL-1.2 | accepted |
-| [0003](0003-install-and-update.md) | Install and update with install.sh on Raspberry Pi OS | accepted |
+| [0003](0003-install-and-update.md) | Install and update with install.sh on Raspberry Pi OS | accepted, updates from every older release superseded by 0080 |
 | [0004](0004-update-check.md) | Detect new releases and inform the user | superseded by 0010 |
 | [0005](0005-design-principles.md) | Follow the shared design principles | accepted |
 | [0006](0006-native-kms-display-no-docker.md) | Draw directly on DRM/KMS with pygame; native install with apt + pure-Python pip | accepted |
 | [0007](0007-remote-sources-with-rclone.md) | Synchronize remote sources with rclone into a local copy | superseded by 0018 (folder sources) |
 | [0008](0008-two-processes-unix-socket.md) | Separate display and server processes, linked by a Unix socket | accepted |
 | [0009](0009-os-security-updates-unattended-upgrades.md) | Automatic OS security updates with unattended-upgrades, switched in the web interface | accepted |
-| [0010](0010-self-update-from-the-web-interface.md) | pishow updates itself from the web interface and, if switched on, in a time window | accepted |
+| [0010](0010-self-update-from-the-web-interface.md) | pishow updates itself from the web interface and, if switched on, in a time window | accepted, updates from every older release superseded by 0080 |
 | [0011](0011-suspend-the-pi-by-the-display-schedule.md) | Suspend the Pi while the display schedule has it off (Raspberry Pi 5 family) | accepted |
 | [0012](0012-accent-british-racing-green.md) | Accent color British racing green, layout as in the other reschcloud apps | accepted |
 | [0013](0013-nextcloud-share-link-source.md) | Nextcloud folders through a read-only share link | accepted |
@@ -26,10 +26,10 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0018](0018-picture-cache-for-remote-folders.md) | Remote folders are listed, and pictures are loaded into a limited cache (SD card or USB drive) | accepted, deletion check superseded by 0022 |
 | [0019](0019-https-on-all-pages-and-own-certificate.md) | HTTPS on all pages, with an optional own certificate | accepted, in part superseded by 0053 |
 | [0020](0020-several-wlans-tried-in-order.md) | Up to 3 saved WLANs, tried in order before the setup network | accepted |
-| [0021](0021-cache-scaled-to-the-screen.md) | Cached pictures are scaled to the screen, and each picture shows at least 15 s | accepted |
+| [0021](0021-cache-scaled-to-the-screen.md) | Cached pictures are scaled to the screen, and each picture shows at least 15 s | accepted, conversion of shorter display times superseded by 0080 |
 | [0022](0022-the-picture-source-is-the-truth.md) | The picture source is the truth: what it removes, the frame removes | accepted |
 | [0023](0023-telegram-notifications.md) | Telegram messages to the operator, on state changes only | accepted |
-| [0024](0024-usb-cache-drive.md) | A USB drive becomes the cache drive in the web interface: erased, ext4, mounted by label | accepted |
+| [0024](0024-usb-cache-drive.md) | A USB drive becomes the cache drive in the web interface: erased, ext4, mounted by label | accepted, `mount` command added (0036) |
 | [0025](0025-places-from-gps-offline.md) | Place names from GPS positions are looked up offline in a shipped GeoNames extract | accepted |
 | [0026](0026-ken-burns-as-slow-pan.md) | The Ken Burns effect is a slow pan over a slightly larger picture | superseded by 0030 |
 | [0027](0027-favorites-hidden-and-boosts.md) | Favorites, hidden pictures, and new pictures more often | accepted, hidden pictures superseded by 0035, boost levels superseded by 0073 |
@@ -38,13 +38,13 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0030](0030-remove-ken-burns.md) | Remove the Ken Burns effect and the larger cache copies | accepted |
 | [0031](0031-live-status-by-long-polling.md) | Live status by long polling the display; one shared poller in the server | accepted |
 | [0032](0032-one-switch-per-source.md) | One switch per picture source: the check box in the slideshow settings | accepted |
-| [0033](0033-picture-addresses-on-demand.md) | Picture addresses are loaded just before they are shown; one file limit for all sources | accepted |
+| [0033](0033-picture-addresses-on-demand.md) | Picture addresses are loaded just before they are shown; one file limit for all sources | accepted, conversion of older configurations superseded by 0080 |
 | [0034](0034-shipped-overlay-fonts.md) | Ship five OFL fonts for the picture info | accepted |
-| [0035](0035-hide-a-picture-with-the-word-filter.md) | Hide a picture by putting its path into the word filter | accepted, extended by 0038 |
+| [0035](0035-hide-a-picture-with-the-word-filter.md) | Hide a picture by putting its path into the word filter | accepted, extended by 0038, conversion of hidden pictures at the start superseded by 0080 |
 | [0036](0036-usb-cache-drive-mounted-again-by-the-server.md) | The server mounts the USB cache drive again and repairs it | accepted |
 | [0037](0037-settings-backup.md) | Settings backup as a plain or encrypted file in Settings › System | accepted |
 | [0038](0038-picture-addresses-are-not-hidden.md) | Picture addresses are exempt from hiding and the word filter | accepted |
-| [0039](0039-root-owned-service-environment.md) | Keep the service environment in root-owned `/etc/pishow.env` | accepted, amends 0003 |
+| [0039](0039-root-owned-service-environment.md) | Keep the service environment in root-owned `/etc/pishow.env` | accepted, amends 0003, take-over of the old env file superseded by 0080 |
 | [0040](0040-fetch-interval-for-single-picture-sources.md) | Fetch interval only for picture sources with one picture | accepted |
 | [0041](0041-cache-scaling-and-jpeg-quality.md) | Cache scaling and JPEG quality are settings | accepted |
 | [0042](0042-duplicate-pictures.md) | Similar pictures are shown only once | accepted |
@@ -61,7 +61,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0053](0053-live-view-and-open-api-over-http.md) | Live view and the API without a token also over HTTP | accepted, level “view” superseded by 0073 |
 | [0054](0054-first-adhoc-picture-loads-in-the-background.md) | The first picture of an ad-hoc mode loads in the background | accepted, in part superseded by 0058 |
 | [0055](0055-moves-do-not-block-the-display-loop.md) | Moves in the slideshow do not block the display loop | accepted |
-| [0056](0056-country-map-and-fixed-overlay-places.md) | Map of the country in the corner, fixed places for text, map and badge | accepted |
+| [0056](0056-country-map-and-fixed-overlay-places.md) | Map of the country in the corner, fixed places for text, map and badge | accepted, conversion of the old QR settings superseded by 0080 |
 | [0057](0057-buttons-and-actions.md) | One look per kind of action | accepted |
 | [0058](0058-slow-downloads-are-not-an-offline-source.md) | A slow download is not a source that does not answer | accepted, partly superseded by 0060 |
 | [0059](0059-info-cards-with-queries.md) | Info cards with values from queries, like REST sensors of Home Assistant | accepted, card schedules superseded by 0072 |
@@ -69,7 +69,7 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0061](0061-live-view-shows-a-copy-of-the-screen.md) | The live view shows a small copy of the screen | accepted |
 | [0062](0062-covered-edges-in-steps-of-a-tenth-percent.md) | Covered edges in steps of 0.1 % | accepted |
 | [0063](0063-picture-addresses-answer-the-sign-in-challenge.md) | Picture addresses answer the server's sign-in challenge (Digest or Basic) | accepted |
-| [0064](0064-the-uploads-source-cannot-be-deleted.md) | The uploads source cannot be deleted | accepted |
+| [0064](0064-the-uploads-source-cannot-be-deleted.md) | The uploads source cannot be deleted | accepted, re-adding the source at the start superseded by 0080 |
 | [0065](0065-fit-only-matching-formats.md) | Fit "only matching formats": the slideshow leaves out the other orientation | accepted |
 | [0066](0066-installable-web-app.md) | The web interface is an installable web app (PWA) | accepted |
 | [0067](0067-no-zoom-on-phones.md) | No zoom on phones | accepted |
@@ -77,11 +77,12 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0069](0069-short-lived-files-in-memory.md) | Short-lived files in memory, not on the SD card | accepted |
 | [0070](0070-a-service-worker-that-removes-itself.md) | A service worker that removes itself | accepted |
 | [0071](0071-only-png-icons-and-sign-in-across-origins.md) | Only PNG icons, and the sign-in across origins | accepted |
-| [0072](0072-weekly-schedule-on-a-timeline.md) | A weekly schedule with a line per day, edited on a timeline | accepted |
-| [0073](0073-fewer-settings-for-a-frame-that-runs-all-day.md) | Fewer settings for a frame that runs all day | accepted |
+| [0072](0072-weekly-schedule-on-a-timeline.md) | A weekly schedule with a line per day, edited on a timeline | accepted, conversion of the old schedule fields superseded by 0080 |
+| [0073](0073-fewer-settings-for-a-frame-that-runs-all-day.md) | Fewer settings for a frame that runs all day | accepted, conversion of older files and the redirects superseded by 0080 |
 | [0074](0074-factory-reset-at-the-next-start.md) | Factory reset at the next start, only after a settings backup | accepted |
-| [0075](0075-one-text-style-and-one-edge-distance.md) | One text style for the screen, one edge distance and two opacities per element | accepted |
+| [0075](0075-one-text-style-and-one-edge-distance.md) | One text style for the screen, one edge distance and two opacities per element | accepted, take-over of older files superseded by 0080 |
 | [0076](0076-shorter-telegram-messages.md) | Telegram messages in three lines | accepted |
 | [0077](0077-sd-card-writes-without-the-cache-filling.md) | The SD card wear without the cache filling | accepted |
 | [0078](0078-states-as-icons-and-a-calmer-live-view.md) | States as icon and word, and a calmer live view | accepted |
 | [0079](0079-charts-without-a-value-table.md) | Charts without a value table | accepted |
+| [0080](0080-updates-only-from-0-23.md) | Updates only from 0.23.0; settings of older releases are no longer converted | accepted |

@@ -67,7 +67,7 @@ def _widget(f: Any) -> Field:
         return Field(f.name, "multi", None)
     if f.name == "schedule":  # a week of time windows: a timeline (ADR 0072)
         return Field(f.name, "week", None)
-    if "pattern" in meta and meta["pattern"] is config_mod._TIME:
+    if "pattern" in meta and meta["pattern"] is config_mod.TIME_RE:
         return Field(f.name, "time", None)
     return Field(f.name, "textarea" if f.name in TEXTAREAS else "text", None)
 
@@ -108,7 +108,7 @@ def parse(form: FormData, cls: type, names: list[str], base: Any) -> tuple[Any, 
     errors: dict[str, str] = {}
     for name, value in data.items():
         try:
-            setattr(obj, name, config_mod._coerce(by_name[name], value, name))
+            setattr(obj, name, config_mod.coerce(by_name[name], value, name))
         except config_mod.ConfigError as exc:
             errors[name] = exc.message
     return obj, errors

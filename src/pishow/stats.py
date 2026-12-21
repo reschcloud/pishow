@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Performance figures of the last 30 days (Settings › System, ADR 0028).
+"""Performance figures: 31 days kept, 30 shown (Settings › System, ADR 0028).
 
 The server samples the system every 5 minutes into ``stats``; every picture loaded from a
 picture source adds a row to ``loads`` (display and server process). Rows older than
@@ -24,7 +24,7 @@ from pishow import system
 log = logging.getLogger(__name__)
 
 SAMPLE_S = 300
-KEEP_DAYS = 31
+KEEP_DAYS = 31  # one more than the charts show: the first day is complete
 RANGES = {"24h": (86400, 3600, SAMPLE_S), "30d": (30 * 86400, 86400, 3600)}
 # range -> (length, bucket of the bars, step of the lines), in seconds
 

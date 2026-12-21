@@ -16,6 +16,7 @@ import threading
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from pishow.config import write_toml_atomic
 
@@ -167,3 +168,13 @@ class CredentialStore:
             else:
                 creds.query_secrets[query_id] = secret
             self.save(creds)
+
+
+def source_password(source_id: str, paths: Any = None) -> str:
+    """The password of a source, read where it is used so that it is never passed on."""
+    if not source_id:
+        return ""
+    from pishow.paths import default_paths
+
+    file = (paths or default_paths()).credentials_file
+    return CredentialStore(file).load().source_passwords.get(source_id, "")

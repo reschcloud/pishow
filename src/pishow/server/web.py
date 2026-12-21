@@ -10,8 +10,9 @@ import os
 import re
 import threading
 import time
-import unicodedata
-from dataclasses import fields, replace
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, fields, replace
+from dataclasses import field as dc_field
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -21,7 +22,7 @@ from urllib.parse import parse_qs, quote
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from pishow import (
@@ -44,18 +45,19 @@ from pishow import (
 from pishow import config as config_mod
 from pishow.config import Source
 from pishow.credentials import hash_password, new_token, verify_password
-from pishow.playlist import load_candidates, shares
+from pishow.playlist import excluded, load_candidates, shares
 from pishow.server import charts, forms, tls
 from pishow.server.api import MAX_UPLOAD_FILES, live_key, receive_uploads, status_data
 from pishow.server.common import (
     LEVELS,
-    access,
-    allowed,
     core,
     https_url,
     language,
+    need,
+    redirect,
     render,
     require,
+    slugify,
 )
 from pishow.sources import rclone
 from pishow.version import VERSION
@@ -71,26 +73,13 @@ LOGIN_TRACKED_CLIENTS = 512
 log = logging.getLogger(__name__)
 
 
-def _redirect(url: str) -> Response:
-    return RedirectResponse(url, status_code=303)
-
-
 def _is_fetch(request: Request) -> bool:
     return request.headers.get("x-requested-with") == "fetch"
 
 
-def _need(request: Request, level: str) -> Response | None:
-    """For pages: redirect to the sign-in page instead of answering 401."""
-    if allowed(request, level):
-        return None
-    if LEVELS[access(request)] == 0 or level == "admin":
-        return _redirect(f"/login?next={request.url.path}")
-    raise HTTPException(403)
-
-
 # ---------------------------------------------------------------------------- companion
 async def home(request: Request) -> Response:
-    if (r := _need(request, "view")) is not None:
+    if (r := need(request, "view")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -166,7 +155,7 @@ def _meta_rows(request: Request, image: dict[str, Any] | Any) -> list[tuple[str,
 
 
 async def image_page(request: Request) -> Response:
-    if (r := _need(request, "view")) is not None:
+    if (r := need(request, "view")) is not None:
         return r
     try:
         row = core(request).image(int(request.path_params["image_id"]))
@@ -185,14 +174,14 @@ async def image_page(request: Request) -> Response:
                   meta=_meta_rows(request, row), osm=osm,
                   uploaded=row["source_id"] == uploads.SOURCE_ID,
                   hideable=not cfg.is_address(row["source_id"]),
-                  not_shown=_not_shown(cfg, row))
+                  not_shown=_not_shown(cfg, row),
+                  message=msg if (msg := request.query_params.get("msg", "")) in {
+                      f"mark_{k}" for k in MARKS} else "")
 
 
 def _not_shown(cfg: Any, row: Any) -> str:
     """Why the slideshow does not show this picture ("" if it does): then the frame
     cannot show it on request either."""
-    from pishow.playlist import excluded
-
     src = cfg.source(row["source_id"])
     if src is None or not src.enabled:
         return "source"
@@ -214,7 +203,7 @@ UPLOADS_PER_PAGE = 24
 
 async def uploads_remove(request: Request) -> Response:
     """Delete the uploaded pictures selected in the gallery of the uploads page."""
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     form = await request.form()
@@ -224,13 +213,8 @@ async def uploads_remove(request: Request) -> Response:
     deleted = await run_in_threadpool(uploads.delete, c.paths, c.conn, ids)
     if deleted:
         await run_in_threadpool(c.display, "reload")
-        return _redirect(f"{UPLOADS_URL}?deleted={deleted}&page={page}#gallery")
-    return _redirect(f"{UPLOADS_URL}?none=1&page={page}#gallery")
-
-
-async def uploads_moved(request: Request) -> Response:
-    """The former address of the uploaded pictures."""
-    return RedirectResponse(UPLOADS_URL, status_code=308)
+        return redirect(f"{UPLOADS_URL}?deleted={deleted}&page={page}#gallery")
+    return redirect(f"{UPLOADS_URL}?none=1&page={page}#gallery")
 
 
 async def _receive_uploads(request: Request) -> Response | list[dict[str, str]]:
@@ -248,7 +232,7 @@ async def _receive_uploads(request: Request) -> Response | list[dict[str, str]]:
         c.upload_feedback[key] = [dict(r, name=r["name"][:200]) for r in rejected]
         request.session["upload_feedback"] = key
         url += f"&feedback={key}"
-    return _redirect(url)
+    return redirect(url)
 
 
 def _uploads_context(request: Request, rejected: list[dict[str, str]]) -> dict[str, Any]:
@@ -292,7 +276,7 @@ async def image_delete(request: Request) -> Response:
     if not await run_in_threadpool(uploads.delete, c.paths, c.conn, [image_id]):
         raise HTTPException(404)
     await run_in_threadpool(c.display, "reload")
-    return _redirect(f"{UPLOADS_URL}?deleted=1#gallery")
+    return redirect(f"{UPLOADS_URL}?deleted=1#gallery")
 
 
 MARKS = {"favorite": {"favorite": True}, "unfavorite": {"favorite": False},
@@ -321,13 +305,14 @@ async def image_mark(request: Request) -> Response:
     if _is_fetch(request):  # the live view loads its part again itself
         return Response(status_code=204)
     back = str(form.get("back", ""))
-    return _redirect(back if back == "/" else f"/image/{image_id}")
+    mark = str(form.get("mark", ""))
+    return redirect(back if back == "/" else f"/image/{image_id}?msg=mark_{mark}")
 
 
 async def hidden_page(request: Request) -> Response:
     """Settings › Slideshow › Hide pictures: the word filter on a page of its own for
     many entries, with a list that can be searched (ADR 0035)."""
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -340,7 +325,7 @@ async def hidden_page(request: Request) -> Response:
         obj, errors = forms.parse(form, config_mod.Slideshow, ["exclude"], current)
         if not errors:
             await run_in_threadpool(c.save_config, replace(cfg, slideshow=obj), base=cfg)
-            return _redirect("/settings/hidden?msg=saved")
+            return redirect("/settings/hidden?msg=saved")
         current = obj
     field = forms.section_fields(current, ["exclude"])[0]
     field.error = errors.get("exclude", "")
@@ -391,7 +376,7 @@ async def control(request: Request) -> Response:
         raise HTTPException(404)
     if _is_fetch(request):
         return Response(status_code=204)
-    return _redirect("/")
+    return redirect("/")
 
 
 # ---------------------------------------------------------------------------- sign-in
@@ -419,7 +404,7 @@ async def login(request: Request) -> Response:
     c = core(request)
     creds = c.credentials.load()
     if not creds.admin_password:
-        return _redirect("/setup")
+        return redirect("/setup")
     nxt = request.query_params.get("next", "/settings")
     if not nxt.startswith("/") or nxt.startswith("//"):
         nxt = "/settings"
@@ -455,7 +440,7 @@ async def login(request: Request) -> Response:
                 request.session.clear()
                 request.session["admin"] = creds.admin_session
                 logbook.record(c.conn, "login_ok", "ok", ip=ip)
-                return _redirect(nxt)
+                return redirect(nxt)
             logbook.record(c.conn, "login_failed", "warn", ip=ip)
             await asyncio.sleep(1)
             error = "login_failed"
@@ -467,7 +452,7 @@ async def logout(request: Request) -> Response:
     if request.session.get("admin"):
         logbook.record(core(request).conn, "logout", "info", ip=_client(request))
     request.session.clear()
-    return _redirect("/")
+    return redirect("/")
 
 
 async def setup(request: Request) -> Response:
@@ -475,7 +460,7 @@ async def setup(request: Request) -> Response:
     c = core(request)
     creds = c.credentials.load()
     if creds.admin_password:
-        return _redirect("/login")
+        return redirect("/login")
     error = ""
     if request.method == "POST":
         form = await _password_form(request)
@@ -489,16 +474,16 @@ async def setup(request: Request) -> Response:
                 password_hash = await run_in_threadpool(hash_password, pw)
             changed = c.credentials.change_password(password_hash, creds)
             if changed is None:
-                return _redirect("/login")
+                return redirect("/login")
             request.session["admin"] = changed.admin_session
             logbook.record(c.conn, "password_changed", "info")
-            return _redirect("/")  # the start pictures play; the live view shows what next
+            return redirect("/")  # the start pictures play; the live view shows what next
     return render(request, "setup.html", error=error)
 
 
 # ---------------------------------------------------------------------------- settings
 async def settings(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     return render(request, "settings.html")
 
@@ -509,7 +494,7 @@ async def help_page(request: Request) -> Response:
 
 
 async def section(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     name = request.path_params["section"]
     if name not in SECTIONS:
@@ -536,7 +521,7 @@ async def section(request: Request) -> Response:
             obj.qr_text = ""  # the default stays the default when the address changes
         new_sources = cfg.sources
         if name == "slideshow":  # the check boxes switch the sources on and off (ADR 0032)
-            counts = _source_counts(c, cfg, obj)
+            counts = await run_in_threadpool(_source_counts, c, cfg, obj)
             new_sources, mix_errors = _parse_mix(form, cfg.sources, counts)
             errors.update(mix_errors)
             checked = set(form.getlist("sources"))
@@ -555,7 +540,7 @@ async def section(request: Request) -> Response:
                 if src.synced:
                     c.sync.request(src.id)
             # a reload of the page must not send the form again
-            return _redirect(f"/settings/{name}?msg=saved")
+            return redirect(f"/settings/{name}?msg=saved")
         else:
             current = obj
     fields_ = forms.section_fields(current, names)
@@ -571,6 +556,8 @@ async def section(request: Request) -> Response:
                      sample_lines=overlay.render(current.template, sample))
     if name == "slideshow":
         defaults, source_defaults = config_mod.Slideshow(), config_mod.Source()
+        if counts is None:  # a few thousand rows: not in the event loop
+            counts = await run_in_threadpool(_source_counts, c, cfg, current)
         extra.update(mix_rows=_mix_rows(c, cfg, current, new_sources if errors else None,
                                         counts),
                      weights=config_mod.WEIGHTS,
@@ -657,17 +644,8 @@ def _mix_rows(c: Any, cfg: Any, show: Any,
     return rows
 
 
-def _slug(text: str, taken: set[str]) -> str:
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
-    base = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:24] or "source"
-    candidate, n = base, 2
-    while candidate in taken:
-        candidate, n = f"{base}-{n}", n + 1
-    return candidate
-
-
 async def sources(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     counts = c.counts()
@@ -691,7 +669,7 @@ LOCATION_FIELDS = ("type", "url", "vendor", "host", "port", "user", "share", "do
 
 
 async def source_edit(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -726,7 +704,6 @@ async def source_edit(request: Request) -> Response:
             src.interval_min = 360  # the whole folder is downloaded every time
     names = forms.SOURCE_FIELDS[src.type]
     errors: dict[str, str] = {}
-    message = ""
     if request.method == "POST" and not upload_post:
         form = await request.form()
         updated, errors = forms.parse(form, Source, names, src)
@@ -735,7 +712,7 @@ async def source_edit(request: Request) -> Response:
         if not errors:
             others = {s.id for s in cfg.sources if s.id != src.id}
             if not source_id:
-                updated.id = _slug(updated.name, others)
+                updated.id = slugify(updated.name, others)
             try:
                 config_mod.validate_source(updated, others)
             except config_mod.ConfigError as exc:
@@ -760,7 +737,7 @@ async def source_edit(request: Request) -> Response:
                 c.sync.cancel()  # restarts below with the new settings
             if updated.synced and updated.enabled:
                 c.sync.request(updated.id)
-            return _redirect(f"/settings/sources/{updated.id}?saved=1")
+            return redirect(f"/settings/sources/{updated.id}?msg=saved")
         src = updated
     fields_ = forms.section_fields(src, names)
     for f in fields_:
@@ -780,11 +757,11 @@ async def source_edit(request: Request) -> Response:
                     if _test_preview(c, src.id).is_file() else None
     return render(request, "source.html", src=src, fields=fields_, is_new=not source_id,
                   drives=cache.drives(),
-                  saved=request.query_params.get("saved") == "1", has_password=has_password,
+                  saved=request.query_params.get("msg") == "saved", has_password=has_password,
                   cleared=request.query_params.get("cleared") == "1", test=test,
                   test_picture=test_picture,
                   cached=_source_cache(c, src) if source_id else None, runs=runs,
-                  message=message, log=c.sync.log_text(src.id) if source_id else "",
+                  log=c.sync.log_text(src.id) if source_id else "",
                   syncing=c.sync.current == src.id,
                   **(await run_in_threadpool(_uploads_context, request, rejected)
                      if is_uploads else {}),
@@ -816,7 +793,7 @@ async def source_action(request: Request) -> Response:
             c.sync.request(src.id)
         else:
             c.sync.request_rescan()
-        return _redirect(f"/settings/sources/{src.id}")
+        return redirect(f"/settings/sources/{src.id}")
     if action == "test":
         if src.type in config_mod.GALLERY_TYPES:
             from pishow.sources import gallery
@@ -841,7 +818,7 @@ async def source_action(request: Request) -> Response:
             result = await run_in_threadpool(rclone.run_test, src, c.paths.rclone_config)
         request.session["source_test"] = {"id": src.id,
                                           "result": [bool(result[0]), str(result[1])]}
-        return _redirect(f"/settings/sources/{src.id}?tested=1")
+        return redirect(f"/settings/sources/{src.id}?tested=1")
     if action == "delete":
         if src.id == uploads.SOURCE_ID:  # it holds the uploads and the Telegram photos
             raise HTTPException(409, "the uploads source cannot be deleted")
@@ -849,11 +826,11 @@ async def source_action(request: Request) -> Response:
             c.save_config, replace(cfg, sources=[s for s in cfg.sources if s.id != src.id]), True,
             base=cfg, after_write=partial(c.credentials.set_source_password, src.id, None))
         _test_preview(c, src.id).unlink(missing_ok=True)
-        return _redirect("/settings/sources?msg=source_deleted")
+        return redirect("/settings/sources?msg=source_deleted")
     if action == "clear_cache" and cache.is_cached_source(src):
         await run_in_threadpool(cache.clear, c.conn, src.id)
         await run_in_threadpool(_remove_cache_strays, c, src.id)
-        return _redirect(f"/settings/sources/{src.id}?cleared=1")
+        return redirect(f"/settings/sources/{src.id}?cleared=1")
     raise HTTPException(404)
 
 
@@ -924,8 +901,242 @@ def _remove_cache_strays(c: Any, only: str | None = None) -> None:
                 cache.remove_strays(c.conn, base / src.id)
 
 
+# ---------------------------------------------------------------- forms of Settings › System
+@dataclass
+class SystemPost:
+    """What a form of Settings › System gives back to the page."""
+    cfg: Any  # the configuration the form was built against (``base`` of save_config)
+    message: str = ""
+    errors: dict[str, str] = dc_field(default_factory=dict)
+    notify_error: str = ""
+    usb_error: str = ""
+    # after a 422 the forms show the values that were sent, not the saved ones
+    shown_companion: Any = None
+    shown_system: Any = None
+    shown_notify: Any = None
+
+
+async def _save_system_part(c: Any, post: SystemPost, **parts: Any) -> None:
+    await run_in_threadpool(c.save_config, replace(post.cfg, **parts), base=post.cfg)
+    post.message = "saved"
+
+
+async def _sys_access(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    companion, post.errors = forms.parse(form, config_mod.Companion, ["public"],
+                                         post.cfg.companion)
+    post.shown_companion = companion
+    if not post.errors:
+        await _save_system_part(c, post, companion=companion)
+
+
+async def _sys_cache(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    system_cfg, post.errors = forms.parse(form, config_mod.System, CACHE_FIELDS,
+                                          post.cfg.system)
+    if form.get("cache_size") == "auto":
+        system_cfg = replace(system_cfg, cache_gb=0)
+    folder = str(form.get("cache_dir", "")).strip()
+    if folder and not folder.startswith("/"):
+        post.errors["cache_dir"] = "absolute_path"
+    elif not post.errors:
+        system_cfg = replace(system_cfg, cache_dir=folder)
+    post.shown_system = system_cfg
+    if not post.errors:
+        await _save_system_part(c, post, system=system_cfg)
+
+
+async def _sys_password(request: Request, c: Any, form: Any,
+                        post: SystemPost) -> Response | None:
+    creds = c.credentials.load()
+    current = str(form.get("current", ""))
+    pw, pw2 = str(form.get("password", "")), str(form.get("password2", ""))
+    async with c.password_work:
+        valid = await run_in_threadpool(verify_password, current, creds.admin_password)
+    if not valid:
+        post.errors["current"] = "login_failed"
+    elif len(pw) < 8:
+        post.errors["password"] = "password_short"
+    elif pw != pw2:
+        post.errors["password2"] = "password_mismatch"
+    else:
+        async with c.password_work:
+            password_hash = await run_in_threadpool(hash_password, pw)
+        changed = c.credentials.change_password(password_hash, creds)
+        if changed is None:
+            return redirect("/login")
+        request.session["admin"] = changed.admin_session
+        logbook.record(c.conn, "password_changed", "info")
+        post.message = "password_changed"
+    return None
+
+
+async def _sys_certificate(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    cert_file, key_file = form.get("cert"), form.get("key")
+    cert_data = await cert_file.read(tls.MAX_PEM + 1) if hasattr(cert_file, "read") else b""
+    key_data = await key_file.read(tls.MAX_PEM + 1) if hasattr(key_file, "read") else b""
+    error = await run_in_threadpool(tls.install_custom, c.paths, cert_data, key_data)
+    if error:
+        post.errors["cert"] = error
+    else:
+        _reload_tls(request)
+        post.message = "cert_installed"
+
+
+async def _sys_certificate_reset(request: Request, c: Any, form: Any,
+                                 post: SystemPost) -> None:
+    await run_in_threadpool(tls.remove_custom, c.paths)
+    _reload_tls(request)
+    post.message = "cert_reset"
+
+
+async def _sys_clear_cache(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    await run_in_threadpool(cache.clear, c.conn)
+    await run_in_threadpool(_remove_cache_strays, c)
+    post.message = "cache_cleared"
+
+
+async def _sys_notify(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    test = form.get("form") == "notify_test"
+    notify_cfg, post.errors = forms.parse(form, config_mod.Notify, NOTIFY_FIELDS,
+                                          post.cfg.notify)
+    post.shown_notify = notify_cfg
+    token = str(form.get("telegram_token", "")).strip()
+    if token and not TELEGRAM_TOKEN.match(token):
+        post.errors["telegram_token"] = "invalid"
+    if not post.errors and test and not notify_cfg.chat_ids:
+        saved_token = token or c.credentials.load().telegram_token
+        if saved_token:  # the chats that wrote to the bot: no ID to look up
+            try:
+                found = await run_in_threadpool(notify.find_chats, saved_token)
+            except RuntimeError as exc:
+                found, post.notify_error = [], str(exc)
+            notify_cfg = replace(notify_cfg, chat_ids=", ".join(found))
+    if post.errors:
+        return
+    store_token = partial(c.credentials.update, telegram_token=token) if token else None
+    await run_in_threadpool(c.save_config, replace(post.cfg, notify=notify_cfg),
+                            base=post.cfg, after_write=store_token)
+    post.message = "saved"
+    if test and not post.notify_error:
+        post.notify_error = await run_in_threadpool(c.notifier.test)
+        if post.notify_error == "missing":
+            post.notify_error = i18n.t(language(request), "notify_missing")
+        post.message = "" if post.notify_error else "notify_test_sent"
+
+
+async def _sys_usb_format(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    name = str(form.get("disk", ""))
+    if form.get("erase") != "on":
+        post.usb_error = "not_confirmed"
+    elif not any(d.name == name for d in await run_in_threadpool(usb.drives)):
+        post.usb_error = "invalid"
+    else:
+        post.usb_error = await run_in_threadpool(usb.format_drive, name) or ""
+    if not post.usb_error:  # from now on the cache lives there
+        usb.ejected_flag(c.paths.data_dir).unlink(missing_ok=True)
+        base = c.config()  # formatting has already happened; keep intervening edits
+        cfg = replace(base, system=replace(base.system, cache=True,
+                                          cache_dir=str(usb.MOUNT_POINT)))
+        await run_in_threadpool(c.save_config, cfg, base=base)
+        post.message = "usb_formatted"
+
+
+async def _sys_usb_eject(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    post.usb_error = await run_in_threadpool(usb.eject) or ""
+    if not post.usb_error:  # the frame leaves it alone until it is pulled out
+        usb.ejected_flag(c.paths.data_dir).touch()
+        post.message = "usb_ejected"
+
+
+async def _sys_usb_mount(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    usb.ejected_flag(c.paths.data_dir).unlink(missing_ok=True)
+    post.usb_error = await run_in_threadpool(usb.mount) or ""
+    if not post.usb_error:
+        post.message = "usb_mounted"
+
+
+async def _sys_language(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    chosen = str(form.get("language", ""))
+    if chosen in config_mod.LANGUAGES:
+        await _save_system_part(c, post, system=replace(post.cfg.system, language=chosen))
+
+
+async def _sys_name(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    system_cfg, post.errors = forms.parse(form, config_mod.System, ["name"], post.cfg.system)
+    post.shown_system = system_cfg
+    if not post.errors:
+        await _save_system_part(c, post, system=system_cfg)
+
+
+async def _sys_updates(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    system_cfg, post.errors = forms.parse(form, config_mod.System, UPDATE_FIELDS,
+                                          post.cfg.system)
+    post.shown_system = system_cfg
+    if post.errors:
+        return
+    await _save_system_part(c, post, system=system_cfg)
+    # the security updates: a switch in this form, their state lives in apt
+    if form.get("auto_updates_shown"):
+        on = form.get("auto_updates") == "on"
+        state = await run_in_threadpool(system.auto_updates)
+        if state["available"] and on != state["enabled"]:
+            ok = await run_in_threadpool(system.set_auto_updates, on)
+            post.message = ("auto_updates_on" if on else "auto_updates_off") if ok \
+                else "auto_updates_failed"
+
+
+async def _sys_self_update(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    outcome = await run_in_threadpool(c.updater.install_now)
+    post.message = "self_update_" + ("failed" if outcome == "unavailable" else outcome)
+
+
+async def _sys_check_update(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    await run_in_threadpool(updatecheck.check_now, VERSION)
+    post.message = "update_checked"
+    if await run_in_threadpool(c.updater.due, datetime.now()) is not None:
+        # in the time window: the page starts the 10 s countdown; the update
+        # starts only when the countdown ends without "Cancel update"
+        post.message = "self_update_due"
+
+
+async def _sys_power(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    what = str(form.get("form"))
+    ok = await run_in_threadpool(system.power, what)
+    post.message = f"{what}_started" if ok else "power_failed"
+
+
+async def _sys_token(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    await run_in_threadpool(c.credentials.update, api_token=new_token())
+    logbook.record(c.conn, "token_renewed", "info")
+    post.message = "token_renewed"
+
+
+async def _sys_factory_reset(request: Request, c: Any, form: Any, post: SystemPost) -> None:
+    if not _backup_ready(request):  # only after a settings backup (ADR 0074)
+        post.message = "factory_reset_failed"
+        return
+    await run_in_threadpool(factory.request, c.paths)
+    c.sync.cancel()
+    threading.Thread(target=_factory_restart, name="factory-reset", daemon=True).start()
+    post.message = "factory_reset_started"
+
+
+HTTPS_FORMS = {"certificate", "certificate_reset"}  # only when the server has HTTPS
+SystemForm = Callable[[Request, Any, Any, SystemPost], Awaitable[Response | None]]
+# the value of the hidden field "form" -> its handler
+SYSTEM_FORMS: dict[str, SystemForm] = {
+    "access": _sys_access, "cache": _sys_cache, "password": _sys_password,
+    "certificate": _sys_certificate, "certificate_reset": _sys_certificate_reset,
+    "clear_cache": _sys_clear_cache, "notify": _sys_notify, "notify_test": _sys_notify,
+    "usb_format": _sys_usb_format, "usb_eject": _sys_usb_eject, "usb_mount": _sys_usb_mount,
+    "language": _sys_language, "name": _sys_name, "updates": _sys_updates,
+    "self_update": _sys_self_update, "check_update": _sys_check_update,
+    "poweroff": _sys_power, "reboot": _sys_power, "token": _sys_token,
+    "factory_reset": _sys_factory_reset,
+}
+
+
 async def system_page(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -943,177 +1154,23 @@ async def system_page(request: Request) -> Response:
     shown_companion, shown_system, shown_notify = cfg.companion, cfg.system, cfg.notify
     if request.method == "POST":
         form = await request.form()
-        what = form.get("form")
-        base = cfg
-        message_at = MESSAGE_AT.get(str(what), "")
-        if what == "access":
-            companion, errors = forms.parse(form, config_mod.Companion, ["public"],
-                                            cfg.companion)
-            shown_companion = companion
-            if not errors:
-                cfg = replace(cfg, companion=companion)
-                await run_in_threadpool(c.save_config, cfg, base=base)
-                message = "saved"
-        elif what == "cache":
-            system_cfg, errors = forms.parse(form, config_mod.System, CACHE_FIELDS, cfg.system)
-            if form.get("cache_size") == "auto":
-                system_cfg = replace(system_cfg, cache_gb=0)
-            folder = str(form.get("cache_dir", "")).strip()
-            if folder and not folder.startswith("/"):
-                errors["cache_dir"] = "absolute_path"
-            elif not errors:
-                system_cfg = replace(system_cfg, cache_dir=folder)
-            shown_system = system_cfg
-            if not errors:
-                cfg = replace(cfg, system=system_cfg)
-                await run_in_threadpool(c.save_config, cfg, base=base)
-                message = "saved"
-        elif what == "password":
-            creds = c.credentials.load()
-            current = str(form.get("current", ""))
-            pw, pw2 = str(form.get("password", "")), str(form.get("password2", ""))
-            async with c.password_work:
-                valid = await run_in_threadpool(verify_password, current, creds.admin_password)
-            if not valid:
-                errors["current"] = "login_failed"
-            elif len(pw) < 8:
-                errors["password"] = "password_short"
-            elif pw != pw2:
-                errors["password2"] = "password_mismatch"
-            else:
-                async with c.password_work:
-                    password_hash = await run_in_threadpool(hash_password, pw)
-                changed = c.credentials.change_password(password_hash, creds)
-                if changed is None:
-                    return _redirect("/login")
-                request.session["admin"] = changed.admin_session
-                logbook.record(c.conn, "password_changed", "info")
-                message = "password_changed"
-        elif what == "certificate" and request.app.state.https_port:
-            cert_file, key_file = form.get("cert"), form.get("key")
-            cert_data = await cert_file.read(tls.MAX_PEM + 1) if hasattr(cert_file, "read") else b""
-            key_data = await key_file.read(tls.MAX_PEM + 1) if hasattr(key_file, "read") else b""
-            error = await run_in_threadpool(tls.install_custom, c.paths, cert_data, key_data)
-            if error:
-                errors["cert"] = error
-            else:
-                _reload_tls(request)
-                message = "cert_installed"
-        elif what == "certificate_reset" and request.app.state.https_port:
-            await run_in_threadpool(tls.remove_custom, c.paths)
-            _reload_tls(request)
-            message = "cert_reset"
-        elif what == "clear_cache":
-            await run_in_threadpool(cache.clear, c.conn)
-            await run_in_threadpool(_remove_cache_strays, c)
-            message = "cache_cleared"
-        elif what in ("notify", "notify_test"):
-            notify_cfg, errors = forms.parse(form, config_mod.Notify, NOTIFY_FIELDS, cfg.notify)
-            shown_notify = notify_cfg
-            token = str(form.get("telegram_token", "")).strip()
-            if token and not TELEGRAM_TOKEN.match(token):
-                errors["telegram_token"] = "invalid"
-            if not errors and what == "notify_test" and not notify_cfg.chat_ids:
-                saved_token = token or c.credentials.load().telegram_token
-                if saved_token:  # the chats that wrote to the bot: no ID to look up
-                    try:
-                        found = await run_in_threadpool(notify.find_chats, saved_token)
-                    except RuntimeError as exc:
-                        found, notify_error = [], str(exc)
-                    notify_cfg = replace(notify_cfg, chat_ids=", ".join(found))
-            if not errors:
-                cfg = replace(cfg, notify=notify_cfg)
-                store_token = partial(c.credentials.update, telegram_token=token) if token else None
-                await run_in_threadpool(c.save_config, cfg, base=base, after_write=store_token)
-                message = "saved"
-                if what == "notify_test" and not notify_error:
-                    notify_error = await run_in_threadpool(c.notifier.test)
-                    if notify_error == "missing":
-                        notify_error = i18n.t(language(request), "notify_missing")
-                    message = "" if notify_error else "notify_test_sent"
-        elif what == "usb_format":
-            name = str(form.get("disk", ""))
-            if form.get("erase") != "on":
-                usb_error = "not_confirmed"
-            elif not any(d.name == name for d in await run_in_threadpool(usb.drives)):
-                usb_error = "invalid"
-            else:
-                usb_error = await run_in_threadpool(usb.format_drive, name) or ""
-            if not usb_error:  # from now on the cache lives there
-                usb.ejected_flag(c.paths.data_dir).unlink(missing_ok=True)
-                base = c.config()  # formatting has already happened; keep intervening edits
-                cfg = replace(base, system=replace(base.system, cache=True,
-                                                  cache_dir=str(usb.MOUNT_POINT)))
-                await run_in_threadpool(c.save_config, cfg, base=base)
-                message = "usb_formatted"
-        elif what == "usb_eject":
-            usb_error = await run_in_threadpool(usb.eject) or ""
-            if not usb_error:  # the frame leaves it alone until it is pulled out
-                usb.ejected_flag(c.paths.data_dir).touch()
-                message = "usb_ejected"
-        elif what == "usb_mount":
-            usb.ejected_flag(c.paths.data_dir).unlink(missing_ok=True)
-            usb_error = await run_in_threadpool(usb.mount) or ""
-            if not usb_error:
-                message = "usb_mounted"
-        elif what == "language":
-            chosen = str(form.get("language", ""))
-            if chosen in config_mod.LANGUAGES:
-                cfg = replace(cfg, system=replace(cfg.system, language=chosen))
-                await run_in_threadpool(c.save_config, cfg, base=base)
-                message = "saved"
-        elif what == "name":
-            system_cfg, errors = forms.parse(form, config_mod.System, ["name"], cfg.system)
-            shown_system = system_cfg
-            if not errors:
-                cfg = replace(cfg, system=system_cfg)
-                await run_in_threadpool(c.save_config, cfg, base=base)
-                message = "saved"
-        elif what == "updates":
-            system_cfg, errors = forms.parse(form, config_mod.System, UPDATE_FIELDS, cfg.system)
-            shown_system = system_cfg
-            if not errors:
-                cfg = replace(cfg, system=system_cfg)
-                await run_in_threadpool(c.save_config, cfg, base=base)
-                message = "saved"
-                # the security updates: a switch in this form, their state lives in apt
-                if form.get("auto_updates_shown"):
-                    on = form.get("auto_updates") == "on"
-                    state = await run_in_threadpool(system.auto_updates)
-                    if state["available"] and on != state["enabled"]:
-                        ok = await run_in_threadpool(system.set_auto_updates, on)
-                        message = ("auto_updates_on" if on else "auto_updates_off") if ok \
-                            else "auto_updates_failed"
-        elif what == "self_update":
-            outcome = await run_in_threadpool(c.updater.install_now)
-            message = "self_update_" + ("failed" if outcome == "unavailable" else outcome)
-        elif what == "check_update":
-            await run_in_threadpool(updatecheck.check_now, VERSION)
-            message = "update_checked"
-            if await run_in_threadpool(c.updater.due, datetime.now()) is not None:
-                # in the time window: the page starts the 10 s countdown; the update
-                # starts only when the countdown ends without "Cancel update"
-                message = "self_update_due"
-        elif what in ("poweroff", "reboot"):
-            ok = await run_in_threadpool(system.power, what)
-            message = f"{what}_started" if ok else "power_failed"
-        elif what == "token":
-            await run_in_threadpool(c.credentials.update, api_token=new_token())
-            logbook.record(c.conn, "token_renewed", "info")
-            message = "token_renewed"
-        elif what == "factory_reset":
-            if not _backup_ready(request):  # only after a settings backup (ADR 0074)
-                message = "factory_reset_failed"
-            else:
-                await run_in_threadpool(factory.request, c.paths)
-                c.sync.cancel()
-                threading.Thread(target=_factory_restart, name="factory-reset",
-                                 daemon=True).start()
-                message = "factory_reset_started"
+        what = str(form.get("form"))
+        message_at = MESSAGE_AT.get(what, "")
+        post = SystemPost(cfg)
+        handler = SYSTEM_FORMS.get(what)
+        if what in HTTPS_FORMS and not request.app.state.https_port:
+            handler = None
+        if handler is not None and (answer := await handler(request, c, form, post)):
+            return answer
+        message, errors = post.message, post.errors
+        notify_error, usb_error = post.notify_error, post.usb_error
+        shown_companion = post.shown_companion or shown_companion
+        shown_system = post.shown_system or shown_system
+        shown_notify = post.shown_notify or shown_notify
         if not errors and not usb_error and not notify_error and message in SYSTEM_MESSAGES:
             # a reload or Back must not send the action again (reboot, token, format …)
             at = f"&at={message_at}#{message_at}" if message_at else ""
-            return _redirect(f"/settings/system?msg={message}{at}")
+            return redirect(f"/settings/system?msg={message}{at}")
     fields_ = forms.section_fields(shown_companion, ["public"])
     cache_fields = forms.section_fields(shown_system, CACHE_FIELDS)
     update_fields = forms.section_fields(shown_system, UPDATE_FIELDS)
@@ -1143,6 +1200,7 @@ async def system_page(request: Request) -> Response:
     events = [{**e, **dict(zip(("text", "detail"), _event_text(lang, e), strict=True)),
                "icon": EVENT_ICONS.get(e["kind"], "info")} for e in logbook.recent(c.conn)]
     return render(request, "system.html", fields=fields_, message=message, errors=errors,
+                  log_days=logbook.EVENT_DAYS,
                   system_language=cfg.system.language, system_name=cfg.system.name,
                   info=info, display=display, cache_info=cache_info, cache_fields=cache_fields,
                   perf=perf, span=span, message_at=message_at, usage=_usage(info, cache_info, perf),
@@ -1242,7 +1300,7 @@ def _restore_backup(c: Any, cfg: Any, secrets: dict[str, Any] | None) -> str:
 
 async def system_backup(request: Request) -> Response:
     """Settings › System: download a settings backup or restore one (ADR 0037)."""
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     form = await request.form()
@@ -1255,7 +1313,7 @@ async def system_backup(request: Request) -> Response:
         error = "password_short" if len(password) < 8 else (
             "password_mismatch" if password != password2 else "")
         if error:
-            return _redirect(f"/settings/system?backup_error={error}&at=backup#backup")
+            return redirect(f"/settings/system?backup_error={error}&at=backup#backup")
         data = backup.export(c.config(), c.credentials.load(), password)
         request.session["backup_at"] = int(time.time())  # allows the factory reset
         return _backup_response(data, True)
@@ -1263,7 +1321,7 @@ async def system_backup(request: Request) -> Response:
         raise HTTPException(400)
     upload = form.get("file")
     if not hasattr(upload, "read"):
-        return _redirect("/settings/system?backup_error=no_file&at=backup#backup")
+        return redirect("/settings/system?backup_error=no_file&at=backup#backup")
     data = await upload.read(backup.MAX_BYTES + 1)
     error = "too_large" if len(data) > backup.MAX_BYTES else ""
     if not error:
@@ -1276,8 +1334,8 @@ async def system_backup(request: Request) -> Response:
             if session and request.session.get("admin"):
                 request.session["admin"] = session
             logbook.record(c.conn, "backup_restored", "info")
-            return _redirect("/settings/system?msg=backup_restored&at=backup#backup")
-    return _redirect(f"/settings/system?backup_error={error}&at=backup#backup")
+            return redirect("/settings/system?msg=backup_restored&at=backup#backup")
+    return redirect(f"/settings/system?backup_error={error}&at=backup#backup")
 
 
 async def _nothing(value: Any) -> Any:
@@ -1295,7 +1353,7 @@ SYSTEM_MESSAGES = {
     "backup_restored", "token_renewed", "factory_reset_started", "factory_reset_failed"}
 # form of Settings › System -> the card (id) it belongs to; its forms post to that anchor
 MESSAGE_AT = {"language": "appearance", "name": "appearance", "check_update": "update",
-              "self_update": "update", "updates": "update", "auto_updates": "update",
+              "self_update": "update", "updates": "update",
               "cache": "cache", "clear_cache": "cache",
               "notify": "notify", "notify_test": "notify", "usb_format": "usb",
               "usb_eject": "usb", "usb_mount": "usb", "backup": "backup",
@@ -1397,12 +1455,12 @@ def _reload_tls(request: Request) -> None:
 
 
 async def wifi_page(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     lang = language(request)
     ok, message, entered = True, "", {"ssid": "", "ssid_other": ""}
     if request.method == "GET" and request.query_params.get("msg") in WIFI_MESSAGES:
-        message = i18n.t(lang, request.query_params["msg"],
+        message = i18n.t(lang, WIFI_MESSAGES[request.query_params["msg"]],
                          ssid=request.query_params.get("ssid", "")[:32])
     if request.method == "POST":
         form = await request.form()
@@ -1436,7 +1494,7 @@ async def wifi_page(request: Request) -> Response:
             st = await run_in_threadpool(wifi.state)
             ok, message = await run_in_threadpool(
                 wifi.order, wifi.move_up(st.saved, str(form.get("name", ""))))
-            done = "wifi_order_saved" if ok else ""
+            done = "order_saved" if ok else ""
         elif kind == "forget":
             ok, message = await run_in_threadpool(wifi.forget, str(form.get("name", "")))
             done = "wifi_forgotten" if ok else ""
@@ -1445,15 +1503,17 @@ async def wifi_page(request: Request) -> Response:
             done = "saved" if ok else ""
         if done:  # a reload or Back must not send it again
             ssid = entered["ssid"] or entered["ssid_other"].strip()
-            return _redirect(f"/settings/wifi?msg={done}&ssid={quote(ssid)}")
+            return redirect(f"/settings/wifi?msg={done}&ssid={quote(ssid)}")
     st = await run_in_threadpool(wifi.state)
     return render(request, "wifi.html", st=st, ok=ok, message=message, entered=entered,
                   max_networks=wifi.MAX_NETWORKS,
                   status_code=200 if ok else 422)
 
 
-WIFI_MESSAGES = {"wifi_connecting", "wifi_added", "wifi_order_saved", "wifi_forgotten",
-                 "wifi_scanned", "saved"}
+# ?msg= of the WLAN page -> its text
+WIFI_MESSAGES = {"wifi_connecting": "wifi_connecting", "wifi_added": "wifi_added",
+                 "order_saved": "msg_order_saved", "wifi_forgotten": "wifi_forgotten",
+                 "wifi_scanned": "wifi_scanned", "saved": "msg_saved"}
 
 
 # the commands shown in Settings › API: (label key, method, path, needs the token)
@@ -1470,12 +1530,6 @@ API_COMMANDS = [
     ("api_reboot", "POST", "/system/reboot", True),
     ("api_poweroff", "POST", "/system/poweroff", True),
 ]
-
-
-async def moved_to_system(request: Request) -> Response:
-    """The former pages API and Logs: cards of Settings › System now."""
-    return RedirectResponse(f"/settings/system#{request.url.path.rsplit('/', 1)[-1]}",
-                            status_code=308)
 
 
 def _api_context(request: Request, cfg: Any) -> dict[str, Any]:
@@ -1510,7 +1564,6 @@ EVENT_ICONS = {
     "login_ok": "login", "login_failed": "login", "login_locked": "login",
     "logout": "logout",
     "mode_started": "adhoc", "mode_ended": "adhoc",
-    "order_changed": "slideshow",
     "disk_low": "server", "disk_ok": "server",
     "display_down": "display_on", "display_ok": "display_on",
     "password_changed": "lock", "token_renewed": "key",
@@ -1520,65 +1573,20 @@ EVENT_ICONS = {
 
 
 def _event_text(lang: str, event: dict[str, Any]) -> tuple[str, str]:
+    """The line of an event in the log, and its detail (an error text)."""
     kind, data = event["kind"], event["data"]
 
     def tr(key: str, **kw: Any) -> str:
         return i18n.t(lang, key, **kw)
 
-    detail = ""
-    if kind == "source_error":
-        detail = str(data.get("message") or "")
-        text = tr("event_source_error", name=data.get("name", ""))
-    elif kind == "source_ok":
-        text = tr("event_source_ok", name=data.get("name", ""))
-    elif kind == "query_error":
-        detail = str(data.get("message") or "")
-        text = tr("event_query_error", name=data.get("name", ""))
-    elif kind == "query_ok":
-        text = tr("event_query_ok", name=data.get("name", ""))
-    elif kind == "update_started":
-        text = tr("event_update_started", version=data.get("version", ""))
-    elif kind == "update_ok":
-        text = tr("event_update_ok", version=data.get("version", ""))
-    elif kind == "update_rolled_back":
-        text = tr("event_update_rolled_back", version=data.get("version", ""))
-    elif kind == "update_failed":
-        text = tr("event_update_failed", version=data.get("version", ""))
-    elif kind == "login_ok":
-        text = tr("event_login_ok", ip=data.get("ip", ""))
-    elif kind == "login_failed":
-        text = tr("event_login_failed", ip=data.get("ip", ""))
-    elif kind == "login_locked":
-        text = tr("event_login_locked", ip=data.get("ip", ""))
-    elif kind == "logout":
-        text = tr("event_logout", ip=data.get("ip", ""))
-    elif kind == "mode_started":
-        mode = tr("mode_" + str(data.get("mode", "")))
-        text = tr("event_mode_started", mode=mode, minutes=data.get("minutes", 0))
-    elif kind == "mode_ended":
-        mode = tr("mode_" + str(data.get("mode", "")))
-        reason = tr("event_reason_" + str(data.get("reason", "")))
-        text = tr("event_mode_ended", mode=mode, reason=reason)
-    elif kind == "order_changed":
-        order = tr("o_order_" + str(data.get("order", "")))
-        text = tr("event_order_changed", order=order)
-    elif kind == "disk_low":
-        text = tr("event_disk_low", mb=data.get("mb", 0))
-    elif kind == "disk_ok":
-        text = tr("event_disk_ok")
-    elif kind == "display_down":
-        text = tr("event_display_down")
-    elif kind == "display_ok":
-        text = tr("event_display_ok")
-    elif kind == "password_changed":
-        text = tr("event_password_changed")
-    elif kind == "token_renewed":
-        text = tr("event_token_renewed")
-    elif kind == "backup_restored":
-        text = tr("event_backup_restored")
-    else:
-        text = kind
-    return text, detail
+    if kind not in EVENT_ICONS:
+        return kind, ""
+    detail = str(data.get("message") or "") if kind.endswith("_error") else ""
+    values = {k: data.get(k, "") for k in ("name", "version", "ip", "mb", "minutes")}
+    if kind.startswith("mode_"):
+        values["mode"] = tr("mode_" + str(data.get("mode", "")))
+        values["reason"] = tr("event_reason_" + str(data.get("reason", "")))
+    return tr("event_" + kind, **values), detail
 
 
 routes = [
@@ -1587,7 +1595,6 @@ routes = [
     Route("/image/{image_id}/delete", image_delete, methods=["POST"]),
     Route("/image/{image_id}/mark", image_mark, methods=["POST"]),
     Route("/settings/hidden", hidden_page, methods=["GET", "POST"]),
-    Route("/settings/uploads", uploads_moved),
     Route("/control/{action}", control, methods=["POST"]),
     Route("/login", login, methods=["GET", "POST"]),
     Route("/logout", logout, methods=["POST"]),
@@ -1602,8 +1609,6 @@ routes = [
     Route("/settings/sources/{source_id}/{action}", source_action, methods=["POST"]),
     Route("/settings/system", system_page, methods=["GET", "POST"]),
     Route("/settings/system/backup", system_backup, methods=["POST"]),
-    Route("/settings/api", moved_to_system),
-    Route("/settings/logs", moved_to_system),
     Route("/settings/wifi", wifi_page, methods=["GET", "POST"]),
     Route("/settings/overlay/sample", overlay_sample),
     Route("/settings/{section}", section, methods=["GET", "POST"]),

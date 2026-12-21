@@ -1,6 +1,6 @@
 # 0073 – Fewer settings for a frame that runs all day
 
-- Status: accepted
+- Status: accepted; conversion of older files and the redirects superseded by 0080
 - Date: 2026-12-20
 
 ## Context

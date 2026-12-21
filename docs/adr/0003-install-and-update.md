@@ -1,6 +1,6 @@
 # 0003 – Install and update with install.sh on Raspberry Pi OS
 
-- Status: accepted
+- Status: accepted; updates from every older release superseded by 0080
 - Date: 2026-12-15
 
 ## Context

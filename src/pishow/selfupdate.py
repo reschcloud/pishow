@@ -19,13 +19,13 @@ import logging
 import shutil
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from pishow import schedule, system, updatecheck
 from pishow.config import Config
-from pishow.system import _run
+from pishow.system import run
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ def available() -> bool:
 def running() -> bool | None:
     """Whether the update unit runs; None when systemd did not answer (a busy Pi during
     the update: pip and apt can make systemctl slower than its timeout)."""
-    result = _run(["systemctl", "is-active", UNIT], timeout=10)
+    result = run(["systemctl", "is-active", UNIT], timeout=10)
     if result is None or not result.stdout.strip():
         return None
     return result.stdout.strip() in ("activating", "active", "reloading")
@@ -65,7 +65,7 @@ def _started_without_result(lines: list[str]) -> bool:
 
 def start() -> bool:
     """Start the update unit through the sudoers rule; returns at once (``--no-block``)."""
-    result = _run(["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT], timeout=15)
+    result = run(["sudo", "-n", "/usr/bin/systemctl", "start", "--no-block", UNIT], timeout=15)
     if result is None or result.returncode != 0:
         log.error("self-update: %s", result.stderr.strip() if result else "")
         return False
@@ -105,10 +105,12 @@ def state() -> dict[str, Any]:
     }
 
 
-def in_window(now: datetime, start_time: str, end_time: str) -> bool:
-    """Whether ``now`` lies in the update window; windows across midnight work, equal
-    times mean any time."""
-    return schedule.wanted_on(now.time(), start_time, end_time)
+def _local_date(stamp: object) -> date | None:
+    """The local date of an ISO time with zone, or None."""
+    try:
+        return datetime.fromisoformat(str(stamp)).astimezone().date()
+    except ValueError:
+        return None
 
 
 class AutoUpdater:
@@ -132,10 +134,13 @@ class AutoUpdater:
                 return data
         return None
 
-    def record(self, version: str, trigger: str) -> bool:
-        """Note the attempt; False if the card does not take it (full, read only)."""
-        data = {"version": version, "trigger": trigger,
-                "at": datetime.now(UTC).isoformat(timespec="seconds")}
+    def record(self, version: str, trigger: str, start_failed: bool = False) -> bool:
+        """Note the attempt; False if the card does not take it (full, read only).
+        ``start_failed``: systemd did not start the update, nothing was installed."""
+        data: dict[str, Any] = {"version": version, "trigger": trigger,
+                                "at": datetime.now(UTC).isoformat(timespec="seconds")}
+        if start_failed:
+            data["start_failed"] = True
         tmp = self.attempts_file.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(data))
@@ -171,10 +176,12 @@ class AutoUpdater:
         if not (cfg.auto_update and cfg.update_check and updatecheck.env_enabled()):
             return None
         release = updatecheck.available(self.current)
-        if release is None or not in_window(now, cfg.update_from, cfg.update_until):
+        if release is None or not schedule.wanted_on(
+                now.time(), cfg.update_from, cfg.update_until):
             return None
         last = self.last_attempt()
-        if last and last.get("version") == release.version:
+        if last and last.get("version") == release.version and not (
+                last.get("start_failed") and _local_date(last.get("at")) != now.date()):
             return None
         # no answer from systemd (None) counts as running: never start a second update
         if not system.time_synchronized() or not available() or running() is not False:
@@ -199,7 +206,10 @@ class AutoUpdater:
         if not self.record(release.version, "manual"):
             return "disk_full"
         self._notify_start(release.version)
-        return "started" if start() else "failed"
+        if start():
+            return "started"
+        self.record(release.version, "manual", start_failed=True)
+        return "failed"
 
     def tick(self, now: datetime | None = None) -> bool:
         release = self.due(now or datetime.now())
@@ -212,7 +222,11 @@ class AutoUpdater:
         if not self.record(release.version, "auto"):
             return False
         self._notify_start(release.version)
-        return start()
+        if start():
+            return True
+        # nothing ran: the window of another day may try this version again
+        self.record(release.version, "auto", start_failed=True)
+        return False
 
     def start(self) -> threading.Thread:
         def loop() -> None:

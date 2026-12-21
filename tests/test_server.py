@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from starlette.testclient import TestClient
 
-from pishow import config
+from pishow import config, uploads
 from pishow.credentials import CredentialStore, hash_password
 from pishow.server.app import create_app
 
@@ -24,7 +24,7 @@ def client(paths, tmp_path, monkeypatch):
     photos = tmp_path / "photos"
     make_jpeg(photos / "a.jpg", exif={0x9003: "2022:08:01 12:00:00"})
     cfg = config.Config(sources=[config.Source(id="local", name="Fotos", path=str(photos))])
-    config.save(cfg, paths.config_file)
+    config.save(uploads.with_source(cfg, paths), paths.config_file)  # as at the first start
     store = CredentialStore(paths.credentials_file)
     store.ensure()
     store.update(admin_password=hash_password("secret123"))
@@ -138,7 +138,6 @@ def test_settings_pages_render_and_save(client, paths):
     r = client.post("/settings/display", headers=ORIGIN, data={
         "schedule": "mon 99:00-23:00"})
     assert r.status_code == 422
-
 
 
 def test_overlay_settings_draw_the_distances(client, paths):
@@ -404,9 +403,6 @@ def test_language(client, paths):
     assert "Zuletzt gezeigt" in client.get("/", headers={"accept-language": "en"}).text
     client.post("/settings/system", headers=ORIGIN, data={"form": "language", "language": ""})
     assert "Recently shown" in client.get("/", headers={"accept-language": "en"}).text
-    # an older file had it for the screen only
-    old = config.from_dict({"display": {"language": "en"}})
-    assert old.system.language == "en"
 
 
 def test_settings_pages_are_compact(client, paths, monkeypatch):
@@ -928,27 +924,6 @@ def test_cache_settings_and_exclude_list(client, paths):
     assert config.load(paths.config_file).slideshow.exclude_terms() == ["privat", "screenshot"]
 
 
-def test_old_config_keys_are_taken_over(paths):
-    paths.config_file.write_text(
-        "[overlay]\nbackground = 0.3\nmargin_x_pct = 2.5\n[system]\nmax_library_gb = 4.0\n")
-    cfg = config.load(paths.config_file)
-    assert cfg.overlay.background_pct == 30 and cfg.overlay.margin_pct == 2
-    assert cfg.system.cache_gb == 4.0
-    # before 0.22 (ADR 0075): the font with the picture info, two distances per element
-    paths.config_file.write_text(
-        '[overlay]\nfont = "arvo"\nbold = true\nsize_pct = 4.5\nmargin_x_pct = 6\n'
-        'margin_y_pct = 9\ncorner_margin_x_pct = 3\n[infocard]\nmargin_x_pct = 5\n'
-        'size_pct = 2.0\n[display]\nstartup_info_s = 0\n')
-    cfg = config.load(paths.config_file)
-    assert (cfg.display.font, cfg.display.bold, cfg.display.text_size_pct) == ("arvo", True, 4.5)
-    assert (cfg.overlay.margin_pct, cfg.overlay.corner_margin_pct) == (9, 3)
-    assert cfg.infocard.margin_pct == 5
-    config.save(cfg, paths.config_file)
-    text = paths.config_file.read_text()
-    assert "margin_x_pct" not in text and "startup_info_s" not in text
-    assert config.load(paths.config_file) == cfg
-
-
 def _make_cert(folder, name="frame.home.arpa", days=30):
     import subprocess
 
@@ -1011,9 +986,6 @@ def test_system_page_groups_and_automatic_cache_size(client, paths):
     assert "data-show-when=\"cache=on\"" in page and 'name="max_file_mb"' in page
     settings = client.get("/settings").text  # API and logs are cards of System (ADR 0073)
     assert 'href="/settings/api"' not in settings and 'href="/settings/logs"' not in settings
-    for old, card in (("/settings/api", "api"), ("/settings/logs", "logs")):
-        r = client.get(old, follow_redirects=False)
-        assert r.status_code == 308 and r.headers["location"] == f"/settings/system#{card}"
     client.post("/settings/system", headers=ORIGIN, data={
         "form": "cache", "cache": "on", "cache_size": "auto", "max_file_mb": "42"})
     assert config.load(paths.config_file).system.max_file_mb == 42
@@ -1171,14 +1143,6 @@ def test_the_uploads_source_cannot_be_deleted(client, paths):
     core.save_config(replace(cfg, sources=[s for s in cfg.sources if s.id != "uploads"]),
                      base=cfg)
     assert core.config().source(uploads.SOURCE_ID) == old
-    # deleted by an older version: back at the start, as at the first start
-    cfg = config.load(paths.config_file)
-    cfg.sources = [s for s in cfg.sources if s.id != "uploads"]
-    config.save(cfg, paths.config_file)
-    from pishow.server.core import Core
-
-    again = Core(paths).config().source(uploads.SOURCE_ID)
-    assert again is not None and again.enabled
 
 
 def test_gallery_source_settings_and_connection_test(client, paths, monkeypatch):
@@ -1490,7 +1454,9 @@ def test_favorite_and_hide(client, paths):
     assert r.status_code == 303 and r.headers["location"] == "/"
     r = client.post(f"/image/{image_id}/mark", headers=ORIGIN,
                     data={"mark": "hide", "back": "https://evil.example/"}, follow_redirects=False)
-    assert r.headers["location"] == f"/image/{image_id}"
+    assert r.headers["location"] == f"/image/{image_id}?msg=mark_hide"
+    assert "The frame no longer shows this picture." in client.get(r.headers["location"]).text
+    assert "msg_" not in client.get(f"/image/{image_id}?msg=evil").text
     assert client.post(f"/image/{image_id}/mark", headers=ORIGIN,
                        data={"mark": "x"}).status_code == 400
     # hidden: its path is a line of the word filter (ADR 0035), only once
@@ -1633,18 +1599,6 @@ def test_settings_backup_download_and_restore(client, paths):
     assert r.status_code == 303 and "backup_error=invalid_file" in r.headers["location"]
     assert "This is not a pishow settings backup file." in client.get(
         r.headers["location"]).text
-
-
-def test_pictures_hidden_before_go_into_the_word_filter(client, paths):
-    from pishow.server.core import Core
-
-    c = client.app.state.core
-    relpath = c.conn.execute("SELECT relpath FROM images").fetchone()[0]
-    c.conn.execute("UPDATE images SET hidden = 1")
-    c.conn.commit()
-    c2 = Core(paths)
-    assert relpath in c2.config().slideshow.exclude.splitlines()
-    assert c2.conn.execute("SELECT COUNT(*) FROM images WHERE hidden = 1").fetchone()[0] == 0
 
 
 def test_sources_are_sorted_by_name(client, paths):
@@ -1978,8 +1932,11 @@ def test_source_changes_are_logged(client, paths):
     page = client.get("/settings/system").text
     assert "Picture source “Fotos” works again." in page
     # an entry of an older release still reads well
-    logbook.record(c.conn, "order_changed", "info", order="newest")
-    assert "Slideshow order set to “Newest first”." in client.get("/settings/system").text
+    logbook.record(c.conn, "mode_ended", "info", mode="newest", reason="stopped")
+    logbook.record(c.conn, "update_ok", "ok", version="9.9.9")
+    logbook.record(c.conn, "unknown_kind", "info")
+    page = client.get("/settings/system").text
+    assert "9.9.9" in page and "unknown_kind" in page
 
 
 def test_hidden_pictures_page_handles_many_words(client, paths):

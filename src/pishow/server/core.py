@@ -56,11 +56,6 @@ class Core:
         uploads.seed(paths)
         self._cfg = config_mod.load(paths.config_file)
         self._cfg_mtime = self._mtime()
-        if self._cfg.source(uploads.SOURCE_ID) is None and config_mod.readable(
-                paths.config_file):  # deleted by an older version; never over a bad file
-            config_mod.save(uploads.keep_source(self._cfg, self._cfg, paths), paths.config_file)
-            self._cfg = config_mod.load(paths.config_file)
-            self._cfg_mtime = self._mtime()
         self.indexer = Indexer(paths, db.connect(paths.database))
         self.sync = SyncManager(paths, db.connect(paths.database), self.indexer,
                                 self.credentials, self.config)
@@ -90,7 +85,6 @@ class Core:
         self.login_locked_logged: dict[str, float] = {}  # one logbook line per window
         self.password_work = asyncio.Semaphore(2)
         self.upload_feedback: dict[str, list[dict[str, str]]] = {}
-        self._hidden_to_exclude()
 
     def _notify_settings(self) -> tuple[bool, str, list[str], str]:
         cfg = self.config()
@@ -164,7 +158,7 @@ class Core:
             if after_write is not None:
                 after_write()
         kept = {s.id for s in cfg.sources}
-        for src in old.sources if hasattr(self, "sync") else ():
+        for src in old.sources:
             if src.remote and src.id not in kept:  # a removed source takes its pictures along
                 if self.sync.current == src.id:
                     self.sync.cancel()
@@ -177,8 +171,8 @@ class Core:
                 log.warning("rclone config: %s", exc)
         if sources_changed or old.system.max_file_mb != cfg.system.max_file_mb:
             self.sync.request_rescan()
-        if hasattr(self, "queries") and (old.cards != cfg.cards or old.queries != cfg.queries
-                                         or old.system.language != cfg.system.language):
+        if (old.cards != cfg.cards or old.queries != cfg.queries
+                or old.system.language != cfg.system.language):
             for q in old.queries:  # another address: its old answer is not this one's
                 new = cfg.query(q.id)
                 if new is None or (new.url, new.headers) != (q.url, q.headers):
@@ -208,12 +202,10 @@ class Core:
             return False
         if hidden is not None and not self.config().is_address(row["source_id"]):
             self.set_hidden(row["relpath"], hidden)  # picture addresses stay exempt (ADR 0038)
-        sets = {"favorite": int(favorite)} if favorite is not None else {}
-        if not sets:
+        if favorite is None:
             return True
-        cur = self.conn.execute(
-            f"UPDATE images SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?",
-            (*sets.values(), image_id))
+        cur = self.conn.execute("UPDATE images SET favorite = ? WHERE id = ?",
+                                (int(favorite), image_id))
         if cur.rowcount:
             self.display("reload")
         return bool(cur.rowcount)
@@ -231,22 +223,6 @@ class Core:
             return
         self.save_config(replace(cfg, slideshow=replace(cfg.slideshow, exclude="\n".join(lines))),
                          base=cfg)
-
-    def _hidden_to_exclude(self) -> None:
-        """Pictures hidden with an older version: their paths go into the word filter."""
-        rows = self.conn.execute("SELECT relpath FROM images WHERE hidden = 1").fetchall()
-        if not rows:
-            return
-        cfg = self.config()
-        lines = [ln for ln in cfg.slideshow.exclude.splitlines() if ln.strip()]
-        known = {ln.strip().casefold() for ln in lines}
-        lines += [r["relpath"] for r in rows if r["relpath"].casefold() not in known]
-        cfg = replace(cfg, slideshow=replace(cfg.slideshow, exclude="\n".join(lines)))
-        with self._cfg_lock:
-            config_mod.save(cfg, self.paths.config_file)
-            self._cfg, self._cfg_mtime = cfg, self._mtime()
-        self.conn.execute("UPDATE images SET hidden = 0 WHERE hidden = 1")
-        self.conn.commit()
 
     def recent(self, limit: int) -> list[sqlite3.Row]:
         return self.conn.execute(

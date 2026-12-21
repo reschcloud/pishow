@@ -4,6 +4,7 @@
 {% block content %}
 {{ m.back('/', t('nav_live')) }}
 <section class="card detail">
+  {% if message %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_' ~ message) }}</span></p>{% endif %}
   <h1>{{ heading }}</h1>
   <a class="detail-img" href="/api/v1/images/{{ image.id }}/original" target="_blank" rel="noopener" aria-label="{{ t('original_open') }}"><img src="/api/v1/images/{{ image.id }}/preview" alt="{{ heading }}"></a>
   <dl class="meta">{% for k, v in meta %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>

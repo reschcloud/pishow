@@ -38,12 +38,12 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from PIL import Image
 
-from pishow import imaging, stats, usb
-from pishow.config import GALLERY_TYPES, Config, Source
+from pishow import credentials, imaging, stats, usb
+from pishow.config import GALLERY_TYPES, Config, Source, System
 from pishow.paths import Paths
 
 log = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ AUTO_SHARE = 0.5  # automatic limit: at most half of the card …
 AUTO_SHARE_DRIVE = 0.9  # … or 90 % of a drive of its own …
 RESERVE_BYTES = 1024**3  # … and 1 GB stays free
 KEEP_NEWEST = 2  # the shown and the next picture
-THUMB_PX = 480
+THUMB_PX = 480  # the thumbnail of the web pages (indexer.PREVIEW_PX["t"])
 # Originals wait in memory, not on the card, while they are scaled (ADR 0069): the card
 # gets only the copy in screen size. A file larger than this, or too little free memory,
 # falls back to the card.
@@ -86,11 +86,12 @@ class ListingError(Exception):
     pass
 
 
-def is_cached_source(src: Source | None) -> bool:
+def is_cached_source(src: Source | None) -> TypeGuard[Source]:
     return src is not None and src.type in CACHED_TYPES
 
 
-def _now_iso() -> str:
+def now_iso() -> str:
+    """The time now in UTC, to the second (the format of the time columns)."""
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
@@ -322,7 +323,7 @@ def remember_screen(paths: Paths, size: tuple[int, int]) -> None:
         os.replace(tmp, target)
 
 
-DEFAULT_JPEG_QUALITY = 90
+DEFAULT_JPEG_QUALITY = System.cache_jpeg_quality  # the setting's default
 
 
 def cached_for_value(screen: tuple[int, int], scale: bool, quality: int) -> str:
@@ -361,7 +362,7 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
     if it was made for a smaller screen or other cache settings (ADR 0021, 0041). Raises
     FetchError. Local pictures are returned as they are. ``screen``: the display's size;
     None: the last one it reported."""
-    from pishow.indexer import META_REV, preview_path
+    from pishow.indexer import META_REV
 
     screen = screen or screen_size(paths)
     path = Path(row["path"])
@@ -378,14 +379,13 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
         return _fetch_address(conn, paths, cfg, row, src, screen)
     if row["size"] > max_bytes:
         raise FetchError("larger than the limit", offline=False)
-    if row["cached_at"] and path.is_file() and fits(_get(row, "cached_for"), screen,
+    if row["cached_at"] and path.is_file() and fits(row["cached_for"], screen,
                                                     cfg.system.cache_scale,
                                                     cfg.system.cache_jpeg_quality) \
             and row["meta_rev"] >= META_REV:
         return path
     if not is_cached_source(src):
         raise FetchError("source removed", offline=False)
-    assert src is not None
     path = root(cfg, paths) / src.id / row["relpath"]  # the drive may have changed
     with _lock(path):  # two requests for one picture in this process load it once
         now = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND path = ?",
@@ -416,18 +416,7 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
             if row["meta_rev"] < META_REV:  # XMP and IPTC only exist in the original
                 status, fields = read_fields(src, original)
                 fields["meta_rev"] = META_REV
-            made_for: str | None = cached_for_value(screen, cfg.system.cache_scale,
-                                                    cfg.system.cache_jpeg_quality)
-            if not cfg.system.cache_scale:
-                store(original, path)  # store the original unchanged
-            else:
-                try:
-                    imaging.scale_for_screen(original, path, screen,
-                                             quality=cfg.system.cache_jpeg_quality)
-                except Exception as exc:  # keep the original: the display can still try it
-                    log.warning("cannot scale %s: %s", row["relpath"], exc)
-                    store(original, path)
-                    made_for = None
+            made_for = _keep(original, path, screen, cfg, row["relpath"])
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
@@ -435,15 +424,42 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
         stats.record_load(conn, src.id, loaded - began, time.monotonic() - loaded, size, True)
         fields.update(status=status, cached_at=time.time(), path=str(path),
                       cached_for=made_for, cached_bytes=path.stat().st_size)
-        sets = ", ".join(f"{c} = :{c}" for c in fields)
-        conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**fields, "id": row["id"]})
+        _update(conn, row["id"], fields)
     if status == "ok":  # the thumbnail of the web pages, from the new file
-        try:
-            imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
-        except Exception as exc:
-            log.warning("preview of %s failed: %s", path, exc)
+        _thumbnail(paths, row["id"], path)
     trim(cfg, paths, conn)
     return path
+
+
+def _keep(original: Path, path: Path, screen: tuple[int, int], cfg: Config,
+          what: str) -> str | None:
+    """Put a loaded original into the cache at ``path``: scaled to the screen, or
+    unchanged (``system.cache_scale`` off or the picture cannot be scaled). Returns the
+    ``cached_for`` value: what the copy was made for (None: the original)."""
+    if not cfg.system.cache_scale:
+        store(original, path)
+        return cached_for_value(screen, False, cfg.system.cache_jpeg_quality)
+    try:
+        imaging.scale_for_screen(original, path, screen, quality=cfg.system.cache_jpeg_quality)
+    except Exception as exc:  # keep the original: the display can still try it
+        log.warning("cannot scale %s: %s", what, exc)
+        store(original, path)
+        return None
+    return cached_for_value(screen, True, cfg.system.cache_jpeg_quality)
+
+
+def _update(conn: sqlite3.Connection, image_id: int, fields: dict[str, Any]) -> None:
+    sets = ", ".join(f"{c} = :{c}" for c in fields)
+    conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**fields, "id": image_id})
+
+
+def _thumbnail(paths: Paths, image_id: int, path: Path) -> None:
+    from pishow.indexer import preview_path
+
+    try:
+        imaging.make_preview(path, preview_path(paths, image_id, "t"), THUMB_PX)
+    except Exception as exc:
+        log.warning("preview of %s failed: %s", path, exc)
 
 
 # what the address answered last, per cached file: ETag, date and hash of the content
@@ -461,7 +477,7 @@ def ensure_address_row(conn: sqlite3.Connection, paths: Paths, cfg: Config,
         if r["relpath"] != URL_FILE:
             forget(conn, paths, r["id"], r["path"])
     if not any(r["relpath"] == URL_FILE for r in rows):
-        now = _now_iso()
+        now = now_iso()
         conn.execute(
             "INSERT INTO images (source_id, path, relpath, size, mtime, status, indexed_at, "
             "scan, meta_rev, remote, cached_at, added_at) "
@@ -489,7 +505,7 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         if not usable:  # load it whole
             answer.clear()
         answer["url"] = src.url
-        password = download._source_password(src.id, paths) if src.user else ""
+        password = credentials.source_password(src.id, paths) if src.user else ""
         began = time.monotonic()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -510,18 +526,7 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         try:
             st = original.stat()
             status, fields = read_fields(src, original, st)
-            made_for: str | None = cached_for_value(screen, cfg.system.cache_scale,
-                                                    cfg.system.cache_jpeg_quality)
-            if not cfg.system.cache_scale:
-                store(original, path)
-            else:
-                try:
-                    imaging.scale_for_screen(original, path, screen,
-                                             quality=cfg.system.cache_jpeg_quality)
-                except Exception as exc:
-                    log.warning("cannot scale the picture of %s: %s", src.id, exc)
-                    store(original, path)
-                    made_for = None
+            made_for = _keep(original, path, screen, cfg, f"the picture of {src.id}")
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
@@ -531,24 +536,13 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
         fields.update(status=status, meta_rev=META_REV, size=st.st_size, mtime=st.st_mtime,
                       cached_at=time.time(), path=str(path), cached_for=made_for,
                       cached_bytes=path.stat().st_size)
-        sets = ", ".join(f"{c} = :{c}" for c in fields)
-        conn.execute(f"UPDATE images SET {sets} WHERE id = :id", {**fields, "id": row["id"]})
+        _update(conn, row["id"], fields)
     for kind in PREVIEW_PX:  # the previews show the new picture
         preview_path(paths, row["id"], kind).unlink(missing_ok=True)
     if status == "ok":
-        try:
-            imaging.make_preview(path, preview_path(paths, row["id"], "t"), THUMB_PX)
-        except Exception as exc:
-            log.warning("preview of %s failed: %s", path, exc)
+        _thumbnail(paths, row["id"], path)
     trim(cfg, paths, conn)
     return path
-
-
-def _get(row: Any, key: str) -> Any:
-    try:
-        return row[key]
-    except (IndexError, KeyError):
-        return None
 
 
 _locks: dict[str, threading.Lock] = {}
@@ -810,7 +804,7 @@ def apply_listing(conn: sqlite3.Connection, paths: Paths, src: Source,
         "SELECT id, relpath, path, size, mtime, remote, cached_at FROM images "
         "WHERE source_id = ?", (src.id,))}
     listed: set[str] = set()
-    now = _now_iso()
+    now = now_iso()
     conn.execute("BEGIN")
     try:
         for rel, size, mtime in entries:

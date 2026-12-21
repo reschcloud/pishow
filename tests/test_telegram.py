@@ -75,3 +75,28 @@ def test_uploads_do_nothing_while_telegram_is_off(paths):
                               lambda: (False, TOKEN, ["42"], "frame"),
                               lambda *a: ("", ""), opener=opener)
     assert uploader.poll_once() == 0
+
+
+def test_uploads_keep_a_photo_whose_download_failed(paths):
+    updates = [{"update_id": 20, "message": {"chat": {"id": 42}, "photo": [{"file_id": "p"}]}}]
+    tries = []
+
+    def opener(request, timeout):
+        url = request.full_url
+        if "/getUpdates" in url:
+            tries.append(url)
+            return Response(json.dumps({"ok": True, "result": updates}).encode())
+        if "/getFile?" in url:
+            return Response(json.dumps(
+                {"ok": True, "result": {"file_path": "photos/p.jpg"}}).encode())
+        raise OSError("network down")
+
+    state = paths.data_dir / "telegram.json"
+    uploader = notify.Uploads(state, lambda: (True, TOKEN, ["42"], "frame"),
+                              lambda *a: ("x", ""), opener=opener)
+    for _ in range(notify.UPLOAD_TRIES - 1):
+        assert uploader.poll_once() == 0
+        assert uploader.offset is None  # asked again at the next poll
+    assert uploader.poll_once() == 0
+    assert uploader.offset == 20  # given up: later photos must not wait forever
+    assert len(tries) == notify.UPLOAD_TRIES

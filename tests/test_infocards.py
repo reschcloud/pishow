@@ -263,7 +263,7 @@ def test_settings_pages_for_queries_and_cards(client, paths):  # noqa: F811
         "id": "owm", "url": "https://api.example/w?appid={{ secret }}", "headers": "",
         "password": "my-key", "interval_min": "30", "verify_tls": "on",
         "values": "temp = {{ value_json.main.temp | round(0) | int }}"})
-    assert r.status_code == 303 and r.headers["location"] == "/settings/queries/owm?saved=1"
+    assert r.status_code == 303 and r.headers["location"] == "/settings/queries/owm?msg=saved"
     assert "my-key" not in paths.config_file.read_text()
     assert CredentialStore(paths.credentials_file).load().query_secrets == {"owm": "my-key"}
     r = client.post("/settings/queries/owm/test", headers=ORIGIN)
@@ -372,7 +372,8 @@ def test_an_example_adds_the_query_and_its_card_in_one_step(client, paths):  # n
     r = client.post("/settings/queries/new?example=open_meteo", headers=ORIGIN, data=data,
                     follow_redirects=False)
     assert r.status_code == 303
-    assert r.headers["location"] == "/settings/queries/wetter?saved=1&card=weather-from-open-meteo"
+    assert r.headers["location"] == (
+        "/settings/queries/wetter?msg=saved&card=weather-from-open-meteo")
     cfg = config.load(paths.config_file)
     card = cfg.card("weather-from-open-meteo")
     assert [q.id for q in cfg.queries] == ["wetter"] and card is not None
@@ -383,7 +384,7 @@ def test_an_example_adds_the_query_and_its_card_in_one_step(client, paths):  # n
     # without the switch only the query is added
     r = client.post("/settings/queries/new?example=open_meteo", headers=ORIGIN,
                     data={**data, "id": "weather", "with_card": ""}, follow_redirects=False)
-    assert r.headers["location"] == "/settings/queries/weather?saved=1"
+    assert r.headers["location"] == "/settings/queries/weather?msg=saved"
     assert len(config.load(paths.config_file).cards) == 1
 
 
@@ -403,3 +404,23 @@ def test_any_error_of_an_address_template_is_a_result_not_a_crash():
     q = config.Query(id="t", url="https://x/?t={{ now() + 3600 }}")
     r = queries.fetch(q, "", "en", answer())
     assert not r.ok and r.error == "template: TypeError"
+
+
+def test_card_file_lives_in_memory(tmp_path):
+    from pishow import cache
+
+    old = tmp_path / infocards.CARD_FILE
+    old.write_text('{"card": "w", "text": "old", "written": 0}')
+    infocards.write(tmp_path, "w", "# new")
+    ram = cache.ram_folder()
+    assert ram is not None and infocards.path(tmp_path) == ram / infocards.CARD_FILE
+    assert not old.exists()  # the copy on the card must not answer any more
+    assert infocards.read(tmp_path)["text"] == "# new"
+
+
+def test_too_long_qr_text_draws_no_code():
+    pytest.importorskip("segno")
+    from pishow.display.render import qr_image
+
+    assert qr_image("x" * 5000, 200) is None
+    assert qr_image("https://example.invalid", 200) is not None

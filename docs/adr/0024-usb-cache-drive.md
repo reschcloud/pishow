@@ -1,6 +1,6 @@
 # 0024 – A USB drive becomes the cache drive in the web interface: erased, ext4, mounted by label
 
-- Status: accepted
+- Status: accepted; the sudoers rule also allows `pishow-usb mount` (used by 0036)
 - Date: 2026-12-17
 
 ## Context

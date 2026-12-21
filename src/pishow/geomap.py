@@ -228,7 +228,7 @@ def _base(code: str, part: int, side: int
 
 
 def country_map(lat: float, lon: float, side: int, hint: str = "",
-                opacity_pct: int = 100, shapes: Shapes | None = None) -> Image.Image | None:
+                shapes: Shapes | None = None) -> Image.Image | None:
     """The map tile (RGBA) of the country at ``lat``/``lon`` with a dot on the point, at
     most ``side`` pixels on its longer side. None: no country there (sea, no GPS)."""
     if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
@@ -259,7 +259,4 @@ def country_map(lat: float, lon: float, side: int, hint: str = "",
     at = (min(max(0, round(x - d / 2)), tile.width - d), min(max(0, round(y - d / 2)),
                                                            tile.height - d))
     tile.alpha_composite(dot, (max(0, at[0]), max(0, at[1])))
-    if opacity_pct < 100:
-        alpha = tile.getchannel("A").point(lambda v: round(v * max(0, opacity_pct) / 100))
-        tile.putalpha(alpha)
     return tile

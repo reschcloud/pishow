@@ -23,8 +23,7 @@ from pishow import config as config_mod
 from pishow import i18n, infocards, queries
 from pishow.config import Card, InfoCard, Query
 from pishow.server import forms
-from pishow.server.common import core, language, render, require
-from pishow.server.web import _need, _redirect, _slug
+from pishow.server.common import core, language, need, redirect, render, require, slugify
 
 CARD_FIELDS = ["name", "enabled", "text"]  # the schedules are on /settings/cards (ADR 0072)
 QUERY_FIELDS = ["url", "headers", "password", "interval_min", "verify_tls", "values"]
@@ -115,7 +114,7 @@ def _preview(c: Any, cfg: Any, text: str) -> tuple[Any, str]:
 
 
 async def cards_page(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -130,7 +129,7 @@ async def cards_page(request: Request) -> Response:
             corner, errors = forms.parse(form, InfoCard, CORNER_FIELDS, cfg.infocard)
             if not errors:
                 await run_in_threadpool(c.save_config, replace(cfg, infocard=corner), base=cfg)
-                return _redirect("/settings/cards?msg=saved#corner")
+                return redirect("/settings/cards?msg=saved#corner")
         elif what == "schedule":  # the schedules of all cards in one form (ADR 0072)
             field = next(f for f in fields(Card) if f.name == "schedule")
             cards = []
@@ -140,14 +139,14 @@ async def cards_page(request: Request) -> Response:
                     cards.append(card)
                     continue
                 try:
-                    week = config_mod._coerce(field, str(form[name]), name)
+                    week = config_mod.coerce(field, str(form[name]), name)
                 except config_mod.ConfigError as exc:
                     schedule_errors[name] = exc.message
                     week = str(form[name])
                 cards.append(replace(card, schedule=week))
             if not schedule_errors:
                 await run_in_threadpool(c.save_config, replace(cfg, cards=cards), base=cfg)
-                return _redirect("/settings/cards?msg=schedule_saved#schedule")
+                return redirect("/settings/cards?msg=schedule_saved#schedule")
         elif what == "move":
             cards = list(cfg.cards)
             index = next((i for i, x in enumerate(cards) if x.id == form.get("id")), None)
@@ -157,7 +156,7 @@ async def cards_page(request: Request) -> Response:
             if 0 <= other < len(cards):
                 cards[index], cards[other] = cards[other], cards[index]
                 await run_in_threadpool(c.save_config, replace(cfg, cards=cards), base=cfg)
-            return _redirect("/settings/cards?msg=order_saved")
+            return redirect("/settings/cards?msg=order_saved")
         else:
             raise HTTPException(400)
     active = infocards.active_card(cfg)
@@ -181,7 +180,7 @@ async def cards_page(request: Request) -> Response:
 
 
 async def card_edit(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -202,7 +201,7 @@ async def card_edit(request: Request) -> Response:
         if not errors:
             others = {x.id for x in cfg.cards if x.id != card.id}
             if not card_id:
-                updated.id = _slug(updated.name, others)
+                updated.id = slugify(updated.name, others)
             try:
                 config_mod.validate_card(updated, others)
             except config_mod.ConfigError as exc:
@@ -212,7 +211,7 @@ async def card_edit(request: Request) -> Response:
             if not card_id:
                 cards.append(updated)
             await run_in_threadpool(c.save_config, replace(cfg, cards=cards), base=cfg)
-            return _redirect(f"/settings/cards/{updated.id}?saved=1")
+            return redirect(f"/settings/cards/{updated.id}?msg=saved")
         card = updated
     fields_ = forms.section_fields(card, CARD_FIELDS)
     for f in fields_:
@@ -222,7 +221,7 @@ async def card_edit(request: Request) -> Response:
         preview, preview_error = await run_in_threadpool(_preview, c, cfg, card.text)
     active = infocards.active_card(cfg)
     return render(request, "card.html", card=card, fields=fields_, is_new=not card_id,
-                  saved=request.query_params.get("saved") == "1",
+                  saved=request.query_params.get("msg") == "saved",
                   template_error=template_error, preview=preview,
                   preview_error=preview_error, values=_values(c, cfg),
                   on_now=bool(card_id) and active is not None and active.id == card.id,
@@ -238,7 +237,7 @@ async def card_delete(request: Request) -> Response:
         raise HTTPException(404)
     await run_in_threadpool(
         c.save_config, replace(cfg, cards=[x for x in cfg.cards if x.id != card.id]), base=cfg)
-    return _redirect("/settings/cards?msg=card_deleted")
+    return redirect("/settings/cards?msg=card_deleted")
 
 
 async def queries_help(request: Request) -> Response:
@@ -248,7 +247,7 @@ async def queries_help(request: Request) -> Response:
 
 
 async def query_edit(request: Request) -> Response:
-    if (r := _need(request, "admin")) is not None:
+    if (r := need(request, "admin")) is not None:
         return r
     c = core(request)
     cfg = c.config()
@@ -284,13 +283,13 @@ async def query_edit(request: Request) -> Response:
             cards, card_id = cfg.cards, ""
             if example and with_card:  # the query and its card in one step
                 card = example_card(language(request), example, updated.id)
-                card.id = card_id = _slug(card.name, {x.id for x in cfg.cards})
+                card.id = card_id = slugify(card.name, {x.id for x in cfg.cards})
                 cards = [*cfg.cards, card]
             store = partial(c.credentials.set_query_secret, updated.id, secret)
             await run_in_threadpool(c.save_config,
                                     replace(cfg, queries=new_queries, cards=cards), base=cfg,
                                     after_write=store if secret else None)
-            return _redirect(f"/settings/queries/{updated.id}?saved=1"
+            return redirect(f"/settings/queries/{updated.id}?msg=saved"
                              + (f"&card={card_id}" if card_id else ""))
         query = updated
     fields_ = forms.section_fields(query, names)
@@ -301,7 +300,7 @@ async def query_edit(request: Request) -> Response:
     used_by = [x for x in cfg.cards if query.id in queries.used_names(x.text)] if query_id \
         else []
     return render(request, "query.html", query=query, fields=fields_, is_new=not query_id,
-                  saved=request.query_params.get("saved") == "1",
+                  saved=request.query_params.get("msg") == "saved",
                   tested=request.query_params.get("tested") == "1",
                   has_secret=bool(query_id) and query.id in c.credentials.load().query_secrets,
                   last=last, paths=paths, cut=cut, used_by=used_by, examples=EXAMPLES,
@@ -325,13 +324,13 @@ async def query_action(request: Request) -> Response:
     action = request.path_params["action"]
     if action == "test":
         await run_in_threadpool(c.queries.ask, query)
-        return _redirect(f"/settings/queries/{query.id}?tested=1#answer")
+        return redirect(f"/settings/queries/{query.id}?tested=1#answer")
     if action == "delete":
         await run_in_threadpool(
             c.save_config, replace(cfg, queries=[q for q in cfg.queries if q.id != query.id]),
             base=cfg, after_write=partial(c.credentials.set_query_secret, query.id, None))
         c.queries.forget(query.id)
-        return _redirect("/settings/cards?msg=query_deleted#queries")
+        return redirect("/settings/cards?msg=query_deleted#queries")
     raise HTTPException(404)
 
 

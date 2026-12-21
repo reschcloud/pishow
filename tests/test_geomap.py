@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-from pishow import config, geomap
+from pishow import geomap
 
 
 def test_point_on_land_gets_its_country_and_part():
@@ -39,27 +39,7 @@ def test_map_tile_has_the_size_and_a_dot():
     reds = [p for p in tile.getdata() if p[3] > 200 and p[0] > 200 and p[1] < 100]
     assert reds  # the red dot
     assert tile.getpixel((0, 0))[3] == 0  # transparent outside the country
-    faint = geomap.country_map(48.2, 16.37, 120, "AT", opacity_pct=50)
-    assert max(p[3] for p in faint.getdata()) <= 128
     assert geomap.country_map(0, 0, 120) is None and geomap.country_map(95, 0, 120) is None
-
-
-def test_old_qr_settings_move_to_the_corner(tmp_path):
-    path = tmp_path / "config.toml"
-    path.write_text('[overlay]\nposition = "top-right"\nqr = true\nqr_position = "top-left"\n'
-                    'qr_size_pct = 20\nqr_opacity_pct = 70\nqr_margin_x_pct = 4\n'
-                    'qr_text = "https://example.org/"\n', encoding="utf-8")
-    ov = config.load(path).overlay
-    assert (ov.corner, ov.corner_size_pct, ov.corner_opacity_pct) == ("qr", 20, 70)
-    assert ov.corner_margin_pct == 4 and ov.qr_text == "https://example.org/"
-    path.write_text("[overlay]\nqr = false\n", encoding="utf-8")
-    assert config.load(path).overlay.corner == "off"  # it showed nothing: no surprise
-    path.write_text("", encoding="utf-8")
-    assert config.load(path).overlay.corner == "map"  # a new frame shows the map
-    saved = config.Config()
-    config.save(saved, path)
-    text = path.read_text(encoding="utf-8")
-    assert "qr_position" not in text and "\nposition" not in text
 
 
 def test_a_small_island_does_not_join_far_groups():

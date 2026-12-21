@@ -1,6 +1,6 @@
 # 0035 – Hide a picture by putting its path into the word filter
 
-- Status: accepted, extended by 0038
+- Status: accepted, extended by 0038; conversion of hidden pictures at the start superseded by 0080
 - Date: 2026-12-18
 
 ## Context

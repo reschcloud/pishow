@@ -1,6 +1,6 @@
 # 0021 – Cached pictures are scaled to the screen, and each picture shows at least 15 s
 
-- Status: accepted; scaling and JPEG quality are settings by 0041
+- Status: accepted; scaling and JPEG quality are settings by 0041; conversion of shorter display times superseded by 0080
 - Date: 2026-12-17
 
 ## Context

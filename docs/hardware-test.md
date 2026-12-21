@@ -107,5 +107,13 @@ version and the result. A model that failed is not listed; its failure goes into
       WLAN of a WebDAV server: one ❌ after the next sync, one ✅ when it is back. After a
       self-update: one ✅ "Updated to pishow X.Y.Z".
 - [ ] SD card with less than 300 MB free: "Update now" says so (no error 500).
+- [ ] Time limits of root helpers: `sudo -n sleep 100 & sleep 1; kill $!; wait` as the
+      user pishow ends at once (the timeouts of `system.py`, `wifi.py` and `usb.py` rely
+      on it). If it hangs, note it in `docs/backlog.md`.
+- [ ] Setup network with 3 saved networks that are all out of reach: the setup network
+      stays up, `journalctl -u pishow-wifi` shows no "timeout" kill of the unit, and the
+      retry every 10 minutes takes it down only for the time of the attempts.
+- [ ] USB cache drive: press "Mount" twice quickly while the stick is plugged in but not
+      mounted: one fsck runs, the second request answers "busy".
 - [ ] Uninstall: program and services gone; with "keep", `/etc/pishow` and
       `/var/lib/pishow` are still there.

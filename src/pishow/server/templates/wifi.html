@@ -56,7 +56,7 @@
     {% if st.ap.active %}<p class="help">{{ t('wifi_scan_ap_help') }}</p>{% endif %}
   </div>
   <div class="field" data-show-when="ssid=">
-    <div class="label-row"><label for="ssid_other">{{ t('wifi_other_name') }}</label>{{ m.info(t('wifi_other_help'), 'wifi') }}</div>
+    <div class="label-row"><label for="ssid_other">{{ t('wifi_other') }}</label>{{ m.info(t('wifi_other_help'), 'wifi') }}</div>
     <input id="ssid_other" name="ssid_other" type="text" maxlength="32" value="{{ entered.ssid_other }}" spellcheck="false" {{ no_pm_input }}>
   </div>
   <div class="field">

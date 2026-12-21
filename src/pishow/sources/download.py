@@ -81,20 +81,30 @@ def fetch(url: str, dest_dir: Path, max_bytes: int | None) -> tuple[Path, str, s
         raise DownloadError(f"HTTP {exc.code}") from exc
     except (urllib.error.URLError, OSError) as exc:
         raise DownloadError(str(getattr(exc, "reason", exc))) from exc
+    tmp, _size = _save(response, dest_dir, max_bytes, "library_full")
+    kind = response.headers.get_content_type()
+    return tmp, kind, _filename(response.headers, response.url)
+
+
+def _save(response: Any, dest_dir: Path, limit: int | None, too_big: str,
+          digest: Any = None) -> tuple[Path, int]:
+    """Write the answer into a ``.part`` file of its own in ``dest_dir`` (removed when
+    anything fails); more than ``limit`` bytes raise DownloadError(too_big)."""
     fd, tmp = tempfile.mkstemp(dir=dest_dir, prefix=".download-", suffix=".part")
     size = 0
     try:
         with response, os.fdopen(fd, "wb") as out:
             while chunk := response.read(CHUNK):
                 size += len(chunk)
-                if max_bytes is not None and size > max_bytes:
-                    raise DownloadError("library_full")
+                if limit is not None and size > limit:
+                    raise DownloadError(too_big)
+                if digest is not None:
+                    digest.update(chunk)
                 out.write(chunk)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
-    kind = response.headers.get_content_type()
-    return Path(tmp), kind, _filename(response.headers, response.url)
+    return Path(tmp), size
 
 
 def _safe_member(name: str) -> str | None:
@@ -347,19 +357,7 @@ def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
         response.close()
         raise DownloadError(f"the address delivers {kind}, not a picture")
     digest = hashlib.sha256()
-    fd, tmp = tempfile.mkstemp(dir=dest, prefix=".download-", suffix=".part")
-    size = 0
-    try:
-        with response, os.fdopen(fd, "wb") as out:
-            while chunk := response.read(CHUNK):
-                size += len(chunk)
-                if size > max_file:
-                    raise DownloadError("larger than the limit")
-                digest.update(chunk)
-                out.write(chunk)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    tmp, size = _save(response, dest, max_file, "larger than the limit", digest)
     try:  # the content type can lie (error pages): check that Pillow knows the content
         with Image.open(tmp) as img:
             img.size  # noqa: B018
@@ -378,17 +376,6 @@ def fetch_image(url: str, dest: Path, state: dict[str, Any], max_file: int,
     os.utime(tmp, (changed, changed))
     os.replace(tmp, target)
     return target
-
-
-def _source_password(source_id: str, paths: Any = None) -> str:
-    """The password of a source, read where it is used so that it is never passed on."""
-    if not source_id:
-        return ""
-    from pishow.credentials import CredentialStore
-    from pishow.paths import default_paths
-
-    file = (paths or default_paths()).credentials_file
-    return CredentialStore(file).load().source_passwords.get(source_id, "")
 
 
 def test_image(url: str, user: str = "", password: str = "", verify_tls: bool = True,

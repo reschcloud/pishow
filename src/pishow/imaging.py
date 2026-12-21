@@ -19,6 +19,8 @@ from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageOps
 
+from pishow import config as config_mod
+
 log = logging.getLogger(__name__)
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
@@ -133,14 +135,7 @@ def _blurred_background(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     return Image.eval(bg, lambda v: int(v * 0.55))
 
 
-SQUARE_TOLERANCE = 0.05  # sides that differ by at most 5 % make a square picture
-
-
-def shape(width: int, height: int) -> str:
-    """"landscape", "portrait" or "square" (ADR 0065)."""
-    if abs(width - height) <= SQUARE_TOLERANCE * max(width, height):
-        return "square"
-    return "landscape" if width > height else "portrait"
+shape = config_mod.shape  # "landscape", "portrait" or "square" (ADR 0065)
 
 
 def compose(img: Image.Image, size: tuple[int, int], fit: str) -> Image.Image:
