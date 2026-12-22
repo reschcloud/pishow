@@ -2209,3 +2209,12 @@ def test_a_locked_client_writes_one_logbook_line(client, paths, monkeypatch):
     kinds = [r[0] for r in conn.execute("SELECT kind FROM events")]
     assert kinds.count("login_failed") == web.LOGIN_MAX_FAILURES
     assert kinds.count("login_locked") == 1
+
+
+def test_less_tested_source_types_are_marked_beta(client):
+    login(client)
+    page = client.get("/settings/sources").text
+    assert page.count('class="beta"') == len(config.BETA_TYPES)  # in the type choice
+    assert 'class="beta"' in client.get("/settings/sources/new?type=immich").text
+    assert 'class="beta"' not in client.get("/settings/sources/new?type=webdav").text
+

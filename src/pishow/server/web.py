@@ -219,13 +219,13 @@ async def uploads_remove(request: Request) -> Response:
     return redirect(f"{UPLOADS_URL}?none=1&page={page}#gallery")
 
 
-async def _receive_uploads(request: Request) -> Response | list[dict[str, str]]:
-    """Store an upload form and redirect to the result (no new upload on reload), or
-    return the rejected files when nothing was stored."""
+async def _receive_uploads(request: Request) -> Response:
+    """Store an upload form and redirect to the result (no new upload on reload; app.js
+    sends the form itself for its progress and follows the redirect)."""
     c = core(request)
     saved, rejected = await receive_uploads(request)
-    if not saved:
-        return rejected
+    if not saved and not rejected:
+        rejected = [{"name": "", "error": "none"}]
     url = f"{UPLOADS_URL}?uploaded={len(saved)}"
     if rejected:
         key = new_token()
@@ -703,11 +703,7 @@ async def source_edit(request: Request) -> Response:
     upload_post = is_uploads and request.method == "POST" and request.headers.get(
         "content-type", "").startswith("multipart/form-data")
     if upload_post:
-        result = await _receive_uploads(request)
-        if isinstance(result, Response):
-            return result
-        rejected = result or [{"name": "", "error": "none"}]
-        cfg = c.config()
+        return await _receive_uploads(request)
     if source_id:
         existing = cfg.source(source_id)
         if existing is None and is_uploads:  # deleted, or nothing uploaded yet

@@ -679,6 +679,44 @@
       input.files = event.dataTransfer.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    // progress "3 of 10 uploaded": the form goes in one request; the bytes sent tell
+    // which files are through. The server answers with a redirect to the result.
+    var progress = form.querySelector("[data-upload-progress]");
+    if (!progress || !window.FormData) return;
+    form.addEventListener("submit", function (event) {
+      if (event.defaultPrevented || !input.files.length) return;
+      event.preventDefault();
+      var files = Array.prototype.slice.call(input.files), sum = 0;
+      var ends = files.map(function (f) { sum += f.size; return sum; });
+      var show = function (done) {
+        progress.textContent = progress.getAttribute("data-upload-progress")
+          .replace("{n}", done).replace("{total}", files.length);
+        progress.hidden = false;
+      };
+      var failed = function () {
+        progress.hidden = true;
+        unbusyAll();
+        toast(T.failed);
+      };
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", form.action);
+      xhr.upload.addEventListener("progress", function (e) {
+        if (!e.lengthComputable) return;
+        var sent = e.loaded / e.total * sum;  // the form adds a little to each file
+        show(ends.filter(function (end) { return end <= sent; }).length);
+      });
+      xhr.upload.addEventListener("load", function () { show(files.length); });
+      xhr.addEventListener("load", function () {
+        if (xhr.status < 400 && xhr.responseURL && xhr.responseURL !== form.action) {
+          location.assign(xhr.responseURL);
+        } else {
+          failed();
+        }
+      });
+      xhr.addEventListener("error", failed);
+      show(0);
+      xhr.send(new FormData(form));
+    });
   });
 
   // secrets are blurred until clicked (or focused: CSS, also without JavaScript)
@@ -1382,7 +1420,17 @@
         return input && +input.value > 0;
       });
       var pool = active.filter(function (r) { return every.indexOf(r) < 0; });
-      if (!pool.length) { pool = active; every = []; }
+      var fallback = !pool.length;  // only "every N" sources: they mix like the others
+      if (fallback) { pool = active; every = []; }
+      // only one of weight and "every N" counts for a source: the other one is grey
+      // (a disabled slider is not sent; the server keeps its weight)
+      rows.forEach(function (r) {
+        var slider = r.querySelector("[data-weight]"), input = r.querySelector("[data-every]");
+        var everyOn = !!input && +input.value > 0;
+        slider.disabled = everyOn && !fallback;
+        slider.closest("label").classList.toggle("inactive", everyOn && !fallback);
+        if (input) input.closest("label").classList.toggle("inactive", everyOn && fallback);
+      });
       var base = function (r) {
         if (!weighted) return +r.getAttribute("data-count");
         var slider = r.querySelector("[data-weight]");

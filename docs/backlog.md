@@ -5,9 +5,6 @@ go into an ADR.
 
 ## Next
 
-- [ ] **Next release:** mark the source types SMB, Immich and PhotoPrism as "Beta" in the
-      web interface (type choice and source pages), in both locales.
-
 - [ ] **Important: SD card wear – measure after 0.20.2.** A frame in use showed Ø 951 MB
       written per hour (22.3 GB in 24 h). 0.20.2 keeps originals and the live view copy
       in memory and stops the scan from rewriting the table (ADR 0069). Check on the Pi

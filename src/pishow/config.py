@@ -48,6 +48,8 @@ GALLERY_TYPES = ("immich", "photoprism")
 # public lists of webcams; the sync reads the list, the display loads each picture fresh
 # shortly before its turn (ADR 0081)
 WEBCAM_TYPES = ("webcams",)
+# marked "Beta" in the web interface: tested less than the others
+BETA_TYPES = ("smb", "immich", "photoprism")
 WEBCAM_DIRECTORIES = ("fotowebcam", "vegvesen", "digitraffic", "hpwren", "nps", "windy",
                       "trafikverket", "chmi", "meteogalicia", "opendatahub", "arso")
 WEBCAM_MIN_INTERVAL_MIN = 60  # the list changes rarely; its servers are not ours

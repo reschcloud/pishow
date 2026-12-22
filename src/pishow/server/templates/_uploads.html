@@ -8,6 +8,7 @@
   <h2>{{ t('upload') }} {{ m.info(t('upload_help', n=max_files, mb=upload_mb), 'sources') }}</h2>
   <div class="field"><label for="files">{{ t('upload_files') }}</label><input id="files" name="files" type="file" multiple accept="image/*,.heic,.heif" required {{ no_pm_input }}></div>
   <div class="actions"><button type="submit" class="primary">{{ icon('upload') }}<span>{{ t('upload_button') }}</span></button></div>
+  <p class="help" role="status" data-upload-progress="{{ t('upload_progress') }}" hidden></p>
   <p class="help telegram-hint">{{ icon('send') }} <span>{% if telegram %}{{ t('uploads_telegram_on') }}{% else %}{{ t('uploads_telegram_off') }} <a href="/settings/system#notify">{{ t('notify_title') }}</a>{% endif %}</span></p>
 </form>
 <section class="card" id="gallery">

@@ -451,7 +451,7 @@
   "mix_weight": "Weight",
   "mix_every_before": "Fetch every",
   "mix_every_after": "pictures",
-  "mix_help": "The bar and the numbers on the right show the approximate share of the pictures shown. “Fetch every N pictures” (only for picture sources with one picture): 0 = off.",
+  "mix_help": "The bar and the numbers on the right show the approximate share of the pictures shown. “Fetch every N pictures” (only for picture sources with one picture): 0 = off. Above 0, the weight of that source does not count.",
   "mix_reset": "Reset mixing to defaults",
   "p_age": "for example “5 min ago”, “yesterday” (for webcams)",
   "age_now": "just now",
@@ -1434,5 +1434,8 @@
   "f_infocard_opacity_pct": "Text opacity",
   "h_infocard_opacity_pct": "100 %: opaque. Below that, the picture shows through the text.",
   "overlay_diagram_margin": "Edge distance",
-  "from_source": "From the picture source {name}"
+  "from_source": "From the picture source {name}",
+  "beta": "Beta",
+  "beta_help": "Beta: this picture source is tested less than the others. Report problems on GitHub.",
+  "upload_progress": "{n} of {total} pictures uploaded"
 }

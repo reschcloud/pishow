@@ -451,7 +451,7 @@
   "mix_weight": "Gewicht",
   "mix_every_before": "Alle",
   "mix_every_after": "Bilder abrufen",
-  "mix_help": "Der Balken und die Zahlen rechts zeigen den ungefähren Anteil an den gezeigten Bildern. „Alle N Bilder abrufen“ (nur bei Bildquellen mit einem Bild): 0 = aus.",
+  "mix_help": "Der Balken und die Zahlen rechts zeigen den ungefähren Anteil an den gezeigten Bildern. „Alle N Bilder abrufen“ (nur bei Bildquellen mit einem Bild): 0 = aus. Über 0 zählt die Gewichtung dieser Bildquelle nicht.",
   "mix_reset": "Mischung auf Standard zurücksetzen",
   "p_age": "z. B. „vor 5 Min.“, „gestern“ (für Webcams)",
   "age_now": "gerade eben",
@@ -1435,5 +1435,8 @@
   "f_infocard_opacity_pct": "Deckkraft der Schrift",
   "h_infocard_opacity_pct": "100 %: deckend. Darunter scheint das Bild durch die Schrift.",
   "overlay_diagram_margin": "Randabstand",
-  "from_source": "Aus der Bildquelle {name}"
+  "from_source": "Aus der Bildquelle {name}",
+  "beta": "Beta",
+  "beta_help": "Beta: Diese Bildquelle ist weniger getestet als die anderen. Probleme auf GitHub melden.",
+  "upload_progress": "{n} von {total} Bildern hochgeladen"
 }

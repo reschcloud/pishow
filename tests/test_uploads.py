@@ -58,6 +58,13 @@ def test_upload_in_the_web_interface(client, paths, tmp_path):  # noqa: F811
     assert stored == ["Urlaub_1-2.jpg", "Urlaub_1.jpg"]  # no temporary files left
     cfg = config.load(paths.config_file)
     assert cfg.source("uploads").enabled and cfg.source("examples") is None
+    assert "data-upload-progress=" in r.text
+    # nothing stored: a redirect too (app.js follows it), with the reasons on the page
+    post = client.post("/settings/sources/uploads", headers=ORIGIN, follow_redirects=False,
+                       files=[("files", ("notes.txt", b"hello", "text/plain"))])
+    assert post.status_code == 303 and "uploaded=0" in post.headers["location"]
+    r = client.get(post.headers["location"])
+    assert "notes.txt" in r.text and 'class="banner ok"' not in r.text
     core = client.app.state.core
     assert core.counts().get("uploads") == 2
 
