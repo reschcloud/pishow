@@ -5,6 +5,9 @@ go into an ADR.
 
 ## Next
 
+- [ ] **Next release:** mark the source types SMB, Immich and PhotoPrism as "Beta" in the
+      web interface (type choice and source pages), in both locales.
+
 - [ ] **Important: SD card wear – measure after 0.20.2.** A frame in use showed Ø 951 MB
       written per hour (22.3 GB in 24 h). 0.20.2 keeps originals and the live view copy
       in memory and stops the scan from rewriting the table (ADR 0069). Check on the Pi
@@ -40,6 +43,13 @@ go into an ADR.
       instead of adding its path to the word filter for good.
 - [ ] Favorites or guest mode in the live view: temporarily play only favorites, then
       return to the normal slideshow.
+- [ ] GeoSphere Austria as a data source (open data hub `dataset.api.hub.geosphere.at`,
+      CC BY 4.0): weather values and forecasts for info cards (an example query in
+      `cards_web.EXAMPLES`) and, if it publishes camera pictures, a webcam directory
+      (ADR 0081 rules: published on purpose, credit always on screen).
+- [ ] Touchscreen support (official DSI display, USB touch monitors): swipe for
+      previous/next, tap for pause or the picture info; read touch events in the display
+      loop through SDL (`FINGERDOWN`/`FINGERUP`) on KMS, test on a Pi.
 - [ ] Seasonal or date-based slideshow rules: for example show pictures from a Christmas
       folder in December or a holiday folder in July.
 
