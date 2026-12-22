@@ -14,7 +14,7 @@ var FILES = [
   "/static/theme.js?v=" + VERSION,
   "/static/app.js?v=" + VERSION,
   "/static/favicon.svg",
-  "/static/icons/icon-192.png"
+  "/static/icons/icon-192.png?v=" + VERSION
 ];
 
 self.addEventListener("install", function (event) {

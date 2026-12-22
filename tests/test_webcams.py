@@ -349,6 +349,30 @@ def test_one_broken_camera_does_not_take_the_source_offline(paths, monkeypatch):
     assert down.value.offline
 
 
+def test_webcam_copies_live_in_memory_and_only_the_newest_stay(paths, monkeypatch):
+    """ADR 0082: a webcam picture is loaded for each showing; its copy goes to memory, an
+    old copy on the card goes, and the cache on the card does not count it."""
+    conn = db.open_db(paths.database)
+    src = source("hpwren")
+    cfg = config.Config(sources=[src])
+    calls: list = []
+    _fake_fetch(monkeypatch, (180, 180, 180), calls)
+    monkeypatch.setattr(cache, "_available_memory", lambda: 1024**3)
+    monkeypatch.setattr(cache, "FRESH_S", 0)
+    monkeypatch.setattr(webcams, "picture_url", lambda s, rel, *_: "https://x.invalid/" + rel)
+    cache.apply_webcams(conn, paths, src, [webcams.Camera(f"c{i}", "A") for i in range(4)])
+    old = paths.library / "cams" / "c0.jpg"  # a copy of an older release on the card
+    make_jpeg(old)
+    conn.execute("UPDATE images SET path = ?, cached_at = 1 WHERE relpath = 'c0.jpg'",
+                 (str(old),))
+    ram = cache.ram_folder() / cache.LIVE_FOLDER
+    shown = [cache.fetch(conn, paths, cfg, r) for r in
+             conn.execute("SELECT * FROM images ORDER BY relpath").fetchall()]
+    assert all(p.is_relative_to(ram) for p in shown) and not old.exists()
+    assert sorted(p.name for p in (ram / "cams").iterdir()) == ["c2.jpg", "c3.jpg"]
+    assert cache.usage(conn) == (0, 0) and cache.usage_by_source(conn) == {}
+
+
 def test_the_webcam_spotlight_shuffles_webcams(paths):
     conn = db.open_db(paths.database)
     src = source("hpwren", enabled=False)

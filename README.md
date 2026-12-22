@@ -269,6 +269,32 @@ source. To show a webcam regularly between the photos, set
 "Fetch every … pictures" for it under **Settings › Slideshow**; the overlay
 placeholder `{age}` shows "5 min ago".
 
+**Webcam directories:** add a source "Webcam directory" and choose a directory. The sync
+reads its list of cameras (each camera is one picture); the frame loads each picture about
+10 seconds before its turn, keeps it only in memory and skips it when it is dark at
+night. The screen always shows the camera, its place, the age of the picture and the
+credit of the directory, and never cuts the picture. "Filter" keeps only cameras whose
+name or place contains one of the words, separated by commas (`Tirol, Garda`). The spotlight "Webcams" in
+the live view shows only webcams.
+
+| Directory | Cameras | API key | Credit on the screen |
+|---|---|---|---|
+| foto-webcam.eu | Alps, about 350 | – | www.foto-webcam.eu |
+| Statens vegvesen | roads in Norway, about 900 | – | Statens vegvesen, NLOD |
+| Fintraffic | roads in Finland, about 2,000 views | – | Fintraffic / digitraffic.fi, CC BY 4.0 |
+| Trafikverket | roads in Sweden, about 1,500 | free, [api.trafikinfo.trafikverket.se](https://api.trafikinfo.trafikverket.se/) | Trafikverket, CC0 |
+| ČHMÚ | weather cameras in Czechia, about 100 | – | ČHMÚ, CC BY 4.0 |
+| ARSO | weather cameras in Slovenia, about 190 views | – | Vir: ARSO |
+| MeteoGalicia | coast and mountains of Galicia, about 35 | – | MeteoGalicia, CC BY-SA 4.0 |
+| Open Data Hub | South Tyrol and Dolomites, about 170 | – | Open Data Hub Südtirol, CC0 |
+| HPWREN | mountains in California, about 180 | – | HPWREN, hpwren.ucsd.edu |
+| National Park Service | US national parks, about 190 | free, [nps.gov/subjects/developer](https://www.nps.gov/subjects/developer/) | National Park Service |
+| Windy | worldwide, up to 1,000 (small pictures with the free key) | free, [api.windy.com](https://api.windy.com/) | Webcams provided by windy.com |
+
+Each frame uses a key of its own; enter it on the page of the source. Only directories
+whose operators publish the pictures for reuse are built in
+([ADR 0081](docs/adr/0081-webcam-directories.md)).
+
 **Mixing sources:** under **Settings › Slideshow**, "Weight the sources by hand" gives
 each source its share however many pictures it has: a slider per source (rare … often),
 and a bar shows the share of each source while you move it. Off, every picture comes
@@ -367,7 +393,7 @@ window. Older Pis do not offer the setting.
 | `/etc/pishow/` | `config.toml` settings, `credentials.toml` admin password hash, API token and source passwords |
 | `/etc/pishow.env` | Root-owned service settings |
 | `/var/lib/pishow/pishow.db` | picture index and history |
-| `/var/lib/pishow/library/` | cache of remote folders and picture addresses, copies of Dropbox links |
+| `/var/lib/pishow/library/` | cache of remote folders, copies of Dropbox links (webcam pictures and picture addresses stay in memory) |
 | `/var/lib/pishow/uploads/` | pictures uploaded in the web interface and the pictures included at the first start (back them up!) |
 | `/var/lib/pishow/cache/` | thumbnails (can be deleted) |
 | `/opt/pishow/` | the program (one folder per installed version) |

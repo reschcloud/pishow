@@ -2016,7 +2016,7 @@ def test_the_web_interface_is_an_installable_web_app(client, paths):
     assert data["start_url"] == "/" and data["scope"] == "/" and data["id"] == "/"
     assert data["display"] == "standalone" and data["theme_color"] == "#004225"
     for item in data["icons"]:
-        file = PACKAGE_DIR / "server" / item["src"].lstrip("/")
+        file = PACKAGE_DIR / "server" / item["src"].lstrip("/").split("?")[0]
         assert file.is_file(), item["src"]
         if item["type"] == "image/png":
             with Image.open(file) as img:
@@ -2034,6 +2034,11 @@ def test_the_web_interface_is_an_installable_web_app(client, paths):
     page = client.get("/login").text
     assert 'rel="manifest" href="/manifest.webmanifest"' in page
     assert 'rel="apple-touch-icon"' in page
+    assert f'icons/apple-touch-icon.png?v={VERSION}"' in page  # a phone loads it again
+    # where iOS and shortcuts look without reading the page
+    for path in ("/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/favicon.ico"):
+        icon = client.get(path)
+        assert icon.status_code == 200 and icon.headers["content-type"] == "image/png", path
 
 
 def test_the_service_worker_needs_a_trusted_certificate(paths):

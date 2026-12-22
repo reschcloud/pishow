@@ -66,6 +66,7 @@ RAM_DIR = Path("/dev/shm")
 RAM_MAX_BYTES = 64 * 1024**2
 RAM_SPARE_BYTES = 128 * 1024**2  # memory that must stay free besides 3 times the file
 ADDRESS_GUESS_BYTES = 16 * 1024**2  # a picture address does not say its size in advance
+LIVE_FOLDER = "live"  # copies of pictures that change, in memory (ADR 0082)
 URL_FILE = "picture.jpg"  # the one picture of a picture address (ADR 0033)
 URL_TIMEOUT_S = 20  # a camera that does not answer must not hold up the slideshow
 # a webcam picture darker than this mean brightness (0–255) is night: skipped (ADR 0081)
@@ -184,13 +185,14 @@ def root(cfg: Config, paths: Paths) -> Path:
 
 # ---------------------------------------------------------------------------- size
 def usage(conn: sqlite3.Connection, under: Path | None = None) -> tuple[int, int]:
-    """(pictures, bytes) in the cache; with ``under`` only the files in that folder."""
+    """(pictures, bytes) in the cache; with ``under`` only the files in that folder.
+    Copies in memory (ADR 0082) do not count."""
     sql = ("SELECT COUNT(*), COALESCE(SUM(COALESCE(cached_bytes, size)), 0) FROM images "
-           "WHERE remote = 1 AND cached_at IS NOT NULL")
-    args: tuple[str, ...] = ()
+           "WHERE remote = 1 AND cached_at IS NOT NULL AND path NOT LIKE ?")
+    args: tuple[str, ...] = (f"{RAM_DIR}/%",)
     if under is not None:
         sql += " AND path LIKE ?"
-        args = (f"{under}/%",)
+        args = (*args, f"{under}/%")
     row = conn.execute(sql, args).fetchone()
     return int(row[0]), int(row[1])
 
@@ -221,7 +223,7 @@ def trim(cfg: Config, paths: Paths, conn: sqlite3.Connection) -> int:
 
 
 def evict(conn: sqlite3.Connection, paths: Paths, limit: int,
-          under: Path | None = None) -> int:
+          under: Path | None = None, quiet: bool = False) -> int:
     """Delete the pictures loaded first until the cache fits ``limit``; returns how many.
     ``under``: only the pictures in that folder, the place that ``limit`` is for. While
     the cache drive is missing, its pictures do not count against the card."""
@@ -242,16 +244,17 @@ def evict(conn: sqlite3.Connection, paths: Paths, limit: int,
         conn.execute("UPDATE images SET cached_at = NULL WHERE id = ?", (row["id"],))
         Path(row["path"]).unlink(missing_ok=True)
         removed += 1
-    if removed:
+    if removed and not quiet:  # quiet: memory, after every picture (no journal writes)
         log.info("cache: %d pictures removed to stay below %d MB", removed, limit // 1024**2)
     return removed
 
 
 def usage_by_source(conn: sqlite3.Connection) -> dict[str, tuple[int, int]]:
-    """Source id -> (pictures, bytes) in the cache."""
+    """Source id -> (pictures, bytes) in the cache; copies in memory do not count."""
     return {r[0]: (int(r[1]), int(r[2])) for r in conn.execute(
         "SELECT source_id, COUNT(*), COALESCE(SUM(COALESCE(cached_bytes, size)), 0) "
-        "FROM images WHERE remote = 1 AND cached_at IS NOT NULL GROUP BY source_id")}
+        "FROM images WHERE remote = 1 AND cached_at IS NOT NULL AND path NOT LIKE ? "
+        "GROUP BY source_id", (f"{RAM_DIR}/%",))}
 
 
 def clear(conn: sqlite3.Connection, source_id: str | None = None) -> int:
@@ -500,7 +503,7 @@ def _fetch_address(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any
     """Ask the picture address again; the cached copy when it did not change."""
     password = credentials.source_password(src.id, paths) if src.user else ""
     return _fetch_fresh(conn, paths, cfg, row, src, screen, src.url,
-                        root(cfg, paths) / src.id / URL_FILE, f"the picture of {src.id}",
+                        live_path(cfg, paths, src, URL_FILE), f"the picture of {src.id}",
                         user=src.user, password=password, verify_tls=src.verify_tls)
 
 
@@ -518,12 +521,22 @@ def _fetch_webcam(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any,
                          ) from exc
     try:
         return _fetch_fresh(conn, paths, cfg, row, src, screen, url,
-                            root(cfg, paths) / src.id / row["relpath"], row["relpath"],
+                            live_path(cfg, paths, src, row["relpath"]), row["relpath"],
                             keep=WEBCAM_FIELDS, dark=True, extra=webcams.headers(src))
     except FetchError as exc:
         if str(exc).startswith("HTTP") or "not a picture" in str(exc):
             raise FetchError(str(exc), offline=False) from exc
         raise
+
+
+def live_path(cfg: Config, paths: Paths, src: Source, relpath: str) -> Path:
+    """Where the copy of a picture that changes goes (ADR 0082): it is loaded again for
+    each showing, so a copy on the card would be one write per showing. Memory keeps it
+    when there is room, else the cache on the card or drive."""
+    ram = ram_folder()
+    if ram is not None and _available_memory() >= RAM_SPARE_BYTES + 3 * ADDRESS_GUESS_BYTES:
+        return ram / LIVE_FOLDER / src.id / relpath
+    return root(cfg, paths) / src.id / relpath
 
 
 def _fetch_fresh(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any, src: Source,
@@ -539,9 +552,10 @@ def _fetch_fresh(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any, 
 
     with _lock(path):
         answer = _answers.setdefault(str(path), {})
-        cached = conn.execute("SELECT cached_at, cached_for FROM images WHERE id = ? AND "
-                              "path = ?", (row["id"], str(path))).fetchone()
-        usable = (cached is not None and cached[0] and path.is_file()
+        cached = conn.execute("SELECT cached_at, cached_for, path FROM images WHERE id = ?",
+                              (row["id"],)).fetchone()
+        before = cached[2] if cached is not None else None
+        usable = (cached is not None and cached[0] and before == str(path) and path.is_file()
                   and fits(cached[1], screen, cfg.system.cache_scale,
                            cfg.system.cache_jpeg_quality)
                   and answer.get("url") == url)
@@ -587,11 +601,18 @@ def _fetch_fresh(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any, 
                       cached_at=time.time(), path=str(path), cached_for=made_for,
                       cached_bytes=path.stat().st_size)
         _update(conn, row["id"], fields)
+        if before and before != str(path):  # moved (memory, card, drive): the old copy goes
+            Path(before).unlink(missing_ok=True)
     for kind in PREVIEW_PX:  # the previews show the new picture
         preview_path(paths, row["id"], kind).unlink(missing_ok=True)
     if status == "ok":
         _thumbnail(paths, row["id"], path)
-    trim(cfg, paths, conn)
+    ram = ram_folder()
+    if ram is not None and path.is_relative_to(ram):
+        # memory keeps only the newest copies: the shown, the next, the ones just loaded
+        evict(conn, paths, 0, under=ram / LIVE_FOLDER, quiet=True)
+    else:
+        trim(cfg, paths, conn)
     return path
 
 

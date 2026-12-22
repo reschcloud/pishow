@@ -8,6 +8,8 @@
   site. It keeps only the static files of this version and an offline page; pages,
   pictures and the API always come from the frame, nothing private is stored.
 - ``/offline``: what an installed app shows when the frame cannot be reached.
+- ``/apple-touch-icon.png``, ``/apple-touch-icon-precomposed.png``, ``/favicon.ico``: the
+  places where iOS and home screen shortcuts look for an icon without reading the page.
 
 All three answer without sign-in, also over plain HTTP: like the static files they hold
 nothing but the frame's name, which the sign-in page shows as well.
@@ -16,9 +18,10 @@ nothing but the frame's name, which the sign-in page shows as well.
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import FileResponse, Response
 from starlette.routing import Route
 
 from pishow import i18n
@@ -29,13 +32,14 @@ from pishow.version import VERSION
 
 ACCENT = "#004225"  # theme_color = the accent (DESIGN.md 2.1, ADR 0012)
 BACKGROUND = "#111214"  # the dark theme's --bg: the splash screen before the first page
+# with the version: a phone that kept an older (or blank) icon loads it again
 ICONS = [
-    {"src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png",
-     "purpose": "any"},
-    {"src": "/static/icons/icon-512.png", "sizes": "512x512", "type": "image/png",
-     "purpose": "any"},
-    {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png",
-     "purpose": "maskable"},
+    {"src": f"/static/icons/icon-192.png?v={VERSION}", "sizes": "192x192",
+     "type": "image/png", "purpose": "any"},
+    {"src": f"/static/icons/icon-512.png?v={VERSION}", "sizes": "512x512",
+     "type": "image/png", "purpose": "any"},
+    {"src": f"/static/icons/icon-maskable-512.png?v={VERSION}", "sizes": "512x512",
+     "type": "image/png", "purpose": "maskable"},
 ]
 # no SVG here: iOS may pick it for the home screen and cannot draw it (blank icon)
 
@@ -74,8 +78,19 @@ async def offline(request: Request) -> Response:
     return render(request, "offline.html")
 
 
+def _icon(name: str) -> Callable[[Request], Awaitable[Response]]:
+    async def answer(request: Request) -> Response:
+        return FileResponse(PACKAGE_DIR / "server" / "static" / "icons" / name,
+                            media_type="image/png",
+                            headers={"Cache-Control": "public, max-age=86400"})
+    return answer
+
+
 routes = [
     Route("/manifest.webmanifest", manifest),
     Route("/sw.js", service_worker),
     Route("/offline", offline),
+    Route("/apple-touch-icon.png", _icon("apple-touch-icon.png")),
+    Route("/apple-touch-icon-precomposed.png", _icon("apple-touch-icon.png")),
+    Route("/favicon.ico", _icon("icon-192.png")),
 ]

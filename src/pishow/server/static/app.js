@@ -355,8 +355,28 @@
     button.classList.toggle("busy", on);
     if (on) button.setAttribute("aria-busy", "true"); else button.removeAttribute("aria-busy");
   }
+  // a tap shows at once that the next page comes: a bar runs along the top edge until it
+  // is there (a frame on a small Pi can take some seconds); a download leaves the page,
+  // so the bar goes after 30 s at the latest
+  var loadingTimer = null;
+  function loading(on) {
+    document.documentElement.classList.toggle("loading", on);
+    clearTimeout(loadingTimer);
+    if (on) loadingTimer = setTimeout(function () { loading(false); }, 30000);
+  }
+  document.addEventListener("click", function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+        event.shiftKey || event.altKey) return;
+    var a = event.target.closest && event.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("download")) return;
+    var url = new URL(a.href, location.href);
+    if (url.origin !== location.origin || /^\/(api|static)\//.test(url.pathname)) return;
+    if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+    loading(true);
+  });
   // only buttons that a submit blocked; the server may disable others on purpose
   function unbusyAll() {
+    loading(false);
     // back to this page: an update button counts down again before it sends
     document.querySelectorAll("form[data-go]").forEach(function (f) { f.removeAttribute("data-go"); });
     document.querySelectorAll("[data-sent]").forEach(function (b) {
@@ -435,9 +455,12 @@
     if (reloads) {
       dirty = [];  // sent, or given up above
       keepPlace();
-      // block a second press of any of its buttons while the page loads again
+      // the spinner at once: a phone may not draw again once the page begins to load
+      busy(button, true);
+      loading(true);
+      // block a second press of any of its buttons while the page loads again (later:
+      // a disabled button would not be sent)
       setTimeout(function () {
-        busy(button, true);
         Array.prototype.forEach.call(form.querySelectorAll("[type=submit]"), function (b) {
           b.disabled = true;
           b.setAttribute("data-sent", "");
@@ -1957,7 +1980,24 @@
     var open = document.querySelectorAll("details[open]");
     if (open.length) open[open.length - 1].open = false;
   });
+  // the text stays on the screen: shifted left when the "i" is near the right edge (a
+  // phone), and below the "i" when there is no room above it
+  function placeTip(link) {
+    var text = link.querySelector(".tip");
+    if (!text) return;
+    text.style.left = "";
+    link.classList.remove("tip-below");
+    var room = document.documentElement.clientWidth - 8;
+    var r = text.getBoundingClientRect();
+    var shift = Math.max(0, r.right - room);
+    if (r.left - shift < 8) shift = r.left - 8;
+    if (shift) text.style.left = (text.offsetLeft - shift) + "px";
+    if (r.top < 8) link.classList.add("tip-below");
+  }
   document.querySelectorAll("a.info").forEach(function (tip) {
+    ["pointerenter", "focus"].forEach(function (name) {
+      tip.addEventListener(name, function () { placeTip(tip); });
+    });
     ["blur", "pointerleave"].forEach(function (name) {
       tip.addEventListener(name, function () { tip.removeAttribute("data-dismissed"); });
     });
@@ -1967,6 +2007,7 @@
       event.preventDefault();
       document.querySelectorAll("a.info[data-open]").forEach(function (other) { other.removeAttribute("data-open"); });
       tip.removeAttribute("data-dismissed");
+      placeTip(tip);
       tip.setAttribute("data-open", "");
     });
   });

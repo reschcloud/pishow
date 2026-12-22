@@ -775,7 +775,7 @@ async def source_edit(request: Request) -> Response:
 
 def _source_cache(c: Any, src: Any) -> dict[str, int] | None:
     """Pictures of a remote folder in the cache and in its last listing."""
-    if not cache.is_cached_source(src):
+    if not cache.is_cached_source(src) or src.live:  # live: kept in memory (ADR 0082)
         return None
     count, used = cache.usage_by_source(c.conn).get(src.id, (0, 0))
     listed = c.conn.execute("SELECT COUNT(*) FROM images WHERE source_id = ?",

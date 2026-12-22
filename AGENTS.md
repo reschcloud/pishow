@@ -148,7 +148,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (ADR 0046); they are skipped by rclone config. `sources/webcams.py` reads the lists of
   eleven public webcam directories (source type `webcams`, ADR 0081): one row per camera,
   each picture loaded fresh shortly before its turn like a picture address
-  (`Source.live`, `cache._fetch_fresh`), with the credit of the directory always on screen
+  (`Source.live`, `cache._fetch_fresh`; its copy only in memory, `cache.live_path`,
+  ADR 0082), with the credit of the directory always on screen
   and never cut; the spotlight “Webcams” shows them. The source is the truth: every listing is
   applied fully, a picture the source no longer has leaves the frame (ADR 0022). A Nextcloud share
   link (`nextcloud_share`) becomes a WebDAV remote on `public.php/webdav` with the token

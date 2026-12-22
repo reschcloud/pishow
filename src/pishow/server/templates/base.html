@@ -7,9 +7,10 @@
 <meta name="theme-color" content="#111214">
 <title>{{ frame_name }} · {% block title %}pishow{% endblock %}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/icons/icon-192.png?v={{ version }}" type="image/png" sizes="192x192">
 {# installable web app (ADR 0066): manifest and icons; iOS reads its own tags #}
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v={{ version }}">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="{{ frame_name or 'pishow' }}">
 <link rel="stylesheet" href="/static/app.css?v={{ version }}">
