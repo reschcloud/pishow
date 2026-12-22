@@ -85,7 +85,8 @@ def load_candidates(conn: sqlite3.Connection,
                     offline: Collection[str] = (),
                     on_demand: Collection[str] = (),
                     duplicates: bool = True,
-                    orientation: str | None = None) -> list[Candidate]:
+                    orientation: str | None = None,
+                    last_shown: bool = True) -> list[Candidate]:
     """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
 
     ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
@@ -95,7 +96,8 @@ def load_candidates(conn: sqlite3.Connection,
     exempt from the word filter (ADR 0038). ``orientation`` ("landscape" or "portrait",
     the screen's) keeps only pictures of that orientation and square ones (fit
     "matching", ADR 0065); pictures whose size is not known yet and picture addresses
-    stay."""
+    stay. ``last_shown`` False leaves out the last showing (``history``), which only the
+    order "long unseen" needs; counting is then much faster."""
     if not isinstance(sources, Mapping):
         sources = dict.fromkeys(sources, 0)
     if not sources:
@@ -109,11 +111,11 @@ def load_candidates(conn: sqlite3.Connection,
         params += [source_id] if stars <= 0 else [source_id, stars]
     rows = conn.execute(
         f"SELECT i.id, i.taken_at, i.source_id, i.remote, i.cached_at, i.favorite, "
-        f"i.rating, i.added_at, i.fingerprint, h.last_shown, i.width, i.height, "
-        f"{', '.join('i.' + c for c in EXCLUDE_COLUMNS)} "
-        "FROM images i LEFT JOIN (SELECT image_id, MAX(shown_at) AS last_shown "
-        "FROM history GROUP BY image_id) h ON h.image_id = i.id "
-        f"WHERE i.status = 'ok' AND i.hidden = 0 AND ({clauses})",
+        f"i.rating, i.added_at, i.fingerprint, {'h.' if last_shown else 'NULL AS '}last_shown, "
+        f"i.width, i.height, {', '.join('i.' + c for c in EXCLUDE_COLUMNS)} FROM images i "
+        + ("LEFT JOIN (SELECT image_id, MAX(shown_at) AS last_shown FROM history "
+           "GROUP BY image_id) h ON h.image_id = i.id " if last_shown else "")
+        + f"WHERE i.status = 'ok' AND i.hidden = 0 AND ({clauses})",
         params,
     ).fetchall()
     out = [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
@@ -127,14 +129,19 @@ def load_candidates(conn: sqlite3.Connection,
     return collapse_duplicates(out) if duplicates else out
 
 
-def _hamming(a: str, b: str) -> int:
-    """Bit distance of the difference hash; with the mean colour part in the fingerprint,
-    pictures with a very different colour are not similar."""
-    if len(a) >= 22 and len(b) >= 22:
-        for i in (16, 18, 20):
-            if abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) > 12:
-                return 999
-    return (int(a[:16], 16) ^ int(b[:16], 16)).bit_count()
+def _colour(fp: str) -> tuple[int, int, int] | None:
+    """The mean colour part of a fingerprint (None for a bare 16-digit hash)."""
+    if len(fp) < 22:
+        return None
+    try:
+        return int(fp[16:18], 16), int(fp[18:20], 16), int(fp[20:22], 16)
+    except ValueError:
+        return None
+
+
+def _colour_near(a: tuple[int, int, int] | None, b: tuple[int, int, int] | None) -> bool:
+    """Pictures with a very different mean colour are not similar, whatever their hash."""
+    return a is None or b is None or all(abs(x - y) <= 12 for x, y in zip(a, b, strict=True))
 
 
 def _preferred(c: Candidate) -> tuple[Any, ...]:
@@ -169,23 +176,21 @@ def collapse_duplicates(candidates: list[Candidate]) -> list[Candidate]:
         if ra != rb:
             parent[rb] = ra
 
-    # No two fingerprints at distance <= 3 can differ in all bits of all chunks.
-    masks = ((0, 13), (13, 13), (26, 13), (39, 13), (52, 12))
-    buckets: list[dict[int, list[int]]] = [{} for _ in masks]
-    values = [int(fp, 16) for fp in fps]
-    for i, value in enumerate(values):
-        for b, (shift, bits) in enumerate(masks):
-            buckets[b].setdefault((value >> shift) & ((1 << bits) - 1), []).append(i)
-    for i, fp in enumerate(fps):
-        seen: set[int] = set()
-        value = values[i]
-        for b, (shift, bits) in enumerate(masks):
-            key = (value >> shift) & ((1 << bits) - 1)
-            for j in buckets[b].get(key, ()):
-                if j <= i or j in seen:
-                    continue
-                seen.add(j)
-                if _hamming(fp, fps[j]) <= 3:
+    # Hashes at distance <= 3 are equal in at least one of four 16-bit chunks, so only
+    # hashes that share a chunk are compared. The chunks cover the 64 bits of the
+    # difference hash, not the mean colour after it.
+    buckets: list[dict[int, list[int]]] = [{}, {}, {}, {}]
+    hashes = [int(fp[:16], 16) for fp in fps]
+    colours = [_colour(fp) for fp in fps]
+    for i, value in enumerate(hashes):
+        for b in range(4):
+            buckets[b].setdefault((value >> (16 * b)) & 0xFFFF, []).append(i)
+    for i, value in enumerate(hashes):
+        colour = colours[i]
+        for b in range(4):
+            for j in buckets[b][(value >> (16 * b)) & 0xFFFF]:
+                if j > i and (value ^ hashes[j]).bit_count() <= 3 \
+                        and _colour_near(colour, colours[j]):
                     union(i, j)
     groups: dict[int, list[Candidate]] = {}
     for i, fp in enumerate(fps):

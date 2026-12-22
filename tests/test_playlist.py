@@ -150,6 +150,18 @@ def test_duplicate_fingerprints_are_shown_once_and_favorites_win():
     assert sorted(pl.next() for _ in range(3)) == [1, 3, 5]
 
 
+def test_similar_pictures_with_their_mean_colour_are_found():
+    base = 0x0123456789ABCDEF
+    near = base ^ (1 << 35 | 1 << 20 | 1 << 5)  # 3 bits apart
+    items = [
+        Candidate(1, None, "a/1.jpg", "local", fingerprint=f"{base:016x}808080"),
+        Candidate(2, None, "a/2.jpg", "local", fingerprint=f"{near:016x}848a80"),
+        Candidate(3, None, "a/3.jpg", "local", fingerprint=f"{near:016x}f08080"),  # other colour
+        Candidate(4, None, "a/4.jpg", "local", fingerprint=f"{base ^ 0xF:016x}808080"),  # 4 bits
+    ]
+    assert sorted(c.id for c in collapse_duplicates(items)) == [1, 3, 4]
+
+
 def test_duplicates_can_be_switched_off(paths, tmp_path):
     from pishow import config, db
     from pishow.indexer import Indexer
@@ -343,3 +355,30 @@ def test_only_matching_formats_and_square_pictures_are_candidates(tmp_path):
                                   "s/wide.jpg"]
     assert names("portrait") == ["cam/cam.jpg", "s/square.jpg", "s/tall.jpg",
                                  "s/unknown.jpg"]
+
+
+def test_slideshow_page_counts_follow_the_index(paths):
+    from types import SimpleNamespace
+
+    from pishow import config, db
+    from pishow.server import web
+
+    conn = db.open_db(paths.database)
+
+    def add(i: int) -> None:
+        conn.execute("INSERT INTO images(source_id, path, relpath, size, mtime, indexed_at) "
+                     "VALUES ('local', ?, ?, 1, 0, 't')", (f"/p/{i}.jpg", f"{i}.jpg"))
+
+    add(1)
+    add(2)
+    c = SimpleNamespace(conn=conn)
+    cfg = config.Config(sources=[config.Source(id="local", name="L", path="/p")])
+    show = config.Slideshow()
+    assert web._source_counts(c, cfg, show) == {"local": 2}
+    assert web._source_counts(c, cfg, show) == {"local": 2}  # from the cache
+    add(3)
+    assert web._source_counts(c, cfg, show) == {"local": 3}
+    conn.execute("UPDATE images SET hidden = 1 WHERE id = 1")
+    assert web._source_counts(c, cfg, show) == {"local": 2}
+    show = config.Slideshow(exclude="2.jpg")
+    assert web._source_counts(c, cfg, show) == {"local": 1}

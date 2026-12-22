@@ -355,28 +355,8 @@
     button.classList.toggle("busy", on);
     if (on) button.setAttribute("aria-busy", "true"); else button.removeAttribute("aria-busy");
   }
-  // a tap shows at once that the next page comes: a bar runs along the top edge until it
-  // is there (a frame on a small Pi can take some seconds); a download leaves the page,
-  // so the bar goes after 30 s at the latest
-  var loadingTimer = null;
-  function loading(on) {
-    document.documentElement.classList.toggle("loading", on);
-    clearTimeout(loadingTimer);
-    if (on) loadingTimer = setTimeout(function () { loading(false); }, 30000);
-  }
-  document.addEventListener("click", function (event) {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
-        event.shiftKey || event.altKey) return;
-    var a = event.target.closest && event.target.closest("a[href]");
-    if (!a || a.target || a.hasAttribute("download")) return;
-    var url = new URL(a.href, location.href);
-    if (url.origin !== location.origin || /^\/(api|static)\//.test(url.pathname)) return;
-    if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
-    loading(true);
-  });
   // only buttons that a submit blocked; the server may disable others on purpose
   function unbusyAll() {
-    loading(false);
     // back to this page: an update button counts down again before it sends
     document.querySelectorAll("form[data-go]").forEach(function (f) { f.removeAttribute("data-go"); });
     document.querySelectorAll("[data-sent]").forEach(function (b) {
@@ -457,7 +437,6 @@
       keepPlace();
       // the spinner at once: a phone may not draw again once the page begins to load
       busy(button, true);
-      loading(true);
       // block a second press of any of its buttons while the page loads again (later:
       // a disabled button would not be sent)
       setTimeout(function () {

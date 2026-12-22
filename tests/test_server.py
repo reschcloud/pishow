@@ -583,19 +583,41 @@ def test_moving_a_source_drops_its_copy(client, paths, monkeypatch):
                     follow_redirects=False)
     assert r.status_code == 303
     sync = client.app.state.core.sync
-    resets, cancels = [], []
+    resets, cancels, requests = [], [], []
     monkeypatch.setattr(sync, "reset", resets.append)
     monkeypatch.setattr(sync, "cancel", lambda: cancels.append(1))
-    client.post("/settings/sources/cloud", headers=ORIGIN, data={**data, "max_file_mb": "40"})
-    assert resets == []  # same folder: the copy stays
+    monkeypatch.setattr(sync, "request", requests.append)
+    client.post("/settings/sources/cloud", headers=ORIGIN,
+                data={**data, "name": "Wolke", "max_file_mb": "40"})
+    # same folder: the copy stays, and the next sync waits for its time or "Sync now"
+    assert resets == [] and requests == []
     sync.current = "cloud"
     client.post("/settings/sources/cloud", headers=ORIGIN,
                 data={**data, "path": "Photo/2010-/2026/2026-09-11_Wien"})
-    assert resets == ["cloud"] and cancels == []
+    assert resets == ["cloud"] and cancels == [] and requests == ["cloud"]
     wien = {**data, "path": "Photo/2010-/2026/2026-09-11_Wien"}
     client.post("/settings/sources/cloud", headers=ORIGIN, data={**wien, "max_file_mb": "50"})
-    assert resets == ["cloud"] and cancels == [1]  # a running sync restarts with the new settings
+    assert cancels == [] and requests == ["cloud"]  # a running sync goes on
+    client.post("/settings/sources/cloud", headers=ORIGIN, data={**wien, "password": "new"})
+    assert cancels == [1] and requests == ["cloud", "cloud"]  # restarts with the password
     sync.current = None
+
+
+def test_webcam_list_interval_in_hours(client, paths, monkeypatch):
+    login(client)
+    monkeypatch.setattr(client.app.state.core.sync, "request", lambda _id: None)
+    r = client.get("/settings/sources/new?type=webcams")
+    assert 'name="interval_h"' in r.text and 'value="24"' in r.text
+    assert 'name="interval_min"' not in r.text
+    data = {"name": "Cams", "directory": "fotowebcam", "interval_h": "6"}
+    r = client.post("/settings/sources/new?type=webcams", headers=ORIGIN, data=data,
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert config.load(paths.config_file).source("cams").interval_min == 360
+    r = client.post("/settings/sources/cams", headers=ORIGIN,
+                    data={**data, "interval_h": "0"})
+    assert r.status_code == 422
+    assert config.load(paths.config_file).source("cams").interval_min == 360
 
 
 def test_admin_only_over_https(paths, tmp_path, monkeypatch):
@@ -1189,12 +1211,13 @@ def test_webcam_directory_settings_and_the_webcam_spotlight(client, paths, monke
     page = client.get("/settings/sources/new?type=webcams").text
     assert 'name="directory"' in page
     assert 'data-show-when="directory=nps|windy|trafikverket"' in page
-    assert 'value="1440"' in page and "Set up a webcam directory" in page
-    form = {"name": "Norway", "directory": "vegvesen", "path": "E16", "interval_min": "30"}
+    assert 'name="interval_h"' in page and 'value="24"' in page
+    assert "Set up a webcam directory" in page
+    form = {"name": "Norway", "directory": "vegvesen", "path": "E16", "interval_h": "0"}
     r = client.post("/settings/sources/new?type=webcams", headers=ORIGIN, data=form)
-    assert r.status_code == 422 and "At least 60 minutes." in r.text
+    assert r.status_code == 422 and "outside the permitted range" in r.text
     r = client.post("/settings/sources/new?type=webcams", headers=ORIGIN,
-                    follow_redirects=False, data={**form, "interval_min": "1440"})
+                    follow_redirects=False, data={**form, "interval_h": "24"})
     assert r.status_code == 303
     src = config.load(paths.config_file).source("norway")
     assert (src.type, src.directory, src.path) == ("webcams", "vegvesen", "E16")

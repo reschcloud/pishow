@@ -583,15 +583,33 @@ async def overlay_sample(request: Request) -> Response:
     return JSONResponse({"lines": lines})
 
 
+# the last counts of _source_counts and what they depend on: counting needs a few
+# seconds on a Pi with tens of thousands of pictures, the page opens often
+_counts_cache: tuple[Any, dict[str, int]] | None = None
+
+
 def _source_counts(c: Any, cfg: Any, show: Any) -> dict[str, int]:
     """Pictures the slideshow can show from each source, after rating and word filter."""
+    global _counts_cache
+    addresses = frozenset(s.id for s in cfg.sources if s.on_demand)
+    ratings = {s.id: s.min_rating for s in cfg.sources}
+    terms = show.exclude_terms()
+    # what can change a count: rows, their state, rating, metadata revision, fingerprint
+    signature = tuple(c.conn.execute(
+        "SELECT COUNT(*), MAX(id), TOTAL(status = 'ok'), TOTAL(hidden), TOTAL(rating), "
+        "TOTAL(meta_rev), TOTAL(remote), COUNT(fingerprint), MAX(indexed_at) "
+        "FROM images").fetchone())
+    key = (id(c.conn), signature, tuple(sorted(ratings.items())), addresses, tuple(terms),
+           show.duplicates)
+    cached = _counts_cache
+    if cached is not None and cached[0] == key:
+        return dict(cached[1])
     counts: dict[str, int] = {}
-    addresses = {s.id for s in cfg.sources if s.on_demand}
-    for cand in load_candidates(c.conn, {s.id: s.min_rating for s in cfg.sources},
-                                show.exclude_terms(), on_demand=addresses,
-                                duplicates=show.duplicates):
+    for cand in load_candidates(c.conn, ratings, terms, on_demand=addresses,
+                                duplicates=show.duplicates, last_shown=False):
         counts[cand.source_id] = counts.get(cand.source_id, 0) + 1
-    return counts
+    _counts_cache = (key, counts)
+    return dict(counts)
 
 
 def _parse_mix(form: Any, sources: list[Source],
@@ -666,6 +684,9 @@ async def sources(request: Request) -> Response:
                   message=message if message in ("source_deleted",) else "")
 
 
+# the webcam list interval in the form, in hours (the configuration keeps minutes)
+WEBCAM_MAX_H = 24
+
 # where the pictures of a source come from; a change makes the local copy obsolete
 LOCATION_FIELDS = ("type", "url", "vendor", "host", "port", "user", "share", "domain", "path",
                    "directory")
@@ -709,9 +730,17 @@ async def source_edit(request: Request) -> Response:
             src.interval_min = 1440  # the list of cameras changes rarely (ADR 0081)
     names = forms.SOURCE_FIELDS[src.type]
     errors: dict[str, str] = {}
+    hours = src.type in config_mod.WEBCAM_TYPES  # the list interval in hours, not minutes
     if request.method == "POST" and not upload_post:
         form = await request.form()
-        updated, errors = forms.parse(form, Source, names, src)
+        updated, errors = forms.parse(
+            form, Source, [n for n in names if not (hours and n == "interval_min")], src)
+        if hours and "interval_h" in form:
+            value = str(form.get("interval_h", "")).strip()
+            if value.isdigit() and 1 <= int(value) <= WEBCAM_MAX_H:
+                updated.interval_min = int(value) * 60
+            else:
+                errors["interval_h"] = "out_of_range"
         if not updated.name:
             errors["name"] = "required"
         if not errors:
@@ -721,7 +750,8 @@ async def source_edit(request: Request) -> Response:
             try:
                 config_mod.validate_source(updated, others)
             except config_mod.ConfigError as exc:
-                errors[exc.field] = exc.message
+                field = "interval_h" if hours and exc.field == "interval_min" else exc.field
+                errors[field] = exc.message
         if not errors:
             password = str(form.get("password", ""))
             new_sources = [updated if s.id == src.id else s for s in cfg.sources]
@@ -738,13 +768,20 @@ async def source_edit(request: Request) -> Response:
                 c.sync.request_rescan()
             elif moved:
                 c.sync.reset(updated.id)  # another server or folder: start a fresh copy
-            elif c.sync.current == updated.id:
-                c.sync.cancel()  # restarts below with the new settings
-            if updated.synced and updated.enabled:
+            # sync at once only when the pictures come from somewhere else now or the
+            # password changed; another name or interval waits for the schedule or
+            # "Sync now". A new source is due at once anyway (never synced).
+            if updated.synced and updated.enabled and (moved or password):
+                if not moved and c.sync.current == updated.id:
+                    c.sync.cancel()  # restarts with the new password (reset cancels itself)
                 c.sync.request(updated.id)
             return redirect(f"/settings/sources/{updated.id}?msg=saved")
         src = updated
     fields_ = forms.section_fields(src, names)
+    if hours:
+        fields_ = [forms.Field("interval_h", "number", max(1, round(src.interval_min / 60)),
+                               minimum=1, maximum=WEBCAM_MAX_H, unit="h")
+                   if f.name == "interval_min" else f for f in fields_]
     for f in fields_:
         f.error = errors.get(f.name, "")
     has_password = src.id in c.credentials.load().source_passwords if src.id else False

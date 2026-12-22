@@ -1154,8 +1154,8 @@
   "h_source_path__webcams": "Words in the name or place of a camera, separated by commas, for example Tirol, Garda. Windy also takes country codes (AT) and categories (mountain, lake, beach). Leave empty for all cameras.",
   "f_source_password__webcams": "API key",
   "h_source_password__webcams": "Free key of the directory. National Park Service: nps.gov › Developer › Get started. Windy: api.windy.com › Webcams API › Get API key. Trafikverket: data.trafikverket.se › Mina system.",
-  "f_source_interval_min__webcams": "Update the list every",
-  "h_source_interval_min__webcams": "At least 60 minutes. The list of cameras changes rarely. The frame loads each picture new when it shows it.",
+  "f_source_interval_h": "Update the list every",
+  "h_source_interval_h": "At least 1 hour. The list of cameras changes rarely. The frame loads each picture new when it shows it.",
   "err_interval_too_short_webcams": "At least 60 minutes.",
   "webcams_title": "Set up a webcam directory",
   "webcams_steps": [
