@@ -27,7 +27,7 @@ from pishow.server.common import core, language, need, redirect, render, require
 
 CARD_FIELDS = ["name", "enabled", "text"]  # the schedules are on /settings/cards (ADR 0072)
 QUERY_FIELDS = ["url", "headers", "password", "interval_min", "verify_tls", "values"]
-CORNER_FIELDS = ["margin_pct", "width_pct", "opacity_pct", "background_pct"]
+CORNER_FIELDS = ["bold", "margin_pct", "width_pct", "opacity_pct", "background_pct"]
 MAX_PATHS = 150  # lines of the answer shown under a query
 LIST_ITEMS = 3  # items of a list in the answer that are shown
 MESSAGES = {"saved", "order_saved", "card_deleted", "query_deleted", "schedule_saved"}

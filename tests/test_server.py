@@ -1900,21 +1900,30 @@ def test_status_hub_waits_on_the_display_instead_of_polling():
     asyncio.run(scenario())
 
 
-def test_font_bold_and_text_size_are_settings_of_the_screen(client, paths):
+def test_font_and_text_size_are_settings_of_the_screen_and_bold_of_each_element(client, paths):
     login(client)
     r = client.get("/settings/display")
-    assert '<option value="crimson"' in r.text and 'name="bold"' in r.text
+    assert '<option value="crimson"' in r.text and 'name="bold"' not in r.text
     assert 'name="text_size_pct"' in r.text and 'name="startup_info_s"' not in r.text
     # from and until of the dimming side by side
     assert re.search(r'<div class="field-pair" data-show-when="dim_enabled=on">\s*'
                      r'<div class="field"[^>]*>\s*<div class="label-row"><label for="f-dim_from"',
                      r.text)
     r = client.post("/settings/display", headers=ORIGIN, data={
-        "rotation": "0", "font": "crimson", "bold": "on", "text_size_pct": "4.5"})
+        "rotation": "0", "font": "crimson", "text_size_pct": "4.5"})
     assert r.status_code == 200
     text = config.load(paths.config_file).display
-    assert (text.font, text.bold, text.text_size_pct) == ("crimson", True, 4.5)
+    assert (text.font, text.text_size_pct) == ("crimson", 4.5)
     # the drawing of the picture info uses them
+    r = client.get("/settings/overlay")
+    assert 'data-font="crimson" data-size="4.5">' in r.text and 'name="bold"' in r.text
+    assert 'name="bold"' in client.get("/settings/cards").text
+    client.post("/settings/cards", headers=ORIGIN, data={
+        "form": "corner", "bold": "on", "margin_pct": "8", "width_pct": "30",
+        "opacity_pct": "100", "background_pct": "50"})
+    cfg = config.load(paths.config_file)
+    assert cfg.infocard.bold and not cfg.overlay.bold
+    config.save(replace(cfg, overlay=replace(cfg.overlay, bold=True)), paths.config_file)
     r = client.get("/settings/overlay")
     assert 'data-font="crimson" data-size="4.5" data-bold' in r.text
     assert "data-drag-hint hidden" in r.text
@@ -2247,3 +2256,14 @@ def test_the_sources_come_first_in_the_slideshow_settings(client):
     page = client.get("/settings/slideshow").text
     assert page.index('id="mix-label"') < page.index('name="interval_s"') \
         < page.index('href="/settings/hidden"')
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_bold_text_of_the_screen_moves_to_both_elements(strict):
+    cfg = config.from_dict({"display": {"bold": True, "font": "arvo"},
+                            "overlay": {"margin_pct": 5}}, strict=strict)
+    assert cfg.overlay.bold and cfg.infocard.bold
+    assert (cfg.display.font, cfg.overlay.margin_pct) == ("arvo", 5)
+    assert "bold" not in cfg.to_dict()["display"]
+    assert not config.from_dict({"display": {"bold": True}, "overlay": {"bold": False}},
+                                strict=strict).overlay.bold

@@ -92,3 +92,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0084](0084-sftp-host-keys-trusted-at-first-connection.md) | SFTP host keys: trusted at the first connection, checked afterwards | accepted |
 | [0085](0085-touchscreen-previous-and-next.md) | Touchscreen: previous and next, with an answer at once | accepted |
 | [0086](0086-live-pictures-only-in-the-webcam-spotlight.md) | Webcams and picture addresses: only in the spotlight "Webcams", without marks | accepted |
+| [0087](0087-bold-text-per-element.md) | Bold text is a setting of each element | accepted |

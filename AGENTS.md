@@ -67,8 +67,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   arrive through a queue; a one-thread executor decodes and lays out the next picture
   (`imaging.py`) and renders the overlay text with Pillow (`render.py`) ahead of time,
   in DejaVu Sans or one of the shipped OFL fonts in `server/static/fonts` (ADR 0034);
-  font, bold and text size are settings of the screen for the picture info and the info
-  cards, each element has one edge distance and a content and a box opacity (ADR 0075).
+  font and text size are settings of the screen for the picture info and the info cards;
+  each element has its own bold switch (ADR 0087), one edge distance and a content and a
+  box opacity (ADR 0075).
   It also does the weekly on/off schedule (`schedule.py`, one line per day, ADR 0072), night
   dimming (`dim_*`, ADR 0044), temporary ad-hoc modes (ADR 0047), suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds_week`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the

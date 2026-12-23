@@ -121,6 +121,7 @@ class Slideshow:
 class Overlay:
     enabled: bool = True
     template: str = "{title}\n{date}"
+    bold: bool = False  # each element has its own (ADR 0087)
     margin_pct: int = field(default=MARGIN_PCT, metadata=_range(0, 25))  # of the shorter side
     # the same pair for every element (ADR 0075): the text, and the dark box behind it
     opacity_pct: int = field(default=100, metadata=_range(20, 100))
@@ -144,7 +145,6 @@ class Display:
     touch_reverse: bool = False
     # the text of the picture info and the info cards (ADR 0075)
     font: str = field(default="", metadata=_choice(*FONTS))
-    bold: bool = False
     text_size_pct: float = field(default=3.0, metadata=_range(1, 10))  # of the height
     cec: bool = True
     schedule_enabled: bool = False
@@ -264,6 +264,7 @@ class Notify:
 class InfoCard:
     """The box of the info cards in the top-right corner (ADR 0059); the font and the
     text size are those of the screen (ADR 0075)."""
+    bold: bool = False  # the whole text; headings and **bold** are always bold
     margin_pct: int = field(default=MARGIN_PCT, metadata=_range(0, 25))
     width_pct: int = field(default=30, metadata=_range(15, 60))  # of the width
     opacity_pct: int = field(default=100, metadata=_range(20, 100))
@@ -412,8 +413,22 @@ def _build(cls: Any, data: dict[str, Any], prefix: str, strict: bool) -> Any:
     return obj
 
 
+def _take_over_bold(data: dict[str, Any]) -> dict[str, Any]:
+    """Up to 0.26.1 bold text was one setting of the screen for both elements (ADR 0087)."""
+    display = data.get("display")
+    if not isinstance(display, dict) or "bold" not in display:
+        return data
+    data = {**data, "display": {k: v for k, v in display.items() if k != "bold"}}
+    for section in ("overlay", "infocard"):
+        raw = data.get(section, {})
+        if isinstance(raw, dict):
+            data[section] = {"bold": display["bold"], **raw}
+    return data
+
+
 def from_dict(data: dict[str, Any], strict: bool = False) -> Config:
     """Build a Config. ``strict``: raise ConfigError instead of falling back to defaults."""
+    data = _take_over_bold(data)
     if "sources" in data and not isinstance(data["sources"], list):
         if strict:
             raise ConfigError("sources", "invalid")

@@ -25,7 +25,7 @@
 {# the dark box behind the map or the code: a little larger (render.boxed) #}
 {% set QP = ((Q if kind == 'map' else Q + LH) * 0.08) if (v.corner_background_pct or 0) > 0 else 0 %}
 {% set qx = W - qmx - Q - QP %}{% set qy = H - qmy - QH - QP %}
-<figure class="diagram" data-overlay-diagram data-sample="/settings/overlay/sample" data-font="{{ text.font if text else '' }}" data-size="{{ text.text_size_pct if text else 3 }}"{% if text and text.bold %} data-bold{% endif %}>
+<figure class="diagram" data-overlay-diagram data-sample="/settings/overlay/sample" data-font="{{ text.font if text else '' }}" data-size="{{ text.text_size_pct if text else 3 }}"{% if v.bold %} data-bold{% endif %}>
   <svg viewBox="-4 -4 168 98" role="img" aria-label="{{ t('overlay_diagram') }}">
     <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop class="sky-1" offset="0"/><stop class="sky-2" offset="1"/></linearGradient></defs>
     <rect class="screen" x="0" y="0" width="160" height="90" rx="3" fill="url(#sky)"/>

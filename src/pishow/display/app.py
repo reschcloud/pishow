@@ -667,7 +667,7 @@ class DisplayApp:
             text = self.cfg.display
             return overlay_box(lines, size, text.text_size_pct, ov.background_pct,
                                ov.margin_pct, keep_right, font_name=text.font,
-                               bold=text.bold, opacity_pct=ov.opacity_pct)
+                               bold=ov.bold, opacity_pct=ov.opacity_pct)
         except Exception:  # the picture is fine; show it without text
             log.exception("overlay of image %s", row["id"])
             return None
@@ -1019,7 +1019,7 @@ class DisplayApp:
                 screen = self.cfg.display
                 drawn = card_box(infocards.parse(text), inner, ic.width_pct,
                                  screen.text_size_pct, ic.background_pct, ic.margin_pct,
-                                 screen.font, screen.bold, ic.opacity_pct)
+                                 screen.font, ic.bold, ic.opacity_pct)
             except Exception:  # the picture is fine: show it without the card
                 log.exception("info card")
                 drawn = None

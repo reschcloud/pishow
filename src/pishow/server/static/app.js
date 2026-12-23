@@ -766,7 +766,7 @@
     var fontOf = function () {  // the font and weight of the settings, for the text
       var fontEl = field("font");  // none here: the saved one of Settings › Display
       var name = fontEl ? fontEl.value : diagram.getAttribute("data-font") || "";
-      var boldEl = field("bold");
+      var boldEl = diagram.closest("form").querySelector("[name=bold]");
       var bold = boldEl ? boldEl.checked : diagram.hasAttribute("data-bold");
       diagram.setAttribute("data-font", name);
       if (bold) diagram.setAttribute("data-bold", ""); else diagram.removeAttribute("data-bold");

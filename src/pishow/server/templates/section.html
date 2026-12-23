@@ -44,7 +44,7 @@
   {# switching on and off: schedule, sleep and the TV together, the TV last (also by hand) #}
   {% set power = ('schedule_enabled', 'schedule', 'sleep', 'cec') %}
   {# the text of the picture info and the info cards (ADR 0075) #}
-  {% set text = ('font', 'bold', 'text_size_pct') %}
+  {% set text = ('font', 'text_size_pct') %}
   {% for f in fields %}
     {% if f.name == 'cec' %}
     <fieldset class="group power"><legend>{{ t('display_power') }}</legend>
