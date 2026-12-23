@@ -42,6 +42,18 @@ class Candidate:
     last_shown: str | None = None  # ISO date-time of the last showing
     remote: bool = False  # from the cache rather than a local folder
     rating: int = 0  # stars (0: none)
+    live: bool = False  # webcam or picture address: loaded fresh, always "taken now"
+
+
+def in_spotlight(c: Candidate, mode: str) -> bool:
+    """Whether a spotlight shows the picture. Live pictures only come in "webcams": their
+    date is the time of the last loading, so they would always be the newest and always
+    from this time of year (ADR 0086)."""
+    if mode == "webcams":
+        return True
+    if c.live:
+        return False
+    return c.favorite if mode == "favorites" else c.rating >= 4 if mode == "top_rated" else True
 
 
 def shares(counts: Mapping[str, int], weights: Mapping[str, float],
@@ -86,7 +98,8 @@ def load_candidates(conn: sqlite3.Connection,
                     on_demand: Collection[str] = (),
                     duplicates: bool = True,
                     orientation: str | None = None,
-                    last_shown: bool = True) -> list[Candidate]:
+                    last_shown: bool = True,
+                    live: Collection[str] = ()) -> list[Candidate]:
     """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
 
     ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
@@ -97,7 +110,8 @@ def load_candidates(conn: sqlite3.Connection,
     the screen's) keeps only pictures of that orientation and square ones (fit
     "matching", ADR 0065); pictures whose size is not known yet and picture addresses
     stay. ``last_shown`` False leaves out the last showing (``history``), which only the
-    order "long unseen" needs; counting is then much faster."""
+    order "long unseen" needs; counting is then much faster. ``live``: sources whose
+    pictures are loaded fresh each time (``Source.live``)."""
     if not isinstance(sources, Mapping):
         sources = dict.fromkeys(sources, 0)
     if not sources:
@@ -120,7 +134,7 @@ def load_candidates(conn: sqlite3.Connection,
     ).fetchall()
     out = [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
                      bool(r["favorite"]), r["added_at"], r["fingerprint"], r["last_shown"],
-                     bool(r["remote"]), int(r["rating"] or 0))
+                     bool(r["remote"]), int(r["rating"] or 0), r["source_id"] in live)
            for r in rows
            if (r["source_id"] in on_demand or not excluded(r, exclude))
            and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)
@@ -275,10 +289,8 @@ class Playlist:
         """Reload the candidates (after a scan or a settings change) without losing place."""
         all_cands = {c.id: c for c in self._loader()}
         self._known = set(all_cands)  # also the pictures a spotlight leaves out
-        if self.adhoc == "favorites":
-            all_cands = {i: c for i, c in all_cands.items() if c.favorite}
-        elif self.adhoc == "top_rated":
-            all_cands = {i: c for i, c in all_cands.items() if c.rating >= 4}
+        if self.adhoc:
+            all_cands = {i: c for i, c in all_cands.items() if in_spotlight(c, self.adhoc)}
         self._cands = all_cands
         self._sources = {}
         for c in self._cands.values():
@@ -314,6 +326,8 @@ class Playlist:
         out = {}
         for i in self._pool:
             c = self._cands[i]
+            if c.live:  # neither a favorite nor a new picture (ADR 0086)
+                continue
             factor = max(favorite if c.favorite else 1.0,
                          new if c.added_at and c.added_at >= since else 1.0)
             if factor > 1:
@@ -360,11 +374,7 @@ class Playlist:
 
     def adhoc_count(self, mode: str) -> int:
         """How many pictures of the current candidate set a new ad-hoc mode has."""
-        if mode == "favorites":
-            return sum(1 for c in self._cands.values() if c.favorite)
-        if mode == "top_rated":
-            return sum(1 for c in self._cands.values() if c.rating >= 4)
-        return len(self._cands)
+        return sum(1 for c in self._cands.values() if in_spotlight(c, mode))
 
     def set_mix(self, mix: str, weights: Mapping[str, float], every: Mapping[str, int]) -> None:
         if (mix, dict(weights), dict(every)) != (self.mix, self.weights, self.every):

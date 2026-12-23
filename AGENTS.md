@@ -177,7 +177,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   (`added_at` within 30 days) come `config.BOOST` = 4 times as often when their switch is on,
   from a bag of their own (ADR 0027, 0073). "Hide" puts the
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
-  addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038).
+  addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038). Live
+  pictures (`Source.live`: webcams, picture addresses) come in no spotlight but "Webcams",
+  are never boosted and take no heart and no "Hide" (ADR 0086).
 - **Install** (`install.sh`): apt packages (checked with `dpkg-query`; apt runs only for
   missing ones, `--no-upgrade`, so an update never waits for OS package upgrades), venv
   with `--system-site-packages` in

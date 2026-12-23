@@ -137,7 +137,7 @@ def _summary(request: Request, image: dict[str, Any] | Any) -> dict[str, Any]:
     return {"id": row["id"], "title": vals["title"], "name": name, "source": vals["source"],
             "favorite": bool(row.get("favorite")),
             "hidden": cfg.is_hidden(row["source_id"], row["relpath"]),
-            "hideable": not cfg.is_address(row["source_id"]),
+            "markable": not cfg.is_live(row["source_id"]),
             "facts": [value for value in facts if value],
             "recent_facts": [value for value in recent_facts if value]}
 
@@ -175,7 +175,7 @@ async def image_page(request: Request) -> Response:
     return render(request, "image.html", image=row, heading=heading,
                   meta=_meta_rows(request, row), osm=osm,
                   uploaded=row["source_id"] == uploads.SOURCE_ID,
-                  hideable=not cfg.is_address(row["source_id"]),
+                  markable=not cfg.is_live(row["source_id"]),
                   not_shown=_not_shown(cfg, row),
                   message=msg if (msg := request.query_params.get("msg", "")) in {
                       f"mark_{k}" for k in MARKS} else "")
@@ -300,8 +300,8 @@ async def image_mark(request: Request) -> Response:
     row = c.image(image_id)
     if row is None:
         raise HTTPException(404)
-    if marks.get("hidden") and c.config().is_address(row["source_id"]):
-        raise HTTPException(409, "picture addresses cannot be hidden")
+    if c.config().is_live(row["source_id"]):  # webcams, picture addresses (ADR 0086)
+        raise HTTPException(409, "webcams and picture addresses take no marks")
     if not await run_in_threadpool(c.mark, image_id, **marks):
         raise HTTPException(404)
     if _is_fetch(request):  # the live view loads its part again itself

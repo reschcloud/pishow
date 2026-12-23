@@ -382,3 +382,26 @@ def test_slideshow_page_counts_follow_the_index(paths):
     assert web._source_counts(c, cfg, show) == {"local": 2}
     show = config.Slideshow(exclude="2.jpg")
     assert web._source_counts(c, cfg, show) == {"local": 1}
+
+
+def test_live_pictures_come_only_in_the_webcam_spotlight():
+    """Their date is the time of the last loading: always the newest (ADR 0086)."""
+    today = date(2026, 12, 23)
+    items = [
+        Candidate(1, "2019-12-23T10:00:00", "a/1.jpg", "local", rating=5, favorite=True),
+        Candidate(2, "2021-07-01T10:00:00", "a/2.jpg", "local", rating=5, favorite=True),
+        *(Candidate(i, "2026-12-23T09:00:00", f"c/{i}", "cams", rating=5, favorite=True,
+                    added_at="2026-12-22T00:00:00+00:00", live=True) for i in range(3, 9))]
+    for mode in ("newest", "oldest", "on_this_day", "long_unseen", "favorites", "top_rated"):
+        pl = Playlist(lambda: items, "shuffle", today=lambda: today, rng=random.Random(1))
+        assert pl.adhoc_count(mode) == 2
+        pl.set_adhoc(mode)
+        shown = [pl.next(), pl.next()]
+        assert sorted(shown) == [1, 2] and pl.next() is None and pl.adhoc_remaining() == 0
+        if mode == "on_this_day":
+            assert shown == [1, 2]
+        assert pl.known(3)  # not taken for a deleted picture
+    pl = Playlist(lambda: items, "shuffle", rng=random.Random(1))
+    assert len(pl) == 8 and pl.adhoc_count("webcams") == 8  # the slideshow still has them
+    pl = Playlist(lambda: items, "shuffle", today=lambda: today, favorite=4, new=4)
+    assert set(pl._boosted) == {1, 2}  # neither favorites nor new pictures

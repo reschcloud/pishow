@@ -1528,12 +1528,14 @@ def test_favorite_and_hide(client, paths):
     assert page.status_code == 200 and "Hide pictures" in page.text
 
 
-def test_picture_addresses_are_not_hidden(client, paths):
+@pytest.mark.parametrize("source", [
+    {"type": "image_url", "url": "https://cam.example/a.jpg"},
+    {"type": "webcams", "directory": "hpwren", "interval_min": 1440}])
+def test_live_pictures_are_neither_hidden_nor_favorites(client, paths, source):
     c = client.app.state.core
     cfg = c.config()
-    cfg.sources.append(config.Source(id="cam", name="Cam", type="image_url",
-                                     url="https://cam.example/a.jpg"))
-    cfg.slideshow.exclude = "cam"
+    cfg.sources.append(config.Source(id="cam", name="Cam", **source))
+    cfg.slideshow.exclude = "other"
     c.save_config(cfg)
     picture = make_jpeg(paths.data_dir / "cam.jpg")
     cur = c.conn.execute(
@@ -1544,26 +1546,23 @@ def test_picture_addresses_are_not_hidden(client, paths):
     c.conn.execute("INSERT INTO history (image_id, shown_at) VALUES (?, "
                    "'2026-01-01T00:00:00')", (image_id,))
     c.conn.commit()
-    # the word filter does not hide it: it stays in the live view and can be shown
     page = client.get("/").text
     start = page.index(f"/api/v1/images/{image_id}/small")
     item = page[page.rfind("<li>", 0, start):page.find("</li>", start)]
-    assert 'value="hide"' not in item and 'value="favorite"' in item
+    assert 'value="hide"' not in item and 'value="favorite"' not in item
     detail = client.get(f"/image/{image_id}").text
-    assert 'value="hide"' not in detail and 'value="favorite"' in detail
+    assert 'value="hide"' not in detail and 'value="favorite"' not in detail
     assert 'aria-describedby="not-shown"' not in detail and "cannot show" not in detail
-    # API and form refuse hiding it; it is never reported as hidden
-    r = client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN, json={"hidden": True})
-    assert r.status_code == 409 and r.json()["error"] == "not_hideable"
-    r = client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": "hide"})
-    assert r.status_code == 409
+    # API and form refuse both marks; it is never reported as hidden
+    for mark, field in (("hide", "hidden"), ("favorite", "favorite")):
+        r = client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN, json={field: True})
+        assert r.status_code == 409 and r.json()["error"] == "not_markable"
+        r = client.post(f"/image/{image_id}/mark", headers=ORIGIN, data={"mark": mark})
+        assert r.status_code == 409
     assert client.get(f"/api/v1/images/{image_id}").json()["hidden"] is False
     recent = client.get("/api/v1/images/recent").json()["images"]
     assert recent[0]["id"] == image_id and recent[0]["hidden"] is False
-    assert config.load(paths.config_file).slideshow.exclude.splitlines() == ["cam"]
-    # favorites still work
-    assert client.patch(f"/api/v1/images/{image_id}", headers=ORIGIN,
-                        json={"favorite": True}).json()["favorite"] is True
+    assert config.load(paths.config_file).slideshow.exclude.splitlines() == ["other"]
 
 
 def test_settings_backup_download_and_restore(client, paths):

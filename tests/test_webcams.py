@@ -377,6 +377,7 @@ def test_the_webcam_spotlight_shuffles_webcams(paths):
     conn = db.open_db(paths.database)
     src = source("hpwren", enabled=False)
     cache.apply_webcams(conn, paths, src, [webcams.Camera(f"c{i}", f"C{i}") for i in range(5)])
+    assert all(c.live for c in load_candidates(conn, {"cams": 0}, live={"cams"}))
     cands = load_candidates(conn, {"cams": 0})
     playlist = Playlist(lambda: cands, "shuffle", adhoc="webcams")
     seen = {playlist.next() for _ in range(5)}
@@ -391,4 +392,3 @@ def test_config_of_a_webcam_directory():
     config.validate_source(src, set())
     assert src.synced and src.live and not src.on_demand
     assert config.Config(sources=[src]).is_live("cams")
-    assert not config.Config(sources=[src]).is_address("cams")

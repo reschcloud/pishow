@@ -200,8 +200,10 @@ class Core:
         row = self.image(image_id)
         if row is None:
             return False
-        if hidden is not None and not self.config().is_address(row["source_id"]):
-            self.set_hidden(row["relpath"], hidden)  # picture addresses stay exempt (ADR 0038)
+        if self.config().is_live(row["source_id"]):  # no marks (ADR 0038, 0086)
+            return False
+        if hidden is not None:
+            self.set_hidden(row["relpath"], hidden)
         if favorite is None:
             return True
         cur = self.conn.execute("UPDATE images SET favorite = ? WHERE id = ?",

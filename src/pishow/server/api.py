@@ -175,8 +175,8 @@ async def image(request: Request) -> Response:
             raise HTTPException(400, "expected a JSON object") from exc
         if not marks or not all(isinstance(v, bool) for v in marks.values()):
             raise HTTPException(400, 'expected {"favorite": true|false, "hidden": true|false}')
-        if marks.get("hidden") and c.config().is_address(row["source_id"]):
-            return JSONResponse({"ok": False, "error": "not_hideable"}, status_code=409)
+        if c.config().is_live(row["source_id"]):  # webcams, picture addresses (ADR 0086)
+            return JSONResponse({"ok": False, "error": "not_markable"}, status_code=409)
         await run_in_threadpool(c.mark, row["id"], **marks)
         return JSONResponse(image_json(c.image(row["id"]), c.config()))
     require(request, "view")

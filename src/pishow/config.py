@@ -328,20 +328,15 @@ class Config:
     def card(self, card_id: str) -> Card | None:
         return next((c for c in self.cards if c.id == card_id), None)
 
-    def is_address(self, source_id: str) -> bool:
-        """A picture address (webcam, file on the web): loaded on demand (ADR 0033)."""
-        src = self.source(source_id)
-        return src is not None and src.on_demand
-
     def is_live(self, source_id: str) -> bool:
         """Its pictures are loaded fresh shortly before their turn (``Source.live``)."""
         src = self.source(source_id)
         return src is not None and src.live
 
     def is_hidden(self, source_id: str, relpath: str) -> bool:
-        """Hidden with "Hide": its path is a line of the word filter (ADR 0035); picture
-        addresses are exempt (ADR 0038)."""
-        return not self.is_address(source_id) and (
+        """Hidden with "Hide": its path is a line of the word filter (ADR 0035). Live
+        pictures cannot be hidden one by one (ADR 0038, 0086)."""
+        return not self.is_live(source_id) and (
             str(relpath).casefold() in self.slideshow.exclude_terms())
 
     def to_dict(self) -> dict[str, Any]:

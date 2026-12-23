@@ -280,7 +280,8 @@ class DisplayApp:
         return load_candidates(self.conn, self._sources(), self.cfg.slideshow.exclude_terms(),
                                self._offline_seen, addresses,
                                duplicates=self.cfg.slideshow.duplicates,
-                               orientation=orientation)
+                               orientation=orientation,
+                               live={s.id for s in self.cfg.sources if s.live})
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()
