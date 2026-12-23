@@ -33,7 +33,8 @@ interface and REST API to set it up and to control it from your phone.
 - **Picture info on the screen** – title, date, place from GPS, map of the country or a
   QR code, and info cards with values from your own queries (weather, Home Assistant).
 - **Live view on your phone** – the current picture, back, pause, next, screen on/off and
-  the recently shown pictures; installable as a web app.
+  the recently shown pictures; installable as a web app. Touchscreens can change the
+  picture (experimental).
 - **Set up in the browser** – German and English, help for every setting, Wi-Fi and
   setup network, HTTPS, settings backup and factory reset.
 - **Runs without attention** – self-updates with rollback, notifications by Telegram,
@@ -41,13 +42,14 @@ interface and REST API to set it up and to control it from your phone.
 
 ## Parts list
 
-A frame with a Pi Zero 2 W behind the screen in an IKEA frame, for about 125 € (prices
+A frame with a Pi Zero 2 W behind the screen in an IKEA frame, for about 150 € (prices
 of December 2026, Austria and Germany):
 
 | Part | Price | Example |
 |---|---|---|
 | Picture frame IKEA VÄSTANHED | 5 € | [IKEA](https://www.ikea.com/at/de/p/vaestanhed-bilderrahmen-weiss-40479216/) |
 | Raspberry Pi Zero 2 W | 40 € | [Amazon](https://www.amazon.de/dp/B09KLVX4RT) |
+| microSD card, 64 GB, high endurance | 27 € | [Amazon](https://www.amazon.de/dp/B07P3D6Y5B) |
 | Screen, 7", 1024 × 600 | 50 € | [Amazon](https://www.amazon.de/dp/B076J8ZWFF) |
 | HDMI cable | 6 € | [Amazon](https://www.amazon.de/dp/B0DPSHG187) |
 | HDMI adapter, U-shaped 180° (optional) | 6 € | [Amazon](https://www.amazon.de/dp/B0C9DV6ZS7) |
@@ -141,92 +143,87 @@ list in the [Quickstart](#quickstart) should work but have not been tried yet.
 
 ## Features
 
-- Runs without a desktop or browser: draws directly on the display (DRM/KMS), starts in
-  seconds, works on a Pi Zero 2 W. Picks up the resolution of whatever is connected and
-  notices when a display is plugged in later.
-- Upload pictures in the web interface (several at once, drag and drop) or through the
-  API. A new frame starts with three pictures in the source “Uploaded pictures”, enabled
-  in the slideshow; delete them there or switch the source off under Slideshow.
-- Sources: folders on the Pi or a USB disk; a Nextcloud/ownCloud share link (read-only),
-  a Dropbox link, picture addresses (webcams, single files on the web),
-  Nextcloud/ownCloud/WebDAV, SFTP, Windows shares (SMB), Immich and PhotoPrism. The source is the truth: the
-  frame lists it at an interval, loads each picture when it shows it and removes what was
-  deleted there; when the network is down it shows the cached pictures. pishow only reads
-  from sources. Per source a minimum rating: only pictures with at least that many stars.
-- Webcam directories: public webcams from foto-webcam.eu (Alps), Statens vegvesen
-  (roads in Norway), Fintraffic (roads in Finland), Trafikverket (roads in Sweden),
-  ČHMÚ (Czechia), ARSO (Slovenia), MeteoGalicia (Galicia), Open Data Hub (South Tyrol),
-  HPWREN (mountains in California), the US National Park Service and Windy (worldwide);
-  Trafikverket, NPS and Windy need a free API key of your own. A filter keeps cameras by
-  name or place. The frame loads each picture just before it shows it, shows it whole
-  with the source the terms of the directory ask for, and skips dark pictures at night.
-  The spotlight “Webcams” shows only them.
-- Slideshow: shuffle (every picture once before repeating) with a cross-fade of 3 s;
-  a spotlight in the live view (newest, long unseen, oldest, favorites, around this time
-  of year, 4 stars and up) for 30 minutes to 6 hours, ending early when all its pictures
-  were shown, with a spotlight icon on its pictures; similar pictures shown only once; sources
-  weighted by hand with a slider and a bar of the shares;
-  a webcam or other single-picture source fetched after every N pictures; favorites and new pictures 4
-  times as often (a switch each); hide single pictures from the live view; whole picture with a blurred background, black bars
-  or cropped, or landscape filling the screen and portrait on a blurred background;
-  rotation for portrait screens (Settings › Display › Rotation).
-- Picture information on screen from EXIF, XMP and IPTC: title, date, "3 years ago",
-  place, camera, exposure, keywords, folder … with a template you can edit; one of 6
-  fonts, bold if you like; always bottom left, the distance from the edges set by dragging.
-  Without a place in the picture, the nearest town to its GPS position, looked up offline.
-- Bottom right a small map of the country with a dot where the picture was taken (from its
-  GPS position, offline), or a QR code with the address of the live view.
-- Info cards top right: text in Markdown with values from web APIs, for example the
-  weather, the next waste collection or a sensor of your home automation. Queries work
-  like the REST sensors of Home Assistant (Jinja templates over `value_json`); each card
-  has its own schedule, one card shows at a time (Settings › Info cards, all schedules on one timeline; help with examples at `/help/queries`).
-- Live view for the phone: the current picture with date, place, camera and source,
-  previous / pause / next / screen off, and the recently shown pictures as a list with
-  the start and end of spotlights. It follows the frame in real time and shows at
-  once that a button works. The dot beside “Live” shows on every page, including the
-  settings, that the slideshow is running. Installable as an app.
-- Switches the TV on and off by HDMI-CEC and puts monitors into standby, by hand or on a
-  weekly schedule with its own time windows for each day, set on a timeline;
-  can dim the picture at night. On a Raspberry Pi 5 it can also put the whole Pi to sleep
-  while the display is off ([Sleep](#sleep-raspberry-pi-5)).
-- REST API for scripts and home automation, including shutdown and restart
-  ([docs/api.md](docs/api.md)); Settings › System › API shows the token and lists the most used commands ready to copy.
-- Large remote folders: the frame reads only the list and loads each picture when it
-  needs it, by default scaled to the screen, into a cache on the SD card or a USB stick
-  with a size you set; scaling and JPEG quality are settings ([Cache](#cache)). Its use
-  is shown per source. Each picture shows for at least 15 seconds while the next 3 load.
-- Hide pictures by words in the file name, folder or picture info (Settings › Slideshow › Hide pictures, a searchable list for hundreds of words).
-- Covered screen edges: a black border of its own size at each side, with a test picture
-  (Settings › Screen).
-- WLAN in the web interface (Settings › WLAN), up to 3 networks tried in order. When no
-  network is reachable, the frame opens its own setup WLAN and shows a QR code to join it
-  ([WLAN](#wlan)).
-- Settings over HTTPS, with a self-signed certificate or your own; the live view also over HTTP ([HTTPS](#https)).
-- Automatic security updates of the operating system (unattended-upgrades), switched on
-  or off under Settings › System; off until you switch them on.
-- Updates itself from the web interface, by a click or automatically in a time window
-  (off until you switch it on), and rolls back if the new version does not start.
-- Telegram messages when a picture source fails, the SD card is almost full, the screen
-  shows no pictures, an automatic update starts or an update ended (Settings › System ›
-  Notifications; off until you set it up). Photos sent to the bot from the configured
-  chats go to “Uploaded pictures”.
-- Settings › System › Logs shows the important events of the last 30 days: source
-  connection errors and recoveries, updates, sign-ins, spotlights and system warnings.
-- Settings › System shows the use of SD card, memory, cache, CPU and temperature as bars,
-  whether the frame writes much to the SD card (“High” above 2 GB a day), and charts of
-  the last 24 hours or 30 days (Load): loading time from picture sources, data written to
-  the SD card, CPU, memory and temperature.
-- Factory reset (Settings › System › Restart and reset), possible only after you
-  downloaded the settings: deletes all settings, passwords, pictures, the cache, the logs
-  and the WLAN networks, and restarts the frame as after the installation.
-- IPv4 and IPv6: the web interface answers on both; Settings › System lists the
-  addresses.
-- A name for each frame in the title bar and the browser tab (Settings › System ›
-  Appearance; default the host name).
-- A help page in the web interface (Help in the menu) explains every setting.
-- German and English, light and dark theme. Nothing is loaded from the internet except
-  the optional daily update check; Telegram messages and the queries of info cards only
-  when you set them up.
+**Pictures**
+
+- **Sources:** folders on the Pi or a USB disk, uploads in the browser (drag and drop) or
+  through the API, Nextcloud/ownCloud share links, Dropbox links, WebDAV, SFTP, picture
+  addresses (single files on the web) and webcams. Windows shares (SMB), Immich and
+  PhotoPrism are experimental. A new frame starts with three sample pictures.
+- **The source is the truth:** pishow only reads from it, lists it at an interval and
+  removes what was deleted there. Without network it shows the cached pictures. A minimum
+  rating per source filters by stars.
+- **Large remote folders:** each picture loads when it is needed, by default scaled to the
+  screen, into a cache of a size you set, on the SD card or a USB stick ([Cache](#cache)).
+- **SFTP host keys:** stored at the first connection and checked at every later one; the
+  page of the source shows the fingerprints.
+- **Webcam directories:** foto-webcam.eu (Alps), Statens vegvesen (Norway), Fintraffic
+  (Finland), Trafikverket (Sweden), ČHMÚ (Czechia), ARSO (Slovenia), MeteoGalicia
+  (Galicia), Open Data Hub (South Tyrol), HPWREN (California), the US National Park
+  Service and Windy (worldwide). Trafikverket, NPS and Windy need a free API key of your
+  own. Each picture loads just before its turn, with its credit; dark ones are skipped.
+
+**Slideshow**
+
+- **Shuffle:** every picture once before one repeats, with a cross-fade and at least 15
+  seconds per picture. Favorites and new pictures come 4 times as often, similar pictures
+  only once, sources by weight or a webcam after every N pictures.
+- **Spotlight:** only the newest, long unseen, oldest, favorite or best rated pictures,
+  those from around this time of year, or webcams, for 30 minutes to 6 hours. Webcams and
+  picture addresses come in no spotlight but “Webcams”.
+- **Hide pictures:** one at a time from the live view, or by words in the file name,
+  folder or picture info, in a searchable list with an editor for long paths.
+- **Layout:** whole picture on a blurred background or with black bars, cropped, or
+  landscape filling the screen; rotation for portrait screens; a black border for covered
+  screen edges.
+
+**On the screen**
+
+- **Picture info:** title, date, "3 years ago", place, camera, exposure, keywords, folder …
+  from EXIF, XMP and IPTC, with a template you can edit. Without a place in the picture:
+  the nearest town to its GPS position, looked up offline.
+- **Map or QR code:** the country with a dot where the picture was taken, or the address of
+  the live view.
+- **Info cards:** Markdown with values from web APIs, such as the weather, the next waste
+  collection or a sensor of your home automation, each card with its own schedule. Queries
+  work like the REST sensors of Home Assistant; examples for GeoSphere Austria,
+  Open-Meteo, OpenWeather and Home Assistant are included.
+- **Text:** one of 6 fonts; bold is a separate switch for the picture info and the info
+  cards.
+
+**Control**
+
+- **Live view on the phone:** the current picture with its info, previous, pause, next,
+  screen off, and the recently shown pictures, in real time. Installable as an app.
+- **Touchscreen (experimental, not tested on real touchscreens yet):** tap the right or
+  left half or swipe for the next or previous picture. An arrow answers at once. The
+  directions can be swapped for right-to-left reading.
+- **Screen on and off:** by HDMI-CEC or standby, by hand or on a weekly schedule; night
+  dimming. A Raspberry Pi 5 can sleep while the screen is off
+  ([Sleep](#sleep-raspberry-pi-5)).
+- **REST API:** for scripts and home automation, with commands ready to copy
+  ([docs/api.md](docs/api.md)).
+
+**Operation**
+
+- **No desktop, no browser on the Pi:** pishow draws directly on the display (DRM/KMS),
+  starts in seconds and notices a display that is plugged in later.
+- **Web interface:** German and English, light and dark theme, a help page for every
+  setting, a name for each frame, IPv4 and IPv6. Settings over HTTPS with a self-signed
+  certificate or your own ([HTTPS](#https)).
+- **WLAN:** up to 3 networks tried in order. When none is reachable, the frame opens its
+  own setup WLAN and shows a QR code to join it ([WLAN](#wlan)).
+- **Updates:** pishow updates itself by a click or in a time window and rolls back if the
+  new version does not start. Security updates of the operating system can run
+  automatically. Both automatic updates are off until you switch them on.
+- **Telegram (optional):** messages when a source fails, the SD card is almost full, the
+  screen shows no pictures or an update ran. Photos sent to the bot become uploads.
+- **Monitoring:** use of SD card, memory, cache, CPU and temperature, charts of up to 30
+  days, a check of the writes to the SD card, and a log of the important events.
+- **Backup and factory reset:** download and restore the settings; the reset needs a
+  backup first.
+- **Privacy:** nothing is loaded from the internet except your picture sources and the
+  optional daily update check; Telegram and the queries of info cards only when you set
+  them up.
 
 ## Configuration
 
