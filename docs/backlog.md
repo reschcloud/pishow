@@ -39,16 +39,10 @@ go into an ADR.
       instead of adding its path to the word filter for good.
 - [ ] Favorites or guest mode in the live view: temporarily play only favorites, then
       return to the normal slideshow.
-- [ ] Touchscreen support (official DSI display, USB touch monitors). Planned 2026-12-23,
-      not started. SDL's kmsdrm driver reads evdev itself (hotplug included, Debian builds
-      have it, the unit is already in the group `input`), so no new package.
-      Stage 1: swipe = previous/next, tap = picture info on/off, long press = pause, one
-      switch `display.touch`; pure gesture and rotation logic in `display/touch.py`, events
-      also handled during the cross-fade (else up to 3 s late). Stage 2: a touch wakes the
-      screen for about 10 minutes; needs a small evdev reader, because the screen (and SDL's
-      input) is closed while it is off; never from suspend on the Pi 5. Stage 3: a bar with
-      buttons. Verify on a Pi: events on bookworm and trixie, all rotations, touch while
-      the DSI backlight is off. Write an ADR first.
+- [ ] Touchscreen, next steps (previous/next exist, ADR 0085): a touch wakes the screen for
+      about 10 minutes (needs a small evdev reader, because SDL's input is closed while the
+      screen is off; never from suspend on the Pi 5); long press for pause; tap in the
+      middle for the picture info; a bar with buttons.
 - [ ] `overlay.duration_s` > 0 also hides the credit of webcam pictures, which must always
       show (ADR 0081): check and fix.
 - [ ] Seasonal or date-based slideshow rules: for example show pictures from a Christmas

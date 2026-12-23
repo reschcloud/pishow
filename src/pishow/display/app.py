@@ -50,6 +50,7 @@ from pishow.playlist import Playlist, load_candidates
 
 from . import screen as screen_mod
 from .render import overlay_box
+from .touch import Gestures, upright
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +78,11 @@ FAILURE_WINDOW_S = 10 * 60  # an older failure does not count towards them
 ADDRESS_LEAD_S = 10
 AWAKE_GRACE_S = 10 * 60  # after start, a wake-up by hand or a command: no suspend
 HISTORY_KEEP = 5000
+# touchscreen (ADR 0085): after a touch the cross-fade is short; no second touch counts
+# until the picture has changed, at most this long when it loads slowly
+TOUCH_FADE_S = 0.5
+TOUCH_DEAD_MAX_S = 10
+TOUCH_POLL_S = 0.02  # how often the loop runs while a finger is on the screen
 
 
 def web_url(scheme: str, host: str, suffix: str) -> str:
@@ -222,6 +228,10 @@ class DisplayApp:
         self.card_image: tuple[Image.Image, tuple[int, int]] | None = None
         self._card_file: tuple[float, dict[str, Any] | None] = (-1.0, None)
         self._card_surface: tuple[Any, Any] | None = None  # (key, (surface, place))
+        self.gestures = Gestures()
+        self._touched: str | None = None  # the half of the picture touched last, to do
+        self._touch_at: float | None = None  # monotonic; a touch changes the picture
+        self._touch_hint: tuple[Any, Any] | None = None  # the arrow: (surface, place)
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -870,10 +880,13 @@ class DisplayApp:
         duration = self.cfg.overlay.duration_s
         self.overlay_visible = self.frame_overlay is not None
         self.overlay_until = now + duration if duration else float("inf")
-        if old is not None and config_mod.FADE_S > 0:  # always a cross-fade (ADR 0073)
+        fade_s = config_mod.FADE_S if self._touch_at is None \
+            else min(TOUCH_FADE_S, config_mod.FADE_S)
+        if old is not None and fade_s > 0:  # always a cross-fade (ADR 0073)
             new = self._visible_frame()
             if new is not None:
-                self._fade(old, new)
+                self._fade(old, new, fade_s)
+        self._touch_hint = None
         self._blit(self._visible_frame(), card=True)
         self._record(prepared.image_id)
         self._snapshot()
@@ -943,6 +956,8 @@ class DisplayApp:
         self.screen.surface.blit(frame, (0, 0))
         if card:
             self._blit_card(self.screen.surface)
+            if self._touch_hint is not None:
+                self.screen.surface.blit(*self._touch_hint)
         shade = self._dim_overlay(self.screen.surface.get_size())
         if shade is not None:
             self.screen.surface.blit(shade, (0, 0))
@@ -1027,11 +1042,10 @@ class DisplayApp:
         card, place = self._card_surface[1]
         surface.blit(card, place)
 
-    def _fade(self, old: Any, new: Any) -> None:
+    def _fade(self, old: Any, new: Any, duration: float) -> None:
         import pygame
 
         surface = self.screen.surface
-        duration = config_mod.FADE_S
         start = time.monotonic()
         clock = pygame.time.Clock()
         shade = self._dim_overlay(surface.get_size())
@@ -1044,10 +1058,14 @@ class DisplayApp:
                 surface.blit(old, (0, 0))
                 surface.blit(new, (0, 0))
                 self._blit_card(surface)
+                if self._touch_hint is not None:
+                    surface.blit(*self._touch_hint)
                 if shade is not None:
                     surface.blit(shade, (0, 0))
                 pygame.display.flip()
-                pygame.event.pump()
+                self._events()
+                if self._touched is not None:  # a touch does not wait for the fade
+                    break
                 clock.tick(30)
         finally:
             new.set_alpha(None)
@@ -1309,6 +1327,8 @@ class DisplayApp:
         if self.current:
             self._rerender_current()
         self._check_card(force=True)  # another screen: another size and place
+        self.gestures.reset()
+        self._reset_touch()
         self.needs_redraw = True
         return True
 
@@ -1402,6 +1422,65 @@ class DisplayApp:
                     self.commands.put({"cmd": key})
                 elif event.key in (pygame.K_ESCAPE, pygame.K_q) and screen_mod.windowed():
                     self.running = False
+            elif event.type in (pygame.FINGERDOWN, pygame.FINGERMOTION, pygame.FINGERUP):
+                self._finger(event)
+
+    # ------------------------------------------------------------------ touchscreen
+    def _finger(self, event: Any) -> None:
+        import pygame
+
+        now = time.monotonic()
+        size = self._logical_size()
+        finger = (event.touch_id, event.finger_id)
+        x, y = upright(event.x, event.y, self.cfg.display.rotation)
+        if event.type == pygame.FINGERDOWN:
+            if not self._touch_dead(now):
+                self.gestures.down(finger, x, y, now)
+            return
+        done = (self.gestures.move if event.type == pygame.FINGERMOTION
+                else self.gestures.up)(finger, x, y, now, size)
+        if done is not None and not self._touch_dead(now):
+            self._touched = done
+
+    def _touch_dead(self, now: float) -> bool:
+        """The picture of the last touch is not on the screen yet: touches do not count."""
+        return self._touched is not None or (
+            self._touch_at is not None and now - self._touch_at < TOUCH_DEAD_MAX_S)
+
+    def _step_touch(self) -> None:
+        """Do the last gesture: first the arrow on the screen, then the move, which may
+        have to wait for its picture (ADR 0085)."""
+        side, self._touched = self._touched, None
+        now = time.monotonic()
+        if side is None:
+            # the picture changed, or there is none to change to (no older one): the
+            # arrow was visible long enough
+            if self._touch_at is not None and self._nav is None and (
+                    self._touch_hint is None or now - self._touch_at >= TOUCH_FADE_S):
+                self._reset_touch()
+            return
+        self._touch_at = now
+        if self.current is not None:
+            self._touch_hint = self._draw_hint(side)
+            self._blit(self._visible_frame(), card=True)
+        back = (side == "left") != self.cfg.display.touch_reverse
+        self._apply({"cmd": "previous" if back else "next"})
+
+    def _reset_touch(self) -> None:
+        self._touch_at = self._touched = None
+        if self._touch_hint is not None:
+            self._touch_hint = None
+            self.needs_redraw = True
+
+    def _draw_hint(self, side: str) -> tuple[Any, Any]:
+        from .render import inner_area, oriented, rotate_rect, to_surface, touch_hint
+
+        size = self._logical_size()
+        inner, offset = inner_area(size, self.cfg.display.edges())
+        img, (x, y) = touch_hint(inner, side)
+        rotation = self.cfg.display.rotation
+        place = rotate_rect((x + offset[0], y + offset[1], img.width, img.height), size, rotation)
+        return oriented(to_surface(img), rotation), place[:2]
 
     def step(self) -> None:
         system.sd_notify("WATCHDOG=1")
@@ -1431,10 +1510,12 @@ class DisplayApp:
         if self._every("setup", SETUP_EVERY_S):
             self._check_setup()
         if self.setup_ap:
+            self._touched = None
             if self.needs_redraw:
                 self._draw_setup()
             return
         if self.edge_preview is not None:
+            self._touched = None
             if time.monotonic() < self.edge_preview[1]:
                 if self.needs_redraw:
                     self._draw_edges()
@@ -1444,9 +1525,12 @@ class DisplayApp:
             self.needs_redraw = True
         now = time.monotonic()
         if len(self.playlist) == 0 and self.current is None:
+            self._touched = None
             if self.needs_redraw or now - self.info_drawn_at > 30:
                 self._draw_info(empty=True)
             return
+        self._step_touch()
+        now = time.monotonic()
         if now < self.info_until:
             if self.needs_redraw:
                 self._draw_info(empty=False)
@@ -1486,7 +1570,9 @@ class DisplayApp:
                     log.exception("display loop")
                     time.sleep(1)
                 self._publish_status()
-                time.sleep(max(0.0, 0.1 - (time.monotonic() - started)))
+                now = time.monotonic()
+                turn = TOUCH_POLL_S if self.gestures.active(now) else 0.1
+                time.sleep(max(0.0, turn - (now - started)))
         finally:
             self.server.shutdown()
             self.paths.display_socket.unlink(missing_ok=True)

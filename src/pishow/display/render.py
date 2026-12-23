@@ -502,6 +502,25 @@ def adhoc_badge(img: Image.Image) -> Image.Image:
     return base.convert(img.mode)
 
 
+def touch_hint(size: tuple[int, int], side: str) -> tuple[Image.Image, tuple[int, int]]:
+    """The arrow that answers a touch at once (ADR 0085): "left" or "right", RGBA, and its
+    place at the middle of that edge."""
+    w, h = size
+    d = max(40, round(min(w, h) * 0.12))
+    big = 4 * d  # drawn larger: smooth edges
+    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((0, 0, big - 1, big - 1), fill=(0, 0, 0, 160))
+    points = [(0.58, 0.28), (0.36, 0.5), (0.58, 0.72)]
+    if side == "right":
+        points = [(1 - x, y) for x, y in points]
+    draw.line([(round(x * big), round(y * big)) for x, y in points],
+              fill=(255, 255, 255, 255), width=round(big * 0.08), joint="curve")
+    margin = max(12, round(min(w, h) * 0.03))
+    return img.resize((d, d), Image.Resampling.LANCZOS), (
+        margin if side == "left" else w - margin - d, (h - d) // 2)
+
+
 def info_image(size: tuple[int, int], title: str, lines: list[str]) -> Image.Image:
     w, h = size
     img = Image.new("RGB", size, (16, 18, 24))

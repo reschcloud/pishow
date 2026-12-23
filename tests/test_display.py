@@ -766,3 +766,93 @@ def test_a_settings_save_does_not_wait_for_a_download(app):
     assert wait_for(app, lambda: app._rerender is None)
     assert app.current.image_id == first
     gate.set()
+
+
+def finger(kind, x, y=0.5):
+    pygame.event.post(pygame.event.Event(kind, touch_id=1, finger_id=0, x=x, y=y, dx=0, dy=0,
+                                         window=None))
+
+
+def tap(x, y=0.5):
+    finger(pygame.FINGERDOWN, x, y)
+    finger(pygame.FINGERUP, x, y)
+
+
+def test_a_tap_changes_the_picture_and_fast_taps_change_only_one(app):
+    run(app)
+    first = app.current.image_id
+    for _ in range(3):
+        tap(0.9)
+    run(app)
+    second = app.current.image_id
+    assert second != first and app.playlist.history[app.playlist.cursor - 1] == first
+    tap(0.1)
+    run(app)
+    assert app.current.image_id == first
+    app.cfg.display.touch_reverse = True
+    tap(0.1)
+    run(app)
+    assert app.current.image_id == second
+    app.cfg.display.touch_reverse = False
+    app.cfg.display.rotation = 180
+    tap(0.9)  # the left half for somebody in front of the turned picture
+    run(app)
+    assert app.current.image_id == first
+
+
+def test_a_touch_shows_an_arrow_at_once_and_waits_for_its_picture(app, monkeypatch):
+    run(app)
+    first = app.current.image_id
+    release = threading.Event()
+    real = app._prepare
+
+    def slow(image_id, size):
+        release.wait(5)
+        return real(image_id, size)
+
+    monkeypatch.setattr(app, "_prepare", slow)
+    app._drop_prefetch()
+    before = app.screen.surface.get_at((300, 90))[:3]
+    tap(0.9)
+    run(app, 1, settle=False)
+    cursor = app.playlist.cursor
+    assert app.current.image_id == first and app._touch_hint is not None
+    assert app.screen.surface.get_at((300, 90))[:3] != before
+    tap(0.9)
+    tap(0.1)
+    run(app, 2, settle=False)
+    assert app.playlist.cursor == cursor  # the dead time
+    release.set()
+    assert wait_for(app, lambda: app.current.image_id != first and app._touch_at is None)
+    assert app._touch_hint is None
+    cursor = app.playlist.cursor
+    run(app)
+    assert app.playlist.cursor == cursor  # the touches of the dead time are not made up
+
+
+def test_the_arrow_goes_away_when_there_is_no_older_picture(app):
+    run(app)
+    first = app.current.image_id
+    tap(0.1)
+    run(app, 1)
+    assert app.current.image_id == first and app._touch_hint is not None
+    assert wait_for(app, lambda: app._touch_hint is None and app._touch_at is None)
+
+
+def test_a_touch_ends_the_cross_fade_and_gets_a_short_one(app, monkeypatch):
+    run(app)
+    monkeypatch.setattr(config, "FADE_S", 4)
+    durations = []
+    real = app._fade
+
+    def fade(old, new, duration):
+        durations.append(duration)
+        if len(durations) == 1:
+            tap(0.9)
+        real(old, new, duration)
+
+    monkeypatch.setattr(app, "_fade", fade)
+    start = time.monotonic()
+    app.handle({"cmd": "next"})
+    assert wait_for(app, lambda: len(durations) == 2 and app._touch_at is None, 3.5)
+    assert durations == [4, 0.5] and time.monotonic() - start < 3.5

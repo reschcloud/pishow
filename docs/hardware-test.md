@@ -57,6 +57,9 @@ version and the result. A model that failed is not listed; its failure goes into
 ## Display
 
 - [ ] Previous / pause / next / display off from the phone and with a keyboard.
+- [ ] Touchscreen (DSI display 1 and 2, a USB touch monitor; bookworm and trixie): tap left
+      and right, swipe both ways, in all 4 rotations; the arrow shows at once; fast taps
+      change only one picture; works again after unplugging USB and after display off/on.
 - [ ] Schedule on/off: TV with CEC switches to standby and back; a monitor without CEC
       goes into power saving.
 - [ ] Rotation 90° on a portrait monitor.

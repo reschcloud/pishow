@@ -140,6 +140,8 @@ class Overlay:
 @dataclass
 class Display:
     rotation: int = field(default=0, metadata=_choice(*ROTATIONS))
+    # touchscreen: the left half shows the next picture, for reading from right to left
+    touch_reverse: bool = False
     # the text of the picture info and the info cards (ADR 0075)
     font: str = field(default="", metadata=_choice(*FONTS))
     bold: bool = False

@@ -72,7 +72,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   It also does the weekly on/off schedule (`schedule.py`, one line per day, ADR 0072), night
   dimming (`dim_*`, ADR 0044), temporary ad-hoc modes (ADR 0047), suspend while the screen is off on the Pi 5
   (`schedule.sleep_seconds_week`, `pishow-sleep`, ADR 0011), HDMI-CEC/DPMS (`system.py`), hotplug (re-opens the
-  screen when `/sys/class/drm/*/status` changes) and writes `history`.
+  screen when `/sys/class/drm/*/status` changes) and writes `history`. A touchscreen
+  changes the picture (`touch.py`: tap a half or swipe; arrow at once, dead time until the
+  change, ADR 0085).
 - **pishow-server** (`src/pishow/server/`): Starlette app on two listeners in one
   process, each one dual-stack IPv6/IPv4 socket (`listen`, ADR 0029): HTTP (`PISHOW_PORT`, live view and API without token; admin pages redirect to HTTPS, ADR 0053) and HTTPS (`PISHOW_HTTPS_PORT`,
   self-signed certificate from `tls.py` via the `openssl` command, or an uploaded one,
@@ -236,7 +238,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   exactly what `schedule.parse_week` and `schedule.format_week` do.
 - The display time has a fixed minimum of 15 s (`config.MIN_INTERVAL_S`, ADR 0021); do not
   make it a setting. Fixed too (ADR 0073): the shuffle, the cross-fade of
-  `config.FADE_S` = 3 s, the boost of 4× and 24 pictures in the live view list; and the
+  `config.FADE_S` = 3 s (0.5 s after a touch, ADR 0085), the boost of 4× and 24 pictures in the live view list; and the
   start screen for `config.STARTUP_INFO_S` = 15 s (ADR 0075).
 - Factory reset (ADR 0074): the server only writes the mark `factory.MARK` and restarts;
   `factory.apply_pending` must run in both processes before anything opens the database or

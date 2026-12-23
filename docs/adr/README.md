@@ -90,3 +90,4 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0082](0082-copies-of-live-pictures-in-memory.md) | Copies of webcam pictures and picture addresses in memory | accepted |
 | [0083](0083-telegram-messages-in-two-lines.md) | Telegram messages in two lines | accepted |
 | [0084](0084-sftp-host-keys-trusted-at-first-connection.md) | SFTP host keys: trusted at the first connection, checked afterwards | accepted |
+| [0085](0085-touchscreen-previous-and-next.md) | Touchscreen: previous and next, with an answer at once | accepted |
