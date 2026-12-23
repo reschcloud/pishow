@@ -2211,10 +2211,40 @@ def test_a_locked_client_writes_one_logbook_line(client, paths, monkeypatch):
     assert kinds.count("login_locked") == 1
 
 
-def test_less_tested_source_types_are_marked_beta(client):
+def test_less_tested_source_types_are_marked_experimental(client):
     login(client)
     page = client.get("/settings/sources").text
-    assert page.count('class="beta"') == len(config.BETA_TYPES)  # in the type choice
-    assert 'class="beta"' in client.get("/settings/sources/new?type=immich").text
-    assert 'class="beta"' not in client.get("/settings/sources/new?type=webdav").text
+    assert page.count('class="experimental"') == len(config.EXPERIMENTAL_TYPES)
+    assert 'class="experimental"' in client.get("/settings/sources/new?type=immich").text
+    assert 'class="experimental"' not in client.get("/settings/sources/new?type=webdav").text
 
+
+
+def test_sftp_page_shows_the_host_key_and_can_trust_a_new_one(client, paths, monkeypatch):
+    from pishow.sources import hostkeys, rclone
+
+    cfg = config.load(paths.config_file)
+    src = config.Source(id="nas", name="NAS", type="sftp", host="nas.example", enabled=False)
+    config.save(replace(cfg, sources=[*cfg.sources, src]), paths.config_file)
+    monkeypatch.setattr(client.app.state.core.sync, "write_rclone_config", lambda: None)
+    monkeypatch.setattr(hostkeys, "_scan", lambda host, port: [("ssh-ed25519", "QUJD")])
+    monkeypatch.setattr(rclone, "test_command", lambda src, conf: ["true"])
+    login(client)
+    assert "/settings/sources/nas/host_key" not in client.get("/settings/sources/nas").text
+    client.post("/settings/sources/nas/test", headers=ORIGIN)
+    page = client.get("/settings/sources/nas").text
+    assert "/settings/sources/nas/host_key" in page and "SHA256:tdQEXD9G" in page
+    monkeypatch.setattr(hostkeys, "_scan", lambda host, port: [("ssh-ed25519", "REVG")])
+    client.post("/settings/sources/nas/test", headers=ORIGIN)  # a test keeps the old key
+    assert "SHA256:tdQEXD9G" in client.get("/settings/sources/nas").text
+    r = client.post("/settings/sources/nas/host_key", headers=ORIGIN, follow_redirects=False)
+    assert r.status_code == 303
+    assert "SHA256:tdQEXD9G" not in client.get("/settings/sources/nas").text
+    assert client.post("/settings/sources/uploads/host_key", headers=ORIGIN).status_code == 404
+
+
+def test_the_sources_come_first_in_the_slideshow_settings(client):
+    login(client)
+    page = client.get("/settings/slideshow").text
+    assert page.index('id="mix-label"') < page.index('name="interval_s"') \
+        < page.index('href="/settings/hidden"')

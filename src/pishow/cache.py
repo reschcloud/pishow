@@ -761,13 +761,16 @@ def stream_original(paths: Paths, src: Source, relpath: str,
             raise FetchError(message, offline=message != "larger than the limit",
                              gone=message == "HTTP 404") from exc
         return
-    from pishow.sources import rclone
+    from pishow.sources import hostkeys, rclone
 
     try:
+        hostkeys.ensure(src, paths.rclone_config)
         cmd = [rclone.binary(), "cat", remote_file(src, relpath),
                "--config", str(paths.rclone_config), "--contimeout", "10s", "--timeout", "20s",
                "--low-level-retries", "1", "--retries", "1"]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except hostkeys.HostKeyError as exc:
+        raise FetchError(str(exc)) from exc
     except (OSError, rclone.RcloneError) as exc:
         raise FetchError(str(exc), offline=False) from exc
     with proc, selectors.DefaultSelector() as selector:

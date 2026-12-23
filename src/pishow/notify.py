@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
-"""Telegram messages to the operator (reschcloud standard 1.7, section 12; ADR 0023).
+"""Telegram messages to the operator (reschcloud standard 1.8, section 12; ADR 0023).
 
 Nothing is sent before an admin switched it on and set the bot token and a chat ID.
 Messages go out on state changes only (a source fails, works again; the card gets
@@ -8,10 +8,9 @@ full; the display process stops answering; an update ended), from a thread of th
 own, so that sending never blocks the server. The token is part of the request URL:
 it is never logged, and errors show only the HTTP status or the exception type.
 
-Format (three lines, parse_mode=HTML, user text escaped; ADR 0076):
+Format (two lines, parse_mode=HTML, user text escaped; ADR 0083):
 
-    <b>pishow</b>
-    <name of this frame>
+    <b>pishow</b> · <name of this frame>
     ❌ message
 """
 
@@ -48,11 +47,10 @@ UPLOAD_POLL_S = 15
 
 
 def format_message(status: str, message: str, instance: str) -> str:
-    """Three lines without empty ones and without the time: Telegram shows the time of
-    every message itself (ADR 0076, unlike the six lines of the standard)."""
+    """App and frame in the first line, the message in the second; no time, because
+    Telegram shows the time of every message itself (ADR 0083)."""
     emoji = STATUS_EMOJI.get(status, STATUS_EMOJI["info"])
-    return (f"<b>{APP_NAME}</b>\n"
-            f"{html.escape(instance, quote=False)}\n"
+    return (f"<b>{APP_NAME}</b> · {html.escape(instance, quote=False)}\n"
             f"{emoji} {html.escape(message, quote=False)}")
 
 

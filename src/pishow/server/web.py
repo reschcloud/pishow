@@ -59,7 +59,7 @@ from pishow.server.common import (
     require,
     slugify,
 )
-from pishow.sources import rclone
+from pishow.sources import hostkeys, rclone
 from pishow.version import VERSION
 
 SECTIONS = {
@@ -799,6 +799,8 @@ async def source_edit(request: Request) -> Response:
                   cleared=request.query_params.get("cleared") == "1", test=test,
                   test_picture=test_picture,
                   cached=_source_cache(c, src) if source_id else None, runs=runs,
+                  host_keys=hostkeys.fingerprints(src, c.paths.rclone_config)
+                  if source_id else [],
                   log=c.sync.log_text(src.id) if source_id else "",
                   syncing=c.sync.current == src.id,
                   **(await run_in_threadpool(_uploads_context, request, rejected)
@@ -832,6 +834,13 @@ async def source_action(request: Request) -> Response:
         else:
             c.sync.request_rescan()
         return redirect(f"/settings/sources/{src.id}")
+    if action == "host_key":  # trust the server again after its key changed (ADR 0084)
+        if src.type != "sftp":
+            raise HTTPException(404)
+        await run_in_threadpool(hostkeys.forget, src, c.paths.rclone_config)
+        action = "test"  # reads and stores the new key
+        if src.enabled:
+            c.sync.request(src.id)
     if action == "test":
         if src.type in config_mod.GALLERY_TYPES:
             from pishow.sources import gallery

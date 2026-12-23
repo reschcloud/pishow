@@ -18,10 +18,10 @@
 <h1>{{ t('s_' ~ section) }}</h1>
 {% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_saved') }}</span></p>{% endif %}
 {{ m.error_summary(errors) }}
-{# the slideshow settings are three cards in one form: general, picture sources, hidden pictures #}
+{# the slideshow settings are three cards in one form: picture sources, general, hidden pictures #}
 {% set split = section == 'slideshow' %}
 <form {{ no_pm }} method="post" class="form{% if not split %} card{% endif %}{% if section == 'overlay' %} with-preview{% endif %}">
-  {% if split %}<div class="card">{% endif %}
+  {% if split %}{% include '_source_mix.html' %}<div class="card">{% endif %}
   {% if section == 'overlay' %}
   <div class="preview">{% include '_overlay_diagram.html' %}
     <button type="button" data-overlay-reset='{"margin_pct": {{ margin_default }}, "opacity_pct": 100, "background_pct": 0, "corner_margin_pct": {{ margin_default }}, "corner_opacity_pct": 100, "corner_background_pct": 0}' hidden>{{ icon('reset') }}<span>{{ t('overlay_reset') }}</span></button>
@@ -66,7 +66,6 @@
   {% endif %}
   {% if split %}
   </div>
-  {% include '_source_mix.html' %}
   <section class="card">
     <h2>{{ t('s_hidden') }} {{ m.info(t('hidden_link_help'), 'slideshow') }}</h2>
     <p class="muted">{{ t('exclude_count', n=exclude_count) }}</p>

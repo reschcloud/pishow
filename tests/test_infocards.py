@@ -13,6 +13,7 @@ import pytest
 
 from pishow import config, infocards, queries
 from pishow.credentials import CredentialStore
+from pishow.server import cards_web
 
 from .test_server import ORIGIN, client, login  # noqa: F401  (fixture)
 
@@ -386,6 +387,23 @@ def test_an_example_adds_the_query_and_its_card_in_one_step(client, paths):  # n
                     data={**data, "id": "weather", "with_card": ""}, follow_redirects=False)
     assert r.headers["location"] == "/settings/queries/weather?msg=saved"
     assert len(config.load(paths.config_file).cards) == 1
+
+
+def test_geosphere_example_reads_the_nowcast():
+    def series(*data):
+        return {"name": "x", "unit": "", "data": list(data)}
+
+    answer = {"timestamps": [], "features": [{"properties": {"parameters": {
+        "t2m": series(1.0, 2.6, 3.0), "ff": series(9.0, 1.5, 2.0),
+        "rr": series(5.0, 0.2, 0.3)}}}]}
+    query = cards_web.EXAMPLES["geosphere"]
+    values = {name: queries.render("en", True, source, 200, value_json=answer)
+              for name, source in query.value_lines()}
+    assert (values["temp"], values["wind"], values["rain"]) == ("2.6", "1.5", "0.5")
+    card = cards_web.example_card("en", "geosphere", "geosphere")
+    text = queries.render("en", False, card.text, 500,
+                          geosphere={k: float(v) for k, v in values.items()})
+    assert "3 °C" in text and "0.5 mm" in text and "GeoSphere Austria" in text
 
 
 def test_missing_value_shows_a_dash_through_filters_and_math():

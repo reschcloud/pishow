@@ -81,10 +81,12 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0073](0073-fewer-settings-for-a-frame-that-runs-all-day.md) | Fewer settings for a frame that runs all day | accepted, conversion of older files and the redirects superseded by 0080 |
 | [0074](0074-factory-reset-at-the-next-start.md) | Factory reset at the next start, only after a settings backup | accepted |
 | [0075](0075-one-text-style-and-one-edge-distance.md) | One text style for the screen, one edge distance and two opacities per element | accepted, take-over of older files superseded by 0080 |
-| [0076](0076-shorter-telegram-messages.md) | Telegram messages in three lines | accepted |
+| [0076](0076-shorter-telegram-messages.md) | Telegram messages in three lines | superseded by 0083 |
 | [0077](0077-sd-card-writes-without-the-cache-filling.md) | The SD card wear without the cache filling | accepted |
 | [0078](0078-states-as-icons-and-a-calmer-live-view.md) | States as icon and word, and a calmer live view | accepted |
 | [0079](0079-charts-without-a-value-table.md) | Charts without a value table | accepted |
 | [0080](0080-updates-only-from-0-23.md) | Updates only from 0.23.0; settings of older releases are no longer converted | accepted |
 | [0081](0081-webcam-directories.md) | Webcam directories as a picture source | accepted |
 | [0082](0082-copies-of-live-pictures-in-memory.md) | Copies of webcam pictures and picture addresses in memory | accepted |
+| [0083](0083-telegram-messages-in-two-lines.md) | Telegram messages in two lines | accepted |
+| [0084](0084-sftp-host-keys-trusted-at-first-connection.md) | SFTP host keys: trusted at the first connection, checked afterwards | accepted |

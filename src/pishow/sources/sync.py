@@ -28,7 +28,7 @@ from pishow.credentials import CredentialStore
 from pishow.indexer import Indexer
 from pishow.paths import Paths
 
-from . import rclone
+from . import hostkeys, rclone
 
 log = logging.getLogger(__name__)
 RETRY_MIN = (2, 5, 15, 30)  # minutes after 1, 2, 3, 4+ failed runs in a row
@@ -344,6 +344,10 @@ class SyncManager:
         """``rclone lsjson`` of the folder; the list stays in memory (written to the card
         it would cost a few MB per run)."""
         self.write_rclone_config()
+        try:
+            hostkeys.ensure(src, self.paths.rclone_config)
+        except hostkeys.HostKeyError as exc:
+            raise ListingFailed(str(exc)) from exc
         cmd = cache.list_command(src, self.paths.rclone_config,
                                  self.get_config().system.max_file_mb)
         text, message = "", ""
@@ -364,7 +368,8 @@ class SyncManager:
         if self._cancelled:
             code, message = -1, "cancelled"
         if code != 0:
-            raise ListingFailed(message or self._last_error(log_path) or f"rclone exit {code}")
+            raise ListingFailed(message or hostkeys.explain(self._last_error(log_path))
+                                or f"rclone exit {code}")
         return cache.parse_listing(text)
 
     def _apply(self, src: Source, entries: list[Entry], log_path: Path) -> None:

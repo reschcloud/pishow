@@ -15,7 +15,6 @@ go into an ADR.
 - [ ] Test on real hardware: Pi Zero 2 W, Pi 3, Pi 4, Pi 5 (bookworm and trixie), HDMI TV
       with CEC, a monitor without CEC, a portrait monitor, the official DSI display.
       Checklist: `docs/hardware-test.md`.
-- [ ] SFTP: verify the host key (store it at the first connection, `known_hosts_file`).
 - [ ] WLAN password not in the process list: `pishow-wifi` passes it to `nmcli` as an
       argument, visible in `/proc/<pid>/cmdline` for a few seconds. Write a keyfile with
       mode 0600 and `nmcli connection load` it instead, or use `passwd-file`; test the
@@ -40,13 +39,18 @@ go into an ADR.
       instead of adding its path to the word filter for good.
 - [ ] Favorites or guest mode in the live view: temporarily play only favorites, then
       return to the normal slideshow.
-- [ ] GeoSphere Austria as a data source (open data hub `dataset.api.hub.geosphere.at`,
-      CC BY 4.0): weather values and forecasts for info cards (an example query in
-      `cards_web.EXAMPLES`) and, if it publishes camera pictures, a webcam directory
-      (ADR 0081 rules: published on purpose, credit always on screen).
-- [ ] Touchscreen support (official DSI display, USB touch monitors): swipe for
-      previous/next, tap for pause or the picture info; read touch events in the display
-      loop through SDL (`FINGERDOWN`/`FINGERUP`) on KMS, test on a Pi.
+- [ ] Touchscreen support (official DSI display, USB touch monitors). Planned 2026-12-23,
+      not started. SDL's kmsdrm driver reads evdev itself (hotplug included, Debian builds
+      have it, the unit is already in the group `input`), so no new package.
+      Stage 1: swipe = previous/next, tap = picture info on/off, long press = pause, one
+      switch `display.touch`; pure gesture and rotation logic in `display/touch.py`, events
+      also handled during the cross-fade (else up to 3 s late). Stage 2: a touch wakes the
+      screen for about 10 minutes; needs a small evdev reader, because the screen (and SDL's
+      input) is closed while it is off; never from suspend on the Pi 5. Stage 3: a bar with
+      buttons. Verify on a Pi: events on bookworm and trixie, all rotations, touch while
+      the DSI backlight is off. Write an ADR first.
+- [ ] `overlay.duration_s` > 0 also hides the credit of webcam pictures, which must always
+      show (ADR 0081): check and fix.
 - [ ] Seasonal or date-based slideshow rules: for example show pictures from a Christmas
       folder in December or a holiday folder in July.
 

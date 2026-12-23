@@ -994,6 +994,8 @@
     var existsText = root.getAttribute("data-exists-text") || "{term}";
     var removeLabel = root.getAttribute("data-remove-label") || "Remove";
     var editLabel = root.getAttribute("data-edit-label") || "Edit";
+    var doneLabel = root.getAttribute("data-done-label") || "OK";
+    var cancelLabel = root.getAttribute("data-cancel-label") || "Cancel";
     var countOne = root.getAttribute("data-count-one") || "{n}";
     var countMany = root.getAttribute("data-count-many") || "{n}";
     var shownText = root.getAttribute("data-shown-text") || "{shown} / {n}";
@@ -1011,7 +1013,12 @@
       lowerTerms = terms.map(function (term) { return term.toLowerCase(); });
     }
     function sync() {
-      source.value = terms.join("\n");
+      // the entry in the editor counts already while typing, so that Save works at once
+      var value = draft.replace(/\s*[\r\n]+\s*/g, "").trim();
+      var live = editing >= 0 && value && clashIndex(editing, value) < 0;
+      source.value = terms.map(function (term, i) {
+        return live && i === editing ? value : term;
+      }).join("\n");
       source.dispatchEvent(new Event("input", { bubbles: true }));
       source.dispatchEvent(new Event("change", { bubbles: true }));
     }
@@ -1038,13 +1045,17 @@
       editHint.hidden = !term;
       if (term) editHint.textContent = existsText.replace("{term}", term);
     }
+    function fitEdit(field) {
+      field.style.height = "auto";
+      field.style.height = field.scrollHeight + "px";
+    }
     function renderList() {
       list.textContent = "";
       editInput = null;
       var query = search ? search.value.trim().toLowerCase() : "";
       var indices = [];
-      for (var i = 0; i < terms.length; i++) {
-        if (!query || lowerTerms[i].indexOf(query) >= 0) indices.push(i);
+      for (var i = terms.length - 1; i >= 0; i--) {  // new entries are at the end: newest first
+        if (!query || i === editing || lowerTerms[i].indexOf(query) >= 0) indices.push(i);
       }
       var visible = indices.slice(0, limit);
       var fragment = document.createDocumentFragment();
@@ -1054,8 +1065,10 @@
         li.className = "exclude-item";
         if (index === editing) {
           li.classList.add("editing");
-          var edit = document.createElement("input");
-          edit.type = "text";
+          // several lines, so that a long path is visible as a whole and its parts are
+          // easy to delete; the entry itself stays one line
+          var edit = document.createElement("textarea");
+          edit.rows = 1;
           edit.className = "exclude-edit keeper-ignore";
           edit.value = draft;
           edit.autocomplete = "off";
@@ -1067,7 +1080,12 @@
           edit.setAttribute("data-form-type", "other");
           edit.setAttribute("aria-label", editLabel + ": " + term);
           edit.addEventListener("input", function () {
+            if (/[\r\n]/.test(edit.value)) {  // pasted, or Enter on some phones
+              edit.value = edit.value.replace(/\s*[\r\n]+\s*/g, "");
+            }
             draft = edit.value;
+            fitEdit(edit);
+            sync();
             var value = draft.trim();
             var clash = clashIndex(editing, value);
             edit.classList.toggle("invalid", !value || clash >= 0);
@@ -1084,6 +1102,21 @@
           });
           edit.addEventListener("blur", function () { commitEdit(false); });
           li.appendChild(edit);
+          var buttons = document.createElement("div");
+          buttons.className = "actions";
+          [[doneLabel, function () { commitEdit(true); }, ""],
+            [cancelLabel, cancelEdit, "ghost"]].forEach(function (spec) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = spec[2];
+            b.textContent = spec[0];
+            // the text field keeps the focus: leaving it would take the entry over first
+            b.addEventListener("pointerdown", function (event) { event.preventDefault(); });
+            b.addEventListener("mousedown", function (event) { event.preventDefault(); });
+            b.addEventListener("click", spec[1]);
+            buttons.appendChild(b);
+          });
+          li.appendChild(buttons);
           editInput = edit;
         } else {
           var text = document.createElement("button");
@@ -1134,7 +1167,7 @@
       var matches = [];
       var seen = {};
       if (query) {
-        for (var i = 0; i < terms.length && matches.length < 8; i++) {
+        for (var i = terms.length - 1; i >= 0 && matches.length < 8; i--) {
           var key = lowerTerms[i];
           if (key.indexOf(lower) >= 0 && !seen[key]) {
             seen[key] = true;
@@ -1176,8 +1209,9 @@
       showEditDuplicate("");
       renderAll();
       if (editInput) {
+        fitEdit(editInput);
         editInput.focus();
-        editInput.select();
+        editInput.setSelectionRange(draft.length, draft.length);
       }
     }
     function cancelEdit() {
@@ -1185,6 +1219,7 @@
       editing = -1;
       draft = "";
       showEditDuplicate("");
+      sync();
       renderAll();
     }
     function commitEdit(keepOnError) {
@@ -1210,12 +1245,11 @@
         return;
       }
       editing = -1;
-      var changed = value !== terms[index];
       terms[index] = value;
       reindex();
       draft = "";
       showEditDuplicate("");
-      if (changed) sync();
+      sync();
       renderAll();
     }
     function addTerm() {
@@ -1929,15 +1963,25 @@
     });
     return parts.join("&");
   }
+  // with unsaved changes the row of the button stays at the bottom of the window as long
+  // as its form is in view (.save-dock is sticky), so that nobody has to scroll to it
+  function dock(button, on) {
+    var row = button.closest(".actions");
+    if (row) row.classList.toggle("save-dock", on);
+  }
   document.querySelectorAll("button[data-save]").forEach(function (button) {
     var form = button.form;
-    if (!form || form.querySelector(".has-error, .error")) return;
-    // filled in but not saved yet (an example): saving is possible at once
-    if (button.getAttribute("data-save") === "unsaved") return;
+    if (!form) return;
+    // errors, or filled in but not saved yet (an example): saving is possible at once
+    if (form.querySelector(".has-error, .error") || button.getAttribute("data-save") === "unsaved") {
+      dock(button, true);
+      return;
+    }
     var initial = snapshot(form);
     var check = function () {
       var same = snapshot(form) === initial;
       button.disabled = same;
+      dock(button, !same);
       if (same) button.title = T.nothing; else button.removeAttribute("title");
     };
     check();

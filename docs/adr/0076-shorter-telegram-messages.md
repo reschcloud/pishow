@@ -1,6 +1,6 @@
 # 0076 – Telegram messages in three lines
 
-- Status: accepted
+- Status: superseded by 0083
 - Date: 2026-12-21
 
 ## Context

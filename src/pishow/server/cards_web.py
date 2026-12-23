@@ -45,6 +45,15 @@ EXAMPLES: dict[str, Query] = {
                "max = {{ value_json.daily.temperature_2m_max[0] }}\n"
                "min = {{ value_json.daily.temperature_2m_min[0] }}\n"
                "rain = {{ value_json.daily.precipitation_sum[0] }}"),
+    # nowcast in steps of 15 minutes for the next 3 hours; the first step is the time of the
+    # model run, which is about 15 to 30 minutes old: the second one is closest to now
+    "geosphere": Query(
+        id="geosphere",
+        url="https://dataset.api.hub.geosphere.at/v1/timeseries/forecast/nowcast-v1-15min-1km"
+            "?parameters=t2m,ff,rr&lat_lon=47.26,11.39",
+        values="temp = {{ value_json.features[0].properties.parameters.t2m.data[1] }}\n"
+               "wind = {{ value_json.features[0].properties.parameters.ff.data[1] }}\n"
+               "rain = {{ value_json.features[0].properties.parameters.rr.data[1:] | sum }}"),
     "openweather": Query(
         id="openweather",
         url="https://api.openweathermap.org/data/2.5/weather?lat=69.65&lon=18.96&units=metric"

@@ -11,7 +11,7 @@
   {% for r in rows %}
   <li><a href="/settings/sources/{{ r.src.id }}">{{ icon(type_icon.get(r.src.type, 'folder')) }}
     <span><strong>{{ r.src.name }}</strong>
-      <span class="muted">{{ t('uploads_title') if r.src.id == 'uploads' else t('o_type_' ~ r.src.type) }}{{ m.beta(r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
+      <span class="muted">{{ t('uploads_title') if r.src.id == 'uploads' else t('o_type_' ~ r.src.type) }}{{ m.experimental(r.src.type) }} · {{ t('n_images', n=r.images) }}{% if r.src.min_rating %} · {{ t('min_stars', stars='★' * r.src.min_rating) }}{% endif %}{% if r.broken %} · {{ t('n_broken', n=r.broken) }}{% endif %}</span></span>
     <span class="end">{{ m.badge({'off': 'idle', 'error': 'err', 'ok': 'ok'}[r.state], t('source_state_' ~ r.state), alone=r.state == 'ok') }}</span></a></li>
   {% endfor %}
 </ul>
@@ -24,7 +24,7 @@
   <ul class="menu">
     <li><a href="/settings/sources/uploads">{{ icon('upload') }}<span><strong>{{ t('upload') }}</strong><span class="muted">{{ t('d_upload') }}</span></span></a></li>
     {% set main = ['local', 'nextcloud_share', 'dropbox_link', 'smb'] %}
-    {% for ty in main + (types | reject('in', main) | list) %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}{{ m.beta(ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
+    {% for ty in main + (types | reject('in', main) | list) %}<li><a href="/settings/sources/new?type={{ ty }}">{{ icon(type_icon.get(ty, 'add')) }}<span><strong>{{ t('o_type_' ~ ty) }}{{ m.experimental(ty) }}</strong><span class="muted">{{ t('d_type_' ~ ty) }}</span></span></a></li>{% endfor %}
   </ul>
 </details>
 {% endblock %}

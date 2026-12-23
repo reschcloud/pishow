@@ -1,7 +1,7 @@
 {# "i" beside a label or heading: the text shows on hover and focus, a click opens the topic
    of the help page. The text is the link's name for screen readers. #}
 {# a source type that is tested less than the others #}
-{% macro beta(kind) %}{% if kind in beta_types %} <span class="beta" title="{{ t('beta_help') }}">{{ t('beta') }}</span>{% endif %}{% endmacro %}
+{% macro experimental(kind) %}{% if kind in experimental_types %} <span class="experimental" title="{{ t('experimental_help') }}">{{ t('experimental') }}</span>{% endif %}{% endmacro %}
 {% macro info(text, topic='start', id='') %}<a class="info" href="/help#{{ topic }}">{{ icon('info') }}<span class="tip"{% if id %} id="{{ id }}"{% endif %}>{{ text }}</span></a>{% endmacro %}
 
 {# help topic of a field: its section, for System the part of it #}
@@ -91,7 +91,7 @@
 {% set terms = [] %}{% for line in (f.value or '').splitlines() %}{% if line.strip() %}{% set _ = terms.append(line.strip()) %}{% endif %}{% endfor %}
 <div class="field exclude-field{% if f.error %} has-error{% endif %}">
   <div class="label-row"><label for="f-exclude" data-exclude-label>{{ t('f_slideshow_exclude') }}</label>{{ info(t('h_slideshow_exclude'), 'slideshow', 'h-exclude') }}</div>
-  <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}" data-edit-label="{{ t('exclude_edit') }}" data-count-one="{{ t('exclude_count_1') }}" data-count-many="{{ t('exclude_count') }}" data-shown-text="{{ t('exclude_shown') }}">
+  <div class="exclude-editor" data-exclude data-exists-text="{{ t('exclude_exists') }}" data-remove-label="{{ t('delete') }}" data-edit-label="{{ t('exclude_edit') }}" data-done-label="{{ t('exclude_done') }}" data-cancel-label="{{ t('exclude_cancel') }}" data-count-one="{{ t('exclude_count_1') }}" data-count-many="{{ t('exclude_count') }}" data-shown-text="{{ t('exclude_shown') }}">
     <div data-exclude-ui hidden>
       <template data-remove-icon>{{ icon('close') }}</template>
       <div class="exclude-add">

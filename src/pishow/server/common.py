@@ -18,7 +18,7 @@ from starlette.responses import RedirectResponse, Response
 from starlette.templating import Jinja2Templates
 
 from pishow import i18n, updatecheck
-from pishow.config import BETA_TYPES
+from pishow.config import EXPERIMENTAL_TYPES
 from pishow.paths import PACKAGE_DIR
 from pishow.server import tls
 from pishow.server.core import Core
@@ -32,7 +32,7 @@ templates = Jinja2Templates(
 )
 templates.env.globals["icon"] = icon
 templates.env.globals["version"] = VERSION
-templates.env.globals["beta_types"] = BETA_TYPES
+templates.env.globals["experimental_types"] = EXPERIMENTAL_TYPES
 # password managers react only to the sign-in fields (standard DESIGN.md, section 1):
 # autocomplete="off" (browsers), data-lpignore (LastPass), data-1p-ignore (1Password),
 # data-bwignore (Bitwarden), data-protonpass-ignore (Proton Pass), data-form-type="other"

@@ -28,6 +28,7 @@ from pishow.config import (
     Source,
     share_link,
 )
+from pishow.sources import hostkeys
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +63,8 @@ def remote_path(src: Source) -> str:
     return f"{remote_name(src)}:{path}"
 
 
-def remote_section(src: Source, password: str | None) -> dict[str, str]:
+def remote_section(src: Source, password: str | None,
+                   conf: Path | None = None) -> dict[str, str]:
     section: dict[str, str] = {}
     if src.type == "webdav":
         section = {"type": "webdav", "url": src.url, "vendor": src.vendor}
@@ -82,6 +84,8 @@ def remote_section(src: Source, password: str | None) -> dict[str, str]:
             section["port"] = str(src.port)
         if src.key_file:
             section["key_file"] = src.key_file
+        if conf is not None:  # without this rclone accepts any host key (ADR 0084)
+            section["known_hosts_file"] = str(hostkeys.known_hosts(src, conf))
     elif src.type == "smb":
         section = {"type": "smb", "host": src.host}
         if src.user:
@@ -101,7 +105,7 @@ def write_config(cfg: Config, passwords: dict[str, str], dest: Path) -> None:
     parser = configparser.ConfigParser(interpolation=None)
     for src in cfg.sources:
         if src.synced and src.type not in (*DOWNLOAD_TYPES, *GALLERY_TYPES, *WEBCAM_TYPES):
-            parser[remote_name(src)] = remote_section(src, passwords.get(src.id))
+            parser[remote_name(src)] = remote_section(src, passwords.get(src.id), dest)
     buffer = io.StringIO()
     parser.write(buffer)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -174,15 +178,16 @@ def run_test(src: Source, conf: Path, timeout: float = 60, preview: Path | None 
 
         return download.test(src.url)
     try:
+        hostkeys.ensure(src, conf)
         result = subprocess.run(test_command(src, conf), capture_output=True, text=True,
                                 timeout=timeout, check=False)
     except subprocess.TimeoutExpired:
         return False, "timeout"
-    except (OSError, RcloneError) as exc:
+    except (OSError, RcloneError, hostkeys.HostKeyError) as exc:
         return False, str(exc)
     if result.returncode != 0:
         lines = [ln for ln in result.stderr.strip().splitlines() if ln.strip()]
-        return False, lines[-1] if lines else f"rclone exit {result.returncode}"
+        return False, hostkeys.explain(lines[-1]) if lines else f"rclone exit {result.returncode}"
     entries = [ln for ln in result.stdout.splitlines() if ln.strip()]
     folders = sum(1 for e in entries if e.endswith("/"))
     images = sum(1 for e in entries if imaging.is_image(e))

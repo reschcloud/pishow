@@ -524,7 +524,7 @@ done
 # with --no-install-recommends, Raspberry Pi OS Lite lacks them ("EGL not initialized").
 step "Checking packages"
 packages="python3 python3-venv python3-pip python3-pil python3-pygame python3-jinja2
-  fonts-dejavu-core rclone v4l-utils curl ca-certificates sudo acl unattended-upgrades
+  fonts-dejavu-core rclone openssh-client v4l-utils curl ca-certificates sudo acl unattended-upgrades
   openssl iw e2fsprogs fdisk libgl1-mesa-dri libegl-mesa0 libegl1 libgbm1 libgles2 libgl1
   libopengl0"
 missing=""

@@ -4,7 +4,7 @@
 {% block content %}
 {% set uploads_source = uploads_only or (not is_new and src.id == 'uploads') %}
 {{ m.back('/settings/sources', t('s_sources')) }}
-<h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}{{ m.beta(src.type) }}</h1>
+<h1>{% if is_new %}{{ t('add_source') }}: {{ t('o_type_' ~ src.type) }}{% else %}{{ src.name }}{% endif %}{{ m.experimental(src.type) }}</h1>
 {% if saved %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_saved') }}</span></p>{% endif %}
 {% if not is_new and not src.enabled %}<p class="banner warn" role="status">{{ icon('alert') }} <span>{{ t('source_not_in_slideshow') }} <a href="/settings/slideshow">{{ t('to_slideshow_settings') }}</a></span></p>{% endif %}
 {% if cleared %}<p class="banner ok" role="status" data-flash>{{ icon('check') }} <span>{{ t('msg_cache_cleared') }}</span></p>{% endif %}
@@ -65,6 +65,15 @@
     <span>{{ t('cache_used') }}: {{ t('source_cache_value', n=cached.count, used=size(cached.used), listed=cached.listed) }}</span>
     <meter min="0" max="{{ [cached.listed, 1] | max }}" value="{{ cached.count }}" aria-label="{{ t('cache_used') }}"></meter>
     <button type="submit" class="ghost"{% if not cached.count %} disabled{% endif %}>{{ icon('delete') }}<span>{{ t('source_cache_clear') }}</span></button>
+  </form>
+  </div>
+  {% endif %}
+  {% if host_keys %}
+  <div class="sub">
+  <h3>{{ t('host_key_title') }} {{ m.info(t('host_key_help'), 'sources') }}</h3>
+  <dl class="meta">{% for kind, print in host_keys %}<dt>{{ kind }}</dt><dd><code>{{ print }}</code></dd>{% endfor %}</dl>
+  <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/host_key" data-confirm="{{ t('host_key_confirm', name=src.name) }}">
+    <div class="actions"><button type="submit">{{ icon('sync') }}<span>{{ t('host_key_renew') }}</span></button></div>
   </form>
   </div>
   {% endif %}

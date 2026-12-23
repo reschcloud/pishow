@@ -4,7 +4,7 @@ Instructions for coding agents working on pishow. This file is the single source
 truth; `CLAUDE.md` only points here. Keep it current: when a command, an invariant or a
 convention changes, change it here in the same commit.
 
-Follows the reschcloud project standard 1.7
+Follows the reschcloud project standard 1.8
 (<https://github.com/reschcloud/project-template/blob/main/STANDARD.md>).
 
 ## Overview
@@ -110,9 +110,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   and a text for an AI model; texts in the locale keys `qhelp_*` and `qx_*`.
 - **Notifications** (`notify.py`, ADR 0023): Telegram messages on state changes (source
   fails/works again, card almost full, display down, automatic update starts, update
-  result) in three lines (the six-line format of the standard without the empty lines
-  and the time, ADR 0076) with the frame name (`system.name`, else the host name) in
-  line 2; sender and watcher threads in the server, token in `credentials.toml`.
+  result) in two lines (ADR 0083): app name and frame name (`system.name`, else the host
+  name), then the message; sender and watcher threads in the server, token in `credentials.toml`.
   `notify.Uploads` polls photos sent to the bot from the configured chats and stores
   them as uploads (ADR 0045).
 - **Performance figures** (`stats.py`, ADR 0028): the server samples CPU, memory,
@@ -227,6 +226,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - `indexer.META_REV`: raise it when `read_metadata` learns a new field; rows with an older
   revision are read again at the next scan (cached remote pictures: at the next loading)
   without dropping their previews.
+- SFTP: every rclone call for an `sftp` source needs `hostkeys.ensure` before it; the host
+  keys are stored at the first connection in `known_hosts/` and only an admin can drop
+  them (ADR 0084).
 - Mirror syncs of copies (Dropbox links) pass `--max-delete` (half the
   local files, at least 20) so that a wrong path cannot wipe them.
 - Schedules (`display.schedule`, `Card.schedule`) use the week text of `schedule.py`
@@ -293,7 +295,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
 - Settings pages stay short: the help of a field or card is an "i" (`m.info` in
   `_macros.html`: tooltip, link to the topic of `/help`), not a paragraph. A save button
   has `data-save` (app.js turns it on only with a change; `data-save="unsaved"` for a
-  form filled in but not saved yet, such as an example); a success message has
+  form filled in but not saved yet, such as an example) and keeps its row at the bottom of
+  the window while there are changes (`.save-dock`, sticky inside its form); a success message has
   `data-flash` (app.js shows it as a toast and keeps the scroll position). Actions that
   change the device state (restart, shut down, self-update) count down 10 s with a cancel
   (`data-countdown`); actions that destroy data are `danger` and ask, naming the object.

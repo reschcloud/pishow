@@ -234,10 +234,18 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible, [data-open]) .tip {
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
 .actions form { margin: 0; }
 
+/* unsaved changes: the row of the save button stays at the bottom of the window while its
+   form is in view; the ring is a shadow, so that the page does not move */
+.save-dock {
+  position: sticky; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; width: fit-content;
+  background: var(--surface); border-radius: var(--radius-ctl);
+  box-shadow: 0 0 0 8px var(--surface), 0 0 0 9px var(--line), 0 8px 24px 8px rgba(0, 0, 0, .25);
+}
+
 /* status */
 /* a state is an icon in its color and a plain word, no pill (ADR 0078); problems color
    the word too, so that they stand out from the states that are fine */
-.beta {
+.experimental {
   display: inline-block; padding: 0 .5em; border: 1px solid var(--warn-text); border-radius: 999px;
   color: var(--warn-text); font-size: .7em; font-weight: 600; line-height: 1.5; vertical-align: .15em;
 }
@@ -723,9 +731,10 @@ details.more[open] > summary::after { content: "–"; }
 @media (hover: hover) {
   button.exclude-item-text:hover:not(:disabled) { background: var(--surface-2); color: var(--accent-text); }
 }
-.exclude-item.editing { padding: 4px 6px; }
+.exclude-item.editing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 6px 6px 10px; }
 .exclude-edit {
-  width: 100%; max-width: 100%; min-height: 36px; padding: 4px 8px;
+  display: block; width: 100%; max-width: 100%; min-height: 36px; padding: 6px 8px;
+  resize: none; overflow: hidden; overflow-wrap: anywhere; line-height: 1.5;
   border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line);
 }
 .exclude-edit:focus { outline: 2px solid var(--accent); outline-offset: 0; }
