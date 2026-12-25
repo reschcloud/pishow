@@ -235,8 +235,11 @@ a.info:not([data-dismissed]):is(:hover, :focus-visible, [data-open]) .tip {
 .actions form { margin: 0; }
 
 /* unsaved changes: the row of the save button stays at the bottom of the window while its
-   form is in view; the ring is a shadow, so that the page does not move */
+   form is in view; the ring is a shadow, so that the page does not move. On the right: the
+   labels with their "i" are on the left and must not lie below it */
+html:has(.save-dock) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
 .save-dock {
+  margin-left: auto;
   position: sticky; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; width: fit-content;
   background: var(--surface); border-radius: var(--radius-ctl);
   box-shadow: 0 0 0 8px var(--surface), 0 0 0 9px var(--line), 0 8px 24px 8px rgba(0, 0, 0, .25);
@@ -627,6 +630,7 @@ button.primary.busy::after { border-color: var(--on-accent); border-top-color: t
 @keyframes spin { to { transform: rotate(360deg); } }
 .toast {
   position: fixed; left: 50%; bottom: 20px; z-index: 50; transform: translateX(-50%);
+  pointer-events: none;  /* what lies below it (an "i", a button) still answers */
   width: max-content; max-width: min(92vw, 520px); padding: 12px 18px; border-radius: var(--radius-ctl);
   /* inverted colors: a message stands out from the cards in both themes */
   background: var(--text); color: var(--bg); font-weight: 600;
