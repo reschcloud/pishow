@@ -203,6 +203,9 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   pydantic, FastAPI, numpy or anything with a Rust/C extension (ADR 0006).
 - Code must run on Python 3.11 (Debian bookworm) and with Pillow 9.4 / pygame 2.1 (apt
   versions): no `ExifTags.IFD`, no `ImageFont.load_default(size=…)` without fallback.
+- Memory (ADR 0088): code that decodes whole pictures outside the display's own picture
+  goes through the `_one_at_a_time` functions of `imaging.py`; web requests that load or
+  scale pictures wait at `Core.load_work` and `Core.preview_work`.
 - Do not use `pygame.font`; some builds lack SDL_ttf. Text is drawn with Pillow.
 - Only the display process imports pygame, and only inside functions that run after
   `Screen.open`, so that the server and the tests work without it.

@@ -10,12 +10,17 @@ else happens.
 
 from __future__ import annotations
 
+import ctypes
 import errno
+import functools
 import logging
 import os
 import shutil
 import tempfile
+import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import ParamSpec, TypeVar
 
 from PIL import Image, ImageFilter, ImageOps
 
@@ -34,6 +39,31 @@ try:  # optional: iPhone photos
     HEIF = True
 except Exception:  # not installed, or no wheel for this Pi
     HEIF = False
+
+
+P = ParamSpec("P")
+R = TypeVar("R")
+_decoding = threading.RLock()
+
+try:
+    _malloc_trim = ctypes.CDLL(None).malloc_trim
+except (AttributeError, OSError, TypeError):  # not glibc
+    _malloc_trim = None
+
+
+def _one_at_a_time(func: Callable[P, R]) -> Callable[P, R]:
+    """Only one of these functions runs at a time in a process: ``max_pixels`` allows one
+    picture half of the memory. Afterwards the free memory goes back to the system; glibc
+    would keep it for the thread that used it (ADR 0088)."""
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        with _decoding:
+            try:
+                return func(*args, **kwargs)
+            finally:
+                if _malloc_trim is not None:
+                    _malloc_trim(0)
+    return wrapper
 
 
 def is_image(name: str) -> bool:
@@ -86,6 +116,7 @@ def open_image(path: Path | str, target: tuple[int, int] | None = None) -> Image
     return img
 
 
+@_one_at_a_time
 def fingerprint_image(img: Image.Image) -> str | None:
     """A 64-bit difference hash of a picture (16 hex digits), used to find duplicates."""
     try:
@@ -198,6 +229,7 @@ def move_file(src: Path, dest: Path) -> None:
         Path(src).unlink(missing_ok=True)
 
 
+@_one_at_a_time
 def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int], quality: int = 90) -> None:
     """Write ``src`` as a JPEG that just covers ``screen`` in either orientation (the
     frame may be turned, and "fill" crops). A JPEG that is not larger stays as it is;
@@ -237,6 +269,7 @@ def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int], quality: in
         raise
 
 
+@_one_at_a_time
 def make_preview(src: Path | str, dest: Path, max_px: int) -> None:
     """Scaled-down JPEG for the web pages (thumbnail or large preview)."""
     img = open_image(src, (max_px, max_px))

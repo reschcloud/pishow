@@ -84,6 +84,9 @@ class Core:
         self.login_failures: dict[str, list[float]] = {}
         self.login_locked_logged: dict[str, float] = {}  # one logbook line per window
         self.password_work = asyncio.Semaphore(2)
+        # pictures for the web pages: more at once fill the memory of a small Pi (ADR 0088)
+        self.load_work = asyncio.Semaphore(2)
+        self.preview_work = asyncio.Semaphore(1)
         self.upload_feedback: dict[str, list[dict[str, str]]] = {}
 
     def _notify_settings(self) -> tuple[bool, str, list[str], str]:

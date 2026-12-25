@@ -2267,3 +2267,36 @@ def test_bold_text_of_the_screen_moves_to_both_elements(strict):
     assert "bold" not in cfg.to_dict()["display"]
     assert not config.from_dict({"display": {"bold": True}, "overlay": {"bold": False}},
                                 strict=strict).overlay.bold
+
+
+def test_missing_pictures_load_two_at_a_time(client, tmp_path, monkeypatch):
+    """ADR 0088: many requests must not start as many downloads."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from pishow.server import api
+
+    c = client.app.state.core
+    image = make_jpeg(tmp_path / "loaded.jpg")
+    row = c.conn.execute("SELECT id FROM images").fetchone()
+    c.conn.execute("UPDATE images SET remote = 1, path = ? WHERE id = ?",
+                   (str(tmp_path / "missing.jpg"), row["id"]))
+    for kind in api.PREVIEW_KINDS.values():
+        api.preview_path(c.paths, row["id"], kind).unlink(missing_ok=True)
+    guard, running, most = threading.Lock(), 0, 0
+
+    def load(*_):
+        nonlocal running, most
+        with guard:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.05)
+        with guard:
+            running -= 1
+        return image
+
+    monkeypatch.setattr(api, "_load", load)
+    with ThreadPoolExecutor(6) as pool:
+        codes = list(pool.map(
+            lambda _: client.get(f"/api/v1/images/{row['id']}/preview").status_code, range(6)))
+    assert codes == [200] * 6 and 1 <= most <= 2

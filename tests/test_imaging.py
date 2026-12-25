@@ -1,5 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Michael Resch
 # SPDX-License-Identifier: EUPL-1.2
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from PIL import Image
 
@@ -149,3 +153,27 @@ def test_a_picture_too_large_for_the_memory_is_refused(tmp_path, monkeypatch):
         imaging.open_image(path, (100, 100))
     monkeypatch.setattr(imaging, "max_pixels", lambda: 300 * 200)
     assert imaging.open_image(path, (100, 100)).size == (300, 200)
+
+
+def test_previews_are_made_one_at_a_time(tmp_path, monkeypatch):
+    """ADR 0088: each picture may take half of the memory."""
+    src = make_jpeg(tmp_path / "a.jpg", (400, 300))
+    real, guard, running, most = imaging.open_image, threading.Lock(), 0, 0
+
+    def slow(*args):
+        nonlocal running, most
+        with guard:
+            running += 1
+            most = max(most, running)
+        time.sleep(0.02)
+        try:
+            return real(*args)
+        finally:
+            with guard:
+                running -= 1
+
+    monkeypatch.setattr(imaging, "open_image", slow)
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda i: imaging.make_preview(src, tmp_path / f"{i}.jpg", 100), range(6)))
+    assert most == 1
+    assert all((tmp_path / f"{i}.jpg").is_file() for i in range(6))

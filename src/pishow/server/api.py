@@ -233,7 +233,8 @@ async def image_file(request: Request) -> Response:
     if size > max_bytes:
         raise HTTPException(413, "larger than the limit")
     if row["remote"] and not is_file and not previews:
-        path = await run_in_threadpool(_load, c, row["id"])  # not in the cache (ADR 0018)
+        async with c.load_work:  # waits here, not in a thread of the pool (ADR 0088)
+            path = await run_in_threadpool(_load, c, row["id"])  # not in the cache (ADR 0018)
         is_file = True
     if kind == "original":
         if not is_file:
@@ -244,7 +245,8 @@ async def image_file(request: Request) -> Response:
         raise HTTPException(404)
     dest = preview_path(c.paths, row["id"], code)
     if not await run_in_threadpool(dest.exists):
-        dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], path, code)
+        async with c.preview_work:
+            dest = await run_in_threadpool(c.indexer.ensure_preview, row["id"], path, code)
         if dest is None:
             raise HTTPException(404)
     return FileResponse(dest, headers=headers, media_type="image/jpeg")
