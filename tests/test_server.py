@@ -2300,3 +2300,29 @@ def test_missing_pictures_load_two_at_a_time(client, tmp_path, monkeypatch):
         codes = list(pool.map(
             lambda _: client.get(f"/api/v1/images/{row['id']}/preview").status_code, range(6)))
     assert codes == [200] * 6 and 1 <= most <= 2
+
+
+def test_source_page_follows_a_running_sync(client, paths):
+    c = client.app.state.core
+    cfg = c.config()
+    share = config.Source(id="nc", name="NC", type="nextcloud_share",
+                          url="https://cloud.invalid/s/abc")
+    c.sync.stop()  # no real sync in this test
+    c.save_config(replace(cfg, sources=[*cfg.sources, share]))
+    assert client.get("/api/v1/sources/nc/sync").status_code == 401
+    login(client)
+    c.conn.execute("DELETE FROM sync_runs WHERE source_id = 'nc'")
+    c.conn.execute("INSERT INTO sync_runs (source_id, started_at, status) "
+                   "VALUES ('nc', '2026-12-25T15:00:00+00:00', 'running')")
+    c.sync.current = "nc"
+    (paths.sync_logs / "nc.log").write_text("one\ntwo\n")
+    page = client.get("/settings/sources/nc").text
+    assert 'data-sync-running="/api/v1/sources/nc/sync"' in page
+    state = client.get("/api/v1/sources/nc/sync").json()
+    assert state["syncing"] and state["log"] == ["one", "two"]
+    assert state["last_sync"]["status"] == "running"
+    c.sync.current = None
+    c.sync.queued.clear()
+    c.sync.requested.clear()
+    assert not client.get("/api/v1/sources/nc/sync").json()["syncing"]
+    assert "data-sync-running" not in client.get("/settings/sources/nc").text

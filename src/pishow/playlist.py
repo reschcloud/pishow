@@ -28,6 +28,9 @@ from typing import Any
 from pishow.config import shape
 
 HISTORY_LIMIT = 500
+# "Around this time of year": about a year old. 2 weeks less, so that last year's pictures
+# from the 2 weeks after today's date count too (ADR 0089)
+EARLIER_YEARS_DAYS = 350
 
 
 @dataclass(frozen=True, slots=True)  # 100 000 of them on a Pi Zero: no __dict__ each
@@ -45,14 +48,18 @@ class Candidate:
     live: bool = False  # webcam or picture address: loaded fresh, always "taken now"
 
 
-def in_spotlight(c: Candidate, mode: str) -> bool:
+def in_spotlight(c: Candidate, mode: str, today: date) -> bool:
     """Whether a spotlight shows the picture. Live pictures only come in "webcams": their
     date is the time of the last loading, so they would always be the newest and always
-    from this time of year (ADR 0086)."""
+    from this time of year (ADR 0086). "Around this time of year" looks back at earlier
+    years: no picture of the last months and none without a date (ADR 0089)."""
     if mode == "webcams":
         return True
     if c.live:
         return False
+    if mode == "on_this_day":
+        latest = (today - timedelta(days=EARLIER_YEARS_DAYS)).isoformat()
+        return bool(c.taken_at) and str(c.taken_at)[:10] <= latest
     return c.favorite if mode == "favorites" else c.rating >= 4 if mode == "top_rated" else True
 
 
@@ -99,7 +106,8 @@ def load_candidates(conn: sqlite3.Connection,
                     duplicates: bool = True,
                     orientation: str | None = None,
                     last_shown: bool = True,
-                    live: Collection[str] = ()) -> list[Candidate]:
+                    live: Collection[str] = (),
+                    known: Mapping[int, Candidate] | None = None) -> list[Candidate]:
     """Shown pictures of ``sources``: source id -> minimum rating in stars (0: all).
 
     ``exclude``: texts (lower case) that keep a picture out (``excluded``). ``offline``:
@@ -111,7 +119,8 @@ def load_candidates(conn: sqlite3.Connection,
     "matching", ADR 0065); pictures whose size is not known yet and picture addresses
     stay. ``last_shown`` False leaves out the last showing (``history``), which only the
     order "long unseen" needs; counting is then much faster. ``live``: sources whose
-    pictures are loaded fresh each time (``Source.live``)."""
+    pictures are loaded fresh each time (``Source.live``). ``known``: the candidates of the
+    last loading; those that did not change are used again instead of a second copy."""
     if not isinstance(sources, Mapping):
         sources = dict.fromkeys(sources, 0)
     if not sources:
@@ -123,7 +132,9 @@ def load_candidates(conn: sqlite3.Connection,
     params: list[Any] = []
     for source_id, stars in sources.items():
         params += [source_id] if stars <= 0 else [source_id, stars]
-    rows = conn.execute(
+    known = known or {}
+    shared: dict[str, str] = {}  # many pictures have the same source and time of arrival
+    rows = conn.execute(  # read one by one: all rows with their texts take 20 MB and more
         f"SELECT i.id, i.taken_at, i.source_id, i.remote, i.cached_at, i.favorite, "
         f"i.rating, i.added_at, i.fingerprint, {'h.' if last_shown else 'NULL AS '}last_shown, "
         f"i.width, i.height, {', '.join('i.' + c for c in EXCLUDE_COLUMNS)} FROM images i "
@@ -131,11 +142,19 @@ def load_candidates(conn: sqlite3.Connection,
            "GROUP BY image_id) h ON h.image_id = i.id " if last_shown else "")
         + f"WHERE i.status = 'ok' AND i.hidden = 0 AND ({clauses})",
         params,
-    ).fetchall()
-    out = [Candidate(r["id"], r["taken_at"], f"{r['source_id']}/{r['relpath']}", r["source_id"],
-                     bool(r["favorite"]), r["added_at"], r["fingerprint"], r["last_shown"],
-                     bool(r["remote"]), int(r["rating"] or 0), r["source_id"] in live)
-           for r in rows
+    )
+
+    def candidate(r: sqlite3.Row) -> Candidate:
+        source_id, added_at = r["source_id"], r["added_at"]
+        new = Candidate(r["id"], r["taken_at"], f"{source_id}/{r['relpath']}",
+                        shared.setdefault(source_id, source_id), bool(r["favorite"]),
+                        shared.setdefault(added_at, added_at) if added_at else None,
+                        r["fingerprint"], r["last_shown"], bool(r["remote"]),
+                        int(r["rating"] or 0), source_id in live)
+        old = known.get(new.id)
+        return old if old == new else new
+
+    out = [candidate(r) for r in rows
            if (r["source_id"] in on_demand or not excluded(r, exclude))
            and not (r["source_id"] in offline and r["remote"] and r["cached_at"] is None)
            and (orientation is None or r["source_id"] in on_demand
@@ -280,6 +299,10 @@ class Playlist:
         self.refresh()
 
     # ------------------------------------------------------------------ candidates
+    @property
+    def candidates(self) -> Mapping[int, Candidate]:
+        return self._cands
+
     def _order_now(self) -> str:
         if self.adhoc in ("favorites", "top_rated", "webcams"):
             return "shuffle"
@@ -290,7 +313,9 @@ class Playlist:
         all_cands = {c.id: c for c in self._loader()}
         self._known = set(all_cands)  # also the pictures a spotlight leaves out
         if self.adhoc:
-            all_cands = {i: c for i, c in all_cands.items() if in_spotlight(c, self.adhoc)}
+            today = self._today()
+            all_cands = {i: c for i, c in all_cands.items()
+                         if in_spotlight(c, self.adhoc, today)}
         self._cands = all_cands
         self._sources = {}
         for c in self._cands.values():
@@ -374,7 +399,8 @@ class Playlist:
 
     def adhoc_count(self, mode: str) -> int:
         """How many pictures of the current candidate set a new ad-hoc mode has."""
-        return sum(1 for c in self._cands.values() if in_spotlight(c, mode))
+        today = self._today()
+        return sum(1 for c in self._cands.values() if in_spotlight(c, mode, today))
 
     def set_mix(self, mix: str, weights: Mapping[str, float], every: Mapping[str, int]) -> None:
         if (mix, dict(weights), dict(every)) != (self.mix, self.weights, self.every):

@@ -185,7 +185,13 @@ class Indexer:
                     continue
                 if unsettled:
                     continue
-                outcome = _index_file(conn, src, root, full, st, scan, existing)
+                try:
+                    outcome = _index_file(conn, src, root, full, st, scan, existing)
+                except imaging.LowMemory as exc:  # the next scan tries again
+                    log.warning("index: %s: %s", full, exc)
+                    if existing:
+                        seen_ids.add(existing["id"])
+                    continue
                 setattr(result, outcome, getattr(result, outcome) + 1)
                 image_id = existing["id"] if existing else conn.execute(
                     "SELECT id FROM images WHERE path = ?", (str(full),)).fetchone()["id"]

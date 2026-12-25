@@ -282,8 +282,10 @@ html:has(.save-dock) { scroll-padding-bottom: calc(84px + env(safe-area-inset-bo
 .frame-box { display: grid; justify-content: center; }
 .frame-box > * { grid-area: 1 / 1; }
 .frame-ratio { display: block; width: auto; height: auto; max-width: 100%; max-height: min(70vh, 720px); }
-.frame { display: block; width: 100%; height: 100%; min-width: 0; border-radius: var(--radius-ctl); background: #000; overflow: hidden; }
-.frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.frame { position: relative; display: block; width: 100%; height: 100%; min-width: 0; border-radius: var(--radius-ctl); background: #000; overflow: hidden; }
+/* out of the flow: the preloaded next picture has another shape than the screen and must
+   not stretch the frame */
+.frame img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
 .frame.empty { display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
 .frame.empty .icon { width: 3rem; height: 3rem; }
 .now-side .state { margin: 0 0 .75rem; min-height: 1.8rem; }

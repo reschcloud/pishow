@@ -382,3 +382,20 @@ def test_an_unexpected_error_still_ends_the_run(manager, monkeypatch):
     manager._sync(SRC)
     row = manager.last_run(SRC.id)
     assert row["status"] == "error" and row["message"] == "KeyError"
+
+
+def test_a_sync_is_active_from_the_request_to_its_result(manager, monkeypatch):
+    """The page of a source follows the sync: "ended" must come with the result."""
+    fake_rclone(monkeypatch, "pass")
+    assert manager.active(SRC)  # never synced: it starts soon
+    manager._sync(SRC)
+    assert not manager.active(SRC)
+    manager.request(SRC.id)
+    assert manager.active(SRC)
+    assert [s.id for s in manager._due(manager.get_config())] == [SRC.id]
+    assert manager.active(SRC)  # its turn comes
+    seen = []
+    manager.on_finish = lambda *_: seen.append(
+        (manager.active(SRC), manager.last_run(SRC.id)["status"]))
+    manager._sync(SRC)
+    assert seen == [(True, "ok")]

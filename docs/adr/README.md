@@ -94,3 +94,6 @@ rewritten; a changed decision gets a new ADR that supersedes the old one.
 | [0086](0086-live-pictures-only-in-the-webcam-spotlight.md) | Webcams and picture addresses: only in the spotlight "Webcams", without marks | accepted |
 | [0087](0087-bold-text-per-element.md) | Bold text is a setting of each element | accepted |
 | [0088](0088-one-picture-at-a-time.md) | The server prepares one picture at a time | accepted |
+| [0089](0089-this-time-of-year-only-earlier-years.md) | "Around this time of year" shows only earlier years | accepted |
+| [0090](0090-large-pictures-shrink-before-any-copy.md) | Large pictures shrink before any copy, one at a time on the whole frame | accepted |
+| [0091](0091-ten-pictures-in-the-live-view-list.md) | The live view lists the last 10 pictures | accepted |

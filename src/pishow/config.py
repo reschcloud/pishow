@@ -62,7 +62,7 @@ WEIGHT_VALUES = {"rare": 1.0, "less": 2.0, "normal": 3.0, "more": 5.0, "often": 
 # favorites and new pictures, when their switch is on: how many times as often as the
 # other pictures (ADR 0027, 0073)
 BOOST = 4.0
-RECENT_COUNT = 24  # pictures in the "Recently shown" list of the live view, fixed
+RECENT_COUNT = 10  # pictures in the "Recently shown" list of the live view, fixed
 NEW_DAYS = 30  # a picture is new for this many days after it came to the frame
 MIN_INTERVAL_MIN = 5
 # distance of the picture info, the map or QR code and the info card from their corner,

@@ -80,6 +80,7 @@ class SyncManager:
         self.credentials = credentials
         self.get_config = get_config
         self.requested: set[str] = set()
+        self.queued: set[str] = set()  # their turn comes in this round of the loop
         self.reset_ids: set[str] = set()  # copies to drop before the next sync
         self._rclone_mark = ""  # what rclone.conf was last written from
         self._cancelled = False
@@ -182,6 +183,7 @@ class SyncManager:
     def _due(self, cfg: Config) -> list[Source]:
         with self._lock:
             requested, self.requested = self.requested, set()
+            self.queued = set(requested)
         due = []
         for src in cfg.sources:
             if not (src.synced and src.enabled):
@@ -189,7 +191,15 @@ class SyncManager:
             nxt = self.next_due(src)
             if src.id in requested or nxt is None or nxt <= _now():
                 due.append(src)
+        self.queued = {src.id for src in due}
         return due
+
+    def active(self, src: Source) -> bool:
+        """A sync of this source runs or is about to start (its page follows it)."""
+        if not (src.synced and src.enabled):
+            return self.current == src.id
+        return (self.current == src.id or src.id in self.requested or src.id in self.queued
+                or self.last_run(src.id) is None)
 
     def _loop(self) -> None:
         time.sleep(5)  # let the server come up first
@@ -199,7 +209,10 @@ class SyncManager:
                 for src in self._due(cfg):
                     if self._stop.is_set():
                         break
-                    self._sync(src)
+                    try:
+                        self._sync(src)
+                    finally:
+                        self.queued.discard(src.id)
                     self.indexer.scan(self.get_config(), only=src.id)
                 cache.trim(self.get_config(), self.paths, self.conn)  # the limit may have changed
                 stale = time.monotonic() - self._last_local_scan > LOCAL_RESCAN_S
@@ -279,8 +292,10 @@ class SyncManager:
             status, message = "error", type(exc).__name__
         finally:
             self._process = None
-            self.current = None
-        self._finish(src, run_id, status, message, log_path)
+        try:
+            self._finish(src, run_id, status, message, log_path)
+        finally:
+            self.current = None  # last: whoever sees it can read the result
 
     def _list(self, src: Source, dest: os.PathLike[str]) -> None:
         """Read the list of pictures of a remote folder (ADR 0018); the pictures themselves
@@ -314,8 +329,10 @@ class SyncManager:
                 status, message = "error", type(exc).__name__
         finally:
             self._process = None
-            self.current = None
-        self._finish(src, run_id, status, message, log_path)
+        try:
+            self._finish(src, run_id, status, message, log_path)
+        finally:
+            self.current = None  # last: whoever sees it can read the result
 
     def _gallery_listing(self, src: Source, started: datetime,
                          log_path: Path) -> list[Entry]:

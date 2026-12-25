@@ -277,11 +277,13 @@ class DisplayApp:
         if self.cfg.slideshow.fit == "matching":  # only pictures that fill the screen
             w, h = self._logical_size()
             orientation = "landscape" if w >= h else "portrait"
+        playlist = getattr(self, "playlist", None)  # none yet at the first loading
         return load_candidates(self.conn, self._sources(), self.cfg.slideshow.exclude_terms(),
                                self._offline_seen, addresses,
                                duplicates=self.cfg.slideshow.duplicates,
                                orientation=orientation,
-                               live={s.id for s in self.cfg.sources if s.live})
+                               live={s.id for s in self.cfg.sources if s.live},
+                               known=playlist.candidates if playlist else None)
 
     def _every(self, name: str, seconds: float) -> bool:
         now = time.monotonic()

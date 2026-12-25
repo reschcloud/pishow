@@ -177,3 +177,104 @@ def test_previews_are_made_one_at_a_time(tmp_path, monkeypatch):
         list(pool.map(lambda i: imaging.make_preview(src, tmp_path / f"{i}.jpg", 100), range(6)))
     assert most == 1
     assert all((tmp_path / f"{i}.jpg").is_file() for i in range(6))
+
+
+def _peak_mb(code, *args):
+    """Memory a fresh process needs at most beyond its start, for ``code``."""
+    import subprocess
+    import sys
+
+    script = ("import sys\nfrom pathlib import Path\nfrom PIL import Image\n"
+              "from pishow import imaging\n"
+              "def mem(k): return next(int(x.split()[1]) for x in open('/proc/self/status')"
+              " if x.startswith(k))\nImage.init()\nstart = mem('VmRSS')\n"
+              f"{code}\nprint((mem('VmHWM') - start) // 1024)")
+    out = subprocess.run([sys.executable, "-c", script, *map(str, args)], check=True,
+                         capture_output=True, text=True, timeout=60)
+    return int(out.stdout.split()[-1])
+
+
+@pytest.mark.parametrize("code", [
+    "imaging.fingerprint_image(Image.open(sys.argv[1]))",
+    "imaging.scale_for_screen(Path(sys.argv[1]), Path(sys.argv[2]), (1024, 600))",
+    "imaging.open_image(sys.argv[1], (1024, 600))",
+])
+def test_a_large_png_is_in_memory_only_once(tmp_path, code):
+    """ADR 0090: 12 megapixels take 48 MB decoded; 3 copies of it ended the display."""
+    src = tmp_path / "large.png"
+    Image.new("RGB", (4000, 3000), (10, 120, 200)).save(src, compress_level=1)
+    assert _peak_mb(code, src, tmp_path / "out.jpg") < 80
+
+
+def test_a_large_picture_keeps_its_orientation_and_size(tmp_path):
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    src = tmp_path / "turned.png"
+    Image.new("RGB", (3000, 2000), (10, 120, 200)).save(src, exif=exif, compress_level=1)
+    img = imaging.open_image(src, (320, 180))
+    assert img.height > img.width >= 320 and img.mode == "RGB"
+    glass = tmp_path / "glass.png"
+    Image.new("RGBA", (3000, 2000), (255, 0, 0, 0)).save(glass, compress_level=1)
+    assert imaging.open_image(glass, (320, 180)).getpixel((5, 5)) == (0, 0, 0)
+
+
+def test_low_memory_skips_a_picture_without_marking_it(tmp_path, monkeypatch):
+    from pishow import cache, config
+
+    src = tmp_path / "large.png"
+    Image.new("RGB", (3000, 2000)).save(src, compress_level=1)
+    monkeypatch.setattr(imaging, "_meminfo", lambda: {
+        "MemTotal": 415 * 1024**2, "MemAvailable": 40 * 1024**2, "SwapFree": 0})
+    with pytest.raises(imaging.LowMemory):
+        imaging.open_image(src, (320, 180))
+    with pytest.raises(imaging.LowMemory):
+        cache.read_fields(config.Source(id="x", name="x", path="/x"), src)
+    small = make_jpeg(tmp_path / "small.jpg")
+    assert imaging.open_image(small, (320, 180)).size == (64, 48)  # small ones still work
+
+
+def test_the_other_process_waits_too(tmp_path):
+    """ADR 0090: display and server share a lock file in memory."""
+    src = make_jpeg(tmp_path / "a.jpg")
+    held = imaging._lock_file()  # as if the other process were decoding
+    assert held is not None
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            job = pool.submit(imaging.make_preview, src, tmp_path / "b.jpg", 32)
+            time.sleep(0.2)
+            assert not job.done()
+        finally:
+            imaging.os.close(held)
+        job.result(timeout=5)
+    assert (tmp_path / "b.jpg").is_file()
+
+
+def test_a_progressive_jpeg_counts_in_full_size(tmp_path, monkeypatch):
+    """ADR 0090: libjpeg holds all of its values, ``draft`` or not."""
+    img = Image.new("RGB", (3000, 2000), (10, 120, 200))
+    plain, small, full = (tmp_path / f"{n}.jpg" for n in ("plain", "small", "full"))
+    img.save(plain)
+    img.save(small, progressive=True, subsampling=2)
+    img.save(full, progressive=True, subsampling=0)
+    held = [imaging._held(Image.open(p)) for p in (plain, small, full)]
+    assert held == [0, 18_000_000, 36_000_000]
+    monkeypatch.setattr(imaging, "_meminfo", lambda: {
+        "MemTotal": 415 * 1024**2, "MemAvailable": 40 * 1024**2, "SwapFree": 0})
+    assert imaging.open_image(plain, (320, 180)).width >= 320
+    with pytest.raises(imaging.LowMemory):
+        imaging.open_image(full, (320, 180))
+    with pytest.raises(imaging.LowMemory):
+        imaging.fingerprint_image(Image.open(full))
+
+
+def test_a_jpeg_with_a_second_picture_decodes_small(tmp_path):
+    """ADR 0090: Pillow calls it "MPO"; decoded in full size it took 4 bytes per pixel."""
+    src = tmp_path / "phone.jpg"
+    Image.new("RGB", (5600, 3700), (10, 120, 200)).save(
+        src, "MPO", save_all=True, append_images=[Image.new("RGB", (640, 427))])
+    assert Image.open(src).format == "MPO"
+    assert imaging.open_image(src, (640, 360)).width < 1500
+    assert _peak_mb("imaging.fingerprint_image(Image.open(sys.argv[1]))", src) < 40
+    out = tmp_path / "out.jpg"
+    imaging.scale_for_screen(src, out, (1024, 600))
+    assert Image.open(out).format == "JPEG"

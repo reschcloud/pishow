@@ -41,6 +41,7 @@
 {% if not is_new %}
 <section class="card">
   <h2>{{ t('address_title') if src.on_demand else (t('sync_title') if src.remote else t('scan_title')) }}</h2>
+  <div data-sync{% if syncing %} data-sync-running="/api/v1/sources/{{ src.id }}/sync" data-sync-run="{{ runs[0].id if runs else 0 }}"{% endif %}>
   <div class="actions">
     <form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/test"><button type="submit">{{ icon('test') }}<span>{{ t('test_uploads') if uploads_source else (t('test_connection') if src.remote else t('test_folder')) }}</span></button></form>
     {% if not src.on_demand %}<form {{ no_pm }} method="post" action="/settings/sources/{{ src.id }}/sync"><button type="submit" {% if syncing or not src.enabled %}disabled{% endif %}>{{ icon('sync') }}<span>{{ t('uploads_scan_now') if uploads_source else (t('sync_now') if src.remote else t('scan_now')) }}</span></button></form>{% endif %}
@@ -52,12 +53,13 @@
   <table class="runs">
     <thead><tr><th>{{ t('started') }}</th><th>{{ t('result') }}</th></tr></thead>
     <tbody>{% for r in runs %}<tr><td><time data-local="{{ r.started_at }}">{{ r.started_at }}</time></td><td>
-      {% if r.status == 'ok' %}{{ m.badge('ok', t('sync_ok')) }}{% elif r.status == 'running' and syncing and loop.first %}{{ m.badge('accent', t('state_syncing')) }}{% else %}{% set mk = 'err_' ~ (r.message or '') %}{{ m.badge('err', t(mk) if r.message and t(mk) != mk else (r.message or t('sync_failed'))) }}{% endif %}
+      {% if r.status == 'ok' %}{{ m.badge('ok', t('sync_ok')) }}{% elif r.status == 'running' and syncing and loop.first %}{{ m.badge('accent', t('state_syncing'), 'sync') }}{% else %}{% set mk = 'err_' ~ (r.message or '') %}{{ m.badge('err', t(mk) if r.message and t(mk) != mk else (r.message or t('sync_failed'))) }}{% endif %}
     </td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="muted">{{ t('never_synced') }}</p>{% endif %}
-  {% if log %}<details><summary>{{ t('sync_log') }}</summary><pre class="log">{{ log }}</pre></details>{% endif %}
+  {% else %}<p class="muted">{% if syncing %}{{ m.badge('accent', t('state_syncing'), 'sync') }}{% else %}{{ t('never_synced') }}{% endif %}</p>{% endif %}
+  {% if log or syncing %}<details{% if syncing %} open{% endif %}><summary>{{ t('sync_log') }}</summary><pre class="log" data-update-log>{{ log }}</pre></details>{% endif %}
   {% endif %}
+  </div>
   {% if cached %}
   <div class="sub">
   <h3>{{ t('cache_title') }} {{ m.info(t('source_cache_help'), 'sources') }}</h3>

@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import fcntl
 import functools
 import logging
 import os
 import shutil
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import ParamSpec, TypeVar
 
@@ -44,6 +46,11 @@ except Exception:  # not installed, or no wheel for this Pi
 P = ParamSpec("P")
 R = TypeVar("R")
 _decoding = threading.RLock()
+_depth = 0  # of ``_decoding``: only its owner reads and changes it
+# Pillow calls a JPEG with a second picture in it (phones, cameras) "MPO"; ``draft`` works
+JPEG_FORMATS = ("JPEG", "MPO")
+LARGE_PIXELS = 4_000_000  # more than this after ``draft``: mind the memory
+SPARE_BYTES = 32 * 1024**2  # stays free besides the picture
 
 try:
     _malloc_trim = ctypes.CDLL(None).malloc_trim
@@ -51,18 +58,49 @@ except (AttributeError, OSError, TypeError):  # not glibc
     _malloc_trim = None
 
 
+@contextmanager
+def _alone() -> Iterator[None]:
+    """Only one thread of the display and the server together decodes here: one picture may
+    take half of the memory (ADR 0088, 0090). Afterwards the free memory goes back to the
+    system; glibc would keep it for the thread that used it."""
+    global _depth
+    with _decoding:
+        lock = _lock_file() if _depth == 0 else None
+        _depth += 1
+        try:
+            yield
+        finally:
+            _depth -= 1
+            if _malloc_trim is not None:
+                _malloc_trim(0)
+            if lock is not None:
+                os.close(lock)  # ends the lock
+
+
+def _lock_file() -> int | None:
+    """The lock between the two processes, in memory; None if it cannot be had."""
+    from pishow.cache import ram_folder
+
+    folder = ram_folder()
+    if folder is None:
+        return None
+    try:
+        fd = os.open(folder / "decode.lock", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError:
+        return None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
 def _one_at_a_time(func: Callable[P, R]) -> Callable[P, R]:
-    """Only one of these functions runs at a time in a process: ``max_pixels`` allows one
-    picture half of the memory. Afterwards the free memory goes back to the system; glibc
-    would keep it for the thread that used it (ADR 0088)."""
     @functools.wraps(func)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-        with _decoding:
-            try:
-                return func(*args, **kwargs)
-            finally:
-                if _malloc_trim is not None:
-                    _malloc_trim(0)
+        with _alone():
+            return func(*args, **kwargs)
     return wrapper
 
 
@@ -74,15 +112,21 @@ class TooLarge(Exception):
     """More pixels than this device can decode safely."""
 
 
-def _memory_total() -> int:
+class LowMemory(MemoryError):
+    """Not enough free memory for this picture now; later it may fit."""
+
+
+def _meminfo() -> dict[str, int]:
+    """/proc/meminfo in bytes; empty where unknown."""
     try:
         with open("/proc/meminfo") as fh:
-            for line in fh:
-                if line.startswith("MemTotal:"):
-                    return int(line.split()[1]) * 1024
+            return {line.split(":")[0]: int(line.split()[1]) * 1024 for line in fh}
     except (OSError, ValueError, IndexError):
-        pass
-    return 4 * 1024**3
+        return {}
+
+
+def _memory_total() -> int:
+    return _meminfo().get("MemTotal") or 4 * 1024**3
 
 
 def max_pixels() -> int:
@@ -91,19 +135,84 @@ def max_pixels() -> int:
     return _memory_total() // 2 // 8
 
 
+def _held(img: Image.Image) -> int:
+    """Bytes libjpeg holds while it decodes a progressive JPEG: 2 for each value of the
+    picture in full size, whatever ``draft`` says. Call it before ``draft``, which changes
+    the size. 24 megapixels: 72 MB (4:2:0) to 144 MB (4:4:4)."""
+    if img.format not in JPEG_FORMATS or not img.info.get("progressive"):
+        return 0
+    pixels = img.size[0] * img.size[1]
+    try:
+        planes = [h * v for _, h, v, *_ in img.layer]  # type: ignore[attr-defined]
+        return int(pixels * 2 * sum(planes) / max(planes))
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+        return pixels * 6
+
+
+def _check_memory(img: Image.Image, held: int = 0) -> None:
+    """Before decoding a large picture: raise instead of getting a process killed. Pillow
+    takes 4 bytes per pixel, the HEIF decoder about as much again beside it; ``held`` comes
+    on top (``_held``). Swap counts a third: on a Raspberry Pi it is compressed memory
+    (zram)."""
+    pixels = img.size[0] * img.size[1]
+    if pixels > max_pixels() or held > _memory_total() // 2:
+        raise TooLarge(f"{img.size[0]}×{img.size[1]} pixels: too large for this frame")
+    need = pixels * (9 if img.format in ("HEIF", "AVIF") else 5) + held + SPARE_BYTES
+    if not _is_large(img, held) or "MemAvailable" not in (info := _meminfo()):
+        return
+    if info["MemAvailable"] + info.get("SwapFree", 0) // 3 < need:
+        raise LowMemory(f"{img.size[0]}×{img.size[1]} pixels: not enough free memory")
+
+
+def _is_large(img: Image.Image, held: int) -> bool:
+    return img.size[0] * img.size[1] > LARGE_PIXELS or held > LARGE_PIXELS * 4
+
+
+def _shrunk(img: Image.Image, side: int) -> Image.Image:
+    """Decode a large picture and reduce it at once to at least ``side`` pixels on both
+    sides, before anything makes a copy in full size. The EXIF orientation stays noted."""
+    if img.size[0] * img.size[1] <= LARGE_PIXELS:
+        return img
+    orientation = img.getexif().get(0x0112)
+    factor = min(img.size) // max(1, side)
+    if factor < 2:
+        return img
+    if img.mode in ("P", "PA", "1") or "transparency" in img.info:
+        small = img.convert("RGBA")
+        img.close()
+        small = small.reduce(factor)
+    elif img.mode in ("RGB", "RGBA", "L", "LA", "CMYK", "YCbCr"):
+        small = img.reduce(factor)
+        img.close()
+    else:
+        return img
+    if orientation:
+        small.getexif()[0x0112] = orientation
+    return small
+
+
 def open_image(path: Path | str, target: tuple[int, int] | None = None) -> Image.Image:
     """Open, decode at reduced size where possible, apply the EXIF orientation, return RGB.
     Raises TooLarge for a picture that would not fit into memory: decoding it would get the
     process killed, again in every round."""
     img = Image.open(path)
-    if target and img.format == "JPEG":
+    held = _held(img)
+    if target and img.format in JPEG_FORMATS:
         # draft works on the stored (unrotated) size; allow for a 90° rotation
         side = max(target)
         img.draft("RGB", (side, side))
-    if img.size[0] * img.size[1] > max_pixels():
-        width, height = img.size
+    try:
+        if _is_large(img, held):
+            with _alone():
+                _check_memory(img, held)  # inside: another picture has given its memory back
+                if target:
+                    img = _shrunk(img, max(target))
+                img.load()
+        else:
+            _check_memory(img)
+    except (TooLarge, LowMemory):
         img.close()
-        raise TooLarge(f"{width}×{height} pixels: too large for this frame")
+        raise
     img = ImageOps.exif_transpose(img)
     if img.mode not in ("RGB",):
         if img.mode in ("RGBA", "LA", "P") or "transparency" in img.info:
@@ -120,8 +229,11 @@ def open_image(path: Path | str, target: tuple[int, int] | None = None) -> Image
 def fingerprint_image(img: Image.Image) -> str | None:
     """A 64-bit difference hash of a picture (16 hex digits), used to find duplicates."""
     try:
-        if img.format == "JPEG":
+        held = _held(img)
+        if img.format in JPEG_FORMATS:
             img.draft("RGB", (32, 32))
+        _check_memory(img, held)
+        img = _shrunk(img, 256)
         rgb = ImageOps.exif_transpose(img).convert("RGB").resize(
             (9, 8), Image.Resampling.BILINEAR)
         values = list(rgb.convert("L").tobytes())
@@ -133,6 +245,8 @@ def fingerprint_image(img: Image.Image) -> str | None:
                     bits |= 1 << (y * 8 + x)
         mean = rgb.resize((1, 1), Image.Resampling.BILINEAR).getpixel((0, 0))
         return f"{bits:016x}{mean[0]:02x}{mean[1]:02x}{mean[2]:02x}"
+    except LowMemory:
+        raise
     except Exception:
         log.debug("fingerprint failed", exc_info=True)
         return None
@@ -242,13 +356,14 @@ def scale_for_screen(src: Path, dest: Path, screen: tuple[int, int], quality: in
         fmt = probe.format
     w, h = (width, height) if width >= height else (height, width)
     scale = max(long_side / w, short_side / h)
-    if scale >= 1 and fmt == "JPEG":
+    if scale >= 1 and fmt in JPEG_FORMATS:
         if src != dest:
             dest.parent.mkdir(parents=True, exist_ok=True)
             move_file(src, dest)
         return
     with Image.open(src) as raw:
         exif = raw.getexif()
+    del raw  # a PNG is decoded by now: its pixels must not stay beside the next copy
     # draft decodes JPEGs at 1/2, 1/4 … but never below the long side of the screen
     img = open_image(src, (long_side, long_side))
     factor = max(long_side / max(img.size), short_side / min(img.size))

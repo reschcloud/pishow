@@ -456,7 +456,7 @@ def test_originals_wait_in_memory_and_only_the_copy_reaches_the_card(paths, conn
     ram = cache.RAM_DIR / f"pishow-{os.getuid()}"
     assert used and all(d == str(ram) for d in used)
     assert big.is_file() and small.read_bytes() == (remote / "small.jpg").read_bytes()
-    assert list(ram.iterdir()) == []  # nothing stays in memory
+    assert [f for f in ram.iterdir() if f.name != "decode.lock"] == []  # nothing stays in memory
     assert (ram.stat().st_mode & 0o777) == 0o700
 
     used.clear()

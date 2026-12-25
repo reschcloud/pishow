@@ -288,6 +288,8 @@ def read_fields(src: Source, full: Path, st: os.stat_result | None = None
         with Image.open(full) as img:
             md = read_metadata(img)
             fingerprint = imaging.fingerprint_image(img)
+    except imaging.LowMemory:
+        raise  # says nothing about the picture
     except Exception as exc:
         log.warning("cannot read %s: %s", full, exc)
         return "broken", {}
@@ -428,6 +430,8 @@ def fetch(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: sqlite3.Row 
                 status, fields = read_fields(src, original)
                 fields["meta_rev"] = META_REV
             made_for = _keep(original, path, screen, cfg, row["relpath"])
+        except imaging.LowMemory as exc:  # loaded again in a later round
+            raise FetchError(str(exc), offline=False) from exc
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:
@@ -452,6 +456,8 @@ def _keep(original: Path, path: Path, screen: tuple[int, int], cfg: Config,
         return cached_for_value(screen, False, cfg.system.cache_jpeg_quality)
     try:
         imaging.scale_for_screen(original, path, screen, quality=cfg.system.cache_jpeg_quality)
+    except imaging.LowMemory:
+        raise
     except Exception as exc:  # keep the original: the display can still try it
         log.warning("cannot scale %s: %s", what, exc)
         store(original, path)
@@ -591,6 +597,8 @@ def _fetch_fresh(conn: sqlite3.Connection, paths: Paths, cfg: Config, row: Any, 
             for column in keep:
                 fields.pop(column, None)
             made_for = _keep(original, path, screen, cfg, name)
+        except imaging.LowMemory as exc:  # loaded again in a later round
+            raise FetchError(str(exc), offline=False) from exc
         except OSError as exc:
             raise FetchError(f"local: {exc}", offline=False) from exc
         finally:

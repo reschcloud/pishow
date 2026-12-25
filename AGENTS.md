@@ -180,7 +180,8 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   path of a picture into the word filter `slideshow.exclude` (ADR 0035); picture
   addresses (`image_url`) are exempt from hiding and the word filter (ADR 0038). Live
   pictures (`Source.live`: webcams, picture addresses) come in no spotlight but "Webcams",
-  are never boosted and take no heart and no "Hide" (ADR 0086).
+  are never boosted and take no heart and no "Hide" (ADR 0086). "Around this time of year"
+  takes only pictures at least 350 days old (ADR 0089).
 - **Install** (`install.sh`): apt packages (checked with `dpkg-query`; apt runs only for
   missing ones, `--no-upgrade`, so an update never waits for OS package upgrades), venv
   with `--system-site-packages` in
@@ -203,9 +204,13 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   pydantic, FastAPI, numpy or anything with a Rust/C extension (ADR 0006).
 - Code must run on Python 3.11 (Debian bookworm) and with Pillow 9.4 / pygame 2.1 (apt
   versions): no `ExifTags.IFD`, no `ImageFont.load_default(size=…)` without fallback.
-- Memory (ADR 0088): code that decodes whole pictures outside the display's own picture
-  goes through the `_one_at_a_time` functions of `imaging.py`; web requests that load or
-  scale pictures wait at `Core.load_work` and `Core.preview_work`.
+- Memory (ADR 0088, 0090): decode whole pictures only with the functions of `imaging.py`.
+  They let one thread of both processes decode at a time (`_alone`), shrink a large picture
+  before anything copies it (`_shrunk`; HEIC and PNG have no `draft`, a phone JPEG can be
+  "MPO": use `JPEG_FORMATS`; a progressive JPEG is
+  held in full size despite it, `_held`) and raise `LowMemory`
+  when it does not fit now: the picture is skipped, never marked broken. Web requests that
+  load or scale pictures wait at `Core.load_work` and `Core.preview_work`.
 - Do not use `pygame.font`; some builds lack SDL_ttf. Text is drawn with Pillow.
 - Only the display process imports pygame, and only inside functions that run after
   `Screen.open`, so that the server and the tests work without it.
@@ -244,7 +249,7 @@ Two systemd services run as the user `pishow` and share files, not memory (ADR 0
   exactly what `schedule.parse_week` and `schedule.format_week` do.
 - The display time has a fixed minimum of 15 s (`config.MIN_INTERVAL_S`, ADR 0021); do not
   make it a setting. Fixed too (ADR 0073): the shuffle, the cross-fade of
-  `config.FADE_S` = 3 s (0.5 s after a touch, ADR 0085), the boost of 4× and 24 pictures in the live view list; and the
+  `config.FADE_S` = 3 s (0.5 s after a touch, ADR 0085), the boost of 4× and 10 pictures in the live view list (ADR 0091); and the
   start screen for `config.STARTUP_INFO_S` = 15 s (ADR 0075).
 - Factory reset (ADR 0074): the server only writes the mark `factory.MARK` and restarts;
   `factory.apply_pending` must run in both processes before anything opens the database or

@@ -660,6 +660,49 @@
     setTimeout(poll, 2000);
   }
 
+  // page of a picture source: the log follows a running sync. When a run starts or ends,
+  // only this part of the page is loaded again, so that changes in the form above stay.
+  var followSync = function (part) {
+    var url = part.getAttribute("data-sync-running");
+    if (!url) return;
+    var known = Number(part.getAttribute("data-sync-run"));
+    var refresh = function () {
+      fetch(window.location.pathname, { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.text() : Promise.reject(); })
+        .then(function (html) {
+          var fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-sync]");
+          if (!fresh) return;
+          var was = part.querySelector("details"), now = fresh.querySelector("details");
+          if (was && now) now.open = was.open;
+          fresh = document.importNode(fresh, true);
+          part.replaceWith(fresh);
+          formatLocalTimes(fresh);
+          var box = fresh.querySelector("[data-update-log]");
+          if (box) box.pishowFollow = followLog(box);
+          followSync(fresh);
+        })
+        .catch(function () { setTimeout(poll, 3000); });
+    };
+    var poll = function () {
+      if (document.hidden) { setTimeout(poll, 2000); return; }
+      fetch(url, { headers: { "X-Requested-With": "fetch" } })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+        .then(function (s) {
+          var run = s.last_sync ? s.last_sync.id : 0;
+          if (!s.syncing || run !== known) { refresh(); return; }
+          var box = part.querySelector("[data-update-log]"), text = s.log.join("\n");
+          if (box && box.textContent !== text) {
+            box.textContent = text;
+            if (box.pishowFollow) box.pishowFollow();
+          }
+          setTimeout(poll, 2000);
+        })
+        .catch(function () { setTimeout(poll, 5000); });
+    };
+    setTimeout(poll, 1000);
+  };
+  document.querySelectorAll("[data-sync]").forEach(followSync);
+
   // upload: pictures dropped anywhere on the form go into its file field
   document.querySelectorAll("[data-dropzone]").forEach(function (form) {
     var input = form.querySelector("input[type=file]");

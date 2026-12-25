@@ -405,3 +405,41 @@ def test_live_pictures_come_only_in_the_webcam_spotlight():
     assert len(pl) == 8 and pl.adhoc_count("webcams") == 8  # the slideshow still has them
     pl = Playlist(lambda: items, "shuffle", today=lambda: today, favorite=4, new=4)
     assert set(pl._boosted) == {1, 2}  # neither favorites nor new pictures
+
+
+def test_around_this_time_of_year_shows_only_earlier_years():
+    """ADR 0089: at least about 1 year old; across the turn of the year too."""
+    items = [
+        Candidate(1, "2026-12-24T10:00:00", "1"),  # yesterday
+        Candidate(2, "2026-02-01T10:00:00", "2"),  # this year
+        Candidate(3, "2025-12-25T10:00:00", "3"),  # 1 year ago
+        Candidate(4, "2026-01-05T10:00:00", "4"),  # 11 days after the date, last winter
+        Candidate(5, "2019-07-01T10:00:00", "5"),  # old, another season: at the end
+        Candidate(6, None, "6"),  # age not known
+    ]
+    pl = Playlist(lambda: items, "shuffle", today=lambda: date(2026, 12, 25),
+                  rng=random.Random(1))
+    assert pl.adhoc_count("on_this_day") == 3
+    pl.set_adhoc("on_this_day")
+    assert [pl.next() for _ in range(3)] == [3, 4, 5] and pl.adhoc_remaining() == 0
+    pl.set_adhoc(None)
+    assert len(pl) == 6  # the slideshow still has them all
+    pl = Playlist(lambda: items, "shuffle", today=lambda: date(2026, 1, 3))
+    assert pl.adhoc_count("on_this_day") == 1  # 9 days old, but of another calendar year: no
+
+
+def test_reloading_keeps_unchanged_candidates(tmp_path):
+    """No second copy of 20,000 pictures in memory at every reload (ADR 0090)."""
+    from pishow import db
+    from pishow.playlist import load_candidates
+
+    conn = db.connect(tmp_path / "x.db")
+    db.migrate(conn)
+    for name in ("a", "b"):
+        conn.execute("INSERT INTO images (source_id, path, relpath, size, mtime, status, "
+                     "indexed_at) VALUES ('s', ?, ?, 1, 1, 'ok', 'x')", (name, name))
+    first = {c.id: c for c in load_candidates(conn, ["s"])}
+    conn.execute("UPDATE images SET favorite = 1 WHERE relpath = 'b'")
+    a, b = load_candidates(conn, ["s"], known=first)
+    assert a is first[a.id]
+    assert b is not first[b.id] and b.favorite

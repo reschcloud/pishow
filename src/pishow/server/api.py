@@ -35,6 +35,7 @@ IMAGE_FIELDS = (
     "exposure_time", "f_number", "iso", "focal_length", "gps_lat", "gps_lon", "title",
     "description", "keywords", "rating", "place",
 )
+SYNC_LOG_LINES = 200  # of a running sync; the page has the whole log
 MARKS = ("favorite", "hidden")  # set with PATCH (ADR 0027)
 # /api/v1/images/{id}/{kind}: small and medium for the live view (72 px list, ~900 px picture)
 PREVIEW_KINDS = {"thumb": "t", "preview": "l", "small": "s", "medium": "m"}
@@ -426,11 +427,18 @@ async def sources(request: Request) -> Response:
 
 
 async def source_sync(request: Request) -> Response:
+    """GET: the state and the log of the sync; POST: start it."""
     require(request, "admin")
     c = core(request)
     src = c.config().source(request.path_params["source_id"])
     if src is None:
         raise HTTPException(404)
+    if request.method != "POST":
+        syncing = c.sync.active(src)  # before the result: "ended" comes with it
+        last = c.sync.last_run(src.id)
+        return JSONResponse({"syncing": syncing, "last_sync": dict(last) if last else None,
+                             "log": c.sync.log_text(src.id).splitlines()[-SYNC_LOG_LINES:]},
+                            headers={"Cache-Control": "no-store"})
     if src.synced:
         c.sync.request(src.id)
     else:
@@ -598,7 +606,7 @@ routes = [
     Route("/api/v1/images/{image_id}", image, methods=["GET", "DELETE", "PATCH"]),
     Route("/api/v1/images/{image_id}/{kind}", image_file),
     Route("/api/v1/sources", sources),
-    Route("/api/v1/sources/{source_id}/sync", source_sync, methods=["POST"]),
+    Route("/api/v1/sources/{source_id}/sync", source_sync, methods=["GET", "POST"]),
     Route("/api/v1/index/rescan", rescan, methods=["POST"]),
     Route("/api/v1/config", get_config),
     Route("/api/v1/config", put_config, methods=["PUT"]),

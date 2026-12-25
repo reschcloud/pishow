@@ -802,7 +802,7 @@ async def source_edit(request: Request) -> Response:
                   host_keys=hostkeys.fingerprints(src, c.paths.rclone_config)
                   if source_id else [],
                   log=c.sync.log_text(src.id) if source_id else "",
-                  syncing=c.sync.current == src.id,
+                  syncing=bool(source_id) and c.sync.active(src),
                   **(await run_in_threadpool(_uploads_context, request, rejected)
                      if is_uploads else {}),
                   status_code=422 if errors or rejected else 200)
